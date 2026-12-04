@@ -54,21 +54,30 @@ The canonical ledger initializes four clearly identified demo wallets on first u
 
 The internal risk analytics service is under `services/risk/`. It is included in the canonical Docker Compose network but does not publish port 8000 to the host. Configure `RISK_SERVICE_API_KEY` in `fincore-completed/.env`; the value is shared only between backend containers.
 
-For local development:
+For local development, start the Python service in one terminal. Use the same random secret in both services:
 
-```bash
+```powershell
 cd services/risk
 python -m venv .venv
-# Windows PowerShell: .venv\\Scripts\\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
+.venv\\Scripts\\Activate.ps1
 python -m pip install -r requirements-dev.txt
-export RISK_SERVICE_API_KEY='replace-with-a-local-random-secret'
-# In another terminal, configure the Node API to call the local Python process:
-# RISK_SERVICE_URL=http://127.0.0.1:8000
+$env:RISK_SERVICE_API_KEY = 'paste-the-same-local-random-secret-in-both-terminals'
+$env:RISK_RULESET_VERSION = 'heuristics-local'
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-See [risk service documentation](services/risk/README.md) for Windows configuration, API contracts and tests. The scoring rules are deterministic, explainable demonstration heuristics; the output is advisory and is not a validated fraud probability.
+In a second terminal, start the canonical Node API. Its `fincore-completed/.env` should contain the same `RISK_SERVICE_API_KEY` and `RISK_SERVICE_URL=http://127.0.0.1:8000`:
+
+```powershell
+cd fincore-completed
+$env:RISK_SERVICE_URL = 'http://127.0.0.1:8000'
+$env:RISK_SERVICE_API_KEY = 'paste-the-same-local-random-secret-in-both-terminals'
+pnpm dev
+```
+
+When using Docker Compose, do not set `RISK_SERVICE_URL` to localhost: Compose injects `http://risk:8000` and keeps the Python service on the private project network. Generate a fresh secret; do not commit it.
+
+See [risk service documentation](services/risk/README.md) for Linux/macOS commands, API contracts and tests. The scoring rules are deterministic, explainable demonstration heuristics; the output is advisory and is not a validated fraud probability.
 
 ## Run the separate identity API prototype
 
