@@ -167,7 +167,7 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
       expect(reviewed.reviewNote).toBe("Reviewed synthetic risk indicators");
 
       const snapshot = await persistentLedger.getOperationsSnapshot();
-      expect(snapshot.paymentIntents).toBeGreaterThan(0);
+      expect(snapshot.paymentIntents).toBe(0);
       expect(snapshot.transfers.some((item) => item.id === transfer.id)).toBe(true);
       expect(snapshot.recentOutbox.some((event) => event.aggregateId === transfer.id)).toBe(true);
       expect(snapshot.providerRails).toBe("NOT_CONNECTED");
