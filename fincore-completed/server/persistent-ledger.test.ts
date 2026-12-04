@@ -41,6 +41,62 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
     expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
   });
 
+  it("rolls back an insufficient-funds debit and leaves its idempotency key reusable", async () => {
+    const principalId = `ledger-rollback-${randomUUID()}`;
+    const idempotencyKey = `idem-rollback-${randomUUID()}`;
+    const sourceWalletId = "wlt_anna";
+    const destinationWalletId = "wlt_rohan";
+    const beforeSource = await persistentLedger.getWalletBalance(sourceWalletId);
+    const beforeDestination = await persistentLedger.getWalletBalance(destinationWalletId);
+    const rejectedInput = {
+      principalId,
+      idempotencyKey,
+      sourceWalletId,
+      destinationWalletId,
+      amount: "999999999.00",
+      reason: "rollback regression",
+    };
+
+    await expect(persistentLedger.createTransfer(rejectedInput))
+      .rejects.toMatchObject({ code: "INSUFFICIENT_FUNDS" });
+
+    expect(await persistentLedger.getWalletBalance(sourceWalletId)).toMatchObject({
+      ledger: beforeSource.ledger,
+      held: beforeSource.held,
+      available: beforeSource.available,
+    });
+    expect(await persistentLedger.getWalletBalance(destinationWalletId)).toMatchObject({
+      ledger: beforeDestination.ledger,
+      held: beforeDestination.held,
+      available: beforeDestination.available,
+    });
+    expect((await persistentLedger.listTransfers()).some((transfer) => transfer.idempotencyKey === idempotencyKey))
+      .toBe(false);
+
+    // Reuse the same key with a corrected request. This proves the rejected
+    // transaction did not commit an IN_PROGRESS idempotency claim.
+    const accepted = await persistentLedger.createTransfer({
+      ...rejectedInput,
+      amount: "0.0100",
+      reason: "corrected retry after rollback",
+    });
+    expect(accepted.status).toBe("COMPLETED");
+    expect(accepted.idempotencyKey).toBe(idempotencyKey);
+
+    await persistentLedger.reverseTransfer(accepted.id, "rollback regression compensation");
+    expect(await persistentLedger.getWalletBalance(sourceWalletId)).toMatchObject({
+      ledger: beforeSource.ledger,
+      held: beforeSource.held,
+      available: beforeSource.available,
+    });
+    expect(await persistentLedger.getWalletBalance(destinationWalletId)).toMatchObject({
+      ledger: beforeDestination.ledger,
+      held: beforeDestination.held,
+      available: beforeDestination.available,
+    });
+    expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
+  });
+
   it("serializes concurrent retries with the same idempotency key", async () => {
     const principalId = `ledger-concurrency-${randomUUID()}`;
     const input = {
