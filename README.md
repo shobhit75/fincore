@@ -8,7 +8,7 @@ The current integration work is centered on `fincore-completed/` because it cont
 
 ```text
 fincore/
-├── fincore/             Project 1 — customer + operations portal prototype
+├── fincore/             Project 1 — customer portal (canonical wallet/payment flows integrated; other areas remain prototypes)
 ├── fincore (1)/         Project 2 — identity and core API prototype
 ├── fincore (2)/         Earlier ledger UI prototype (superseded)
 ├── fincore-completed/   Canonical ledger + operator console integration target
@@ -32,7 +32,8 @@ docker compose up --build
 
 4. Open `http://localhost:3000`. Liveness: `http://localhost:3000/api/health`; readiness (MySQL/migration/worker status): `http://localhost:3000/api/ready`.
 5. Swagger UI is at `http://localhost:3000/api/docs/`; the REST API is under `/api/v1` and the tRPC API is under `/api/trpc`.
-7. The `worker` service runs separately and consumes transactional outbox events; `docker compose ps` shows both API and worker health. Configure `SANDBOX_WEBHOOK_SECRET` in `.env` for signed sandbox callbacks.\n8. Stop with `docker compose down`. Use `docker compose down -v` only when you intentionally want to delete the local database volume.
+7. The `worker` service runs separately and consumes transactional outbox events; `docker compose ps` shows both API and worker health. Configure `SANDBOX_WEBHOOK_SECRET` in `.env` for signed sandbox callbacks.
+8. Stop with `docker compose down`. Use `docker compose down -v` only when you intentionally want to delete the local database volume.
 
 For a local Node development session:
 
@@ -99,7 +100,9 @@ It listens on `http://localhost:3001`. The OpenAPI 3.1 file is served at `/opena
 - Ledger, Risk and Operations procedures require an authenticated administrator. Customer wallet ownership, beneficiaries, transfers, sandbox top-ups, refunds, disputes, notifications and session logout/revocation are scoped to the canonical signed-in customer.
 - With `DATABASE_URL`, financial postings, idempotency, holds, reversals, refunds, payment-intent status, webhook inbox, reconciliation records and outbox rows are persisted through MySQL transactions and row locks. The outbox worker provides at-least-once processing with idempotent in-app notifications, retries and dead-letter recovery.
 - The identity prototype has a separate Express API and in-memory store. It is not yet the identity provider for the canonical ledger app.
-- The Python risk service is called server-to-server by the canonical Node API; assessments, service failures and human review decisions are persisted. No risk result automatically blocks or approves a transfer.\n- Payment operations are a sandbox simulator: signed callbacks can post wallet top-ups, while refunds post compensating entries and settlement reconciliation records match/exception results. No real payment network is connected.\n- App-issued JWTs include a JTI; logout persists revocation in MySQL and authentication fails closed when revocation state cannot be checked.
+- The Python risk service is called server-to-server by the canonical Node API; assessments, service failures and human review decisions are persisted. No risk result automatically blocks or approves a transfer.
+- Payment operations are a sandbox simulator: signed callbacks can post wallet top-ups, while refunds post compensating entries and settlement reconciliation records match/exception results. No real payment network is connected.
+- App-issued JWTs include a JTI; logout persists revocation in MySQL and authentication fails closed when revocation state cannot be checked.
 
 ## Security and data warning
 
