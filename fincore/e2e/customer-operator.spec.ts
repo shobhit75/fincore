@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type BrowserContext, type Page } from "playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const PORTAL_ORIGIN = "http://localhost:3000";
 const API_ORIGIN = "http://localhost:3001";
