@@ -126,7 +126,7 @@ async function initialize(pool: Pool): Promise<void> {
       const accountRows = await rows<AccountRow>(connection,
         "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE account_code IN (?, ?, ?, ?, ?, ?, ?, ?)",
         [...SYSTEM_ACCOUNTS.map(([code]) => code), ...DEMO_WALLETS.map(([walletId]) => `wallet:${walletId}`)]);
-      const ids = new Map(accountRows.map((account) => [account.account_code, account.id]));
+      const ids = new Map<string, number>(accountRows.map((account) => [account.account_code, account.id] as [string, number]));
       const cashId = ids.get("system:platform-cash");
       if (!cashId) throw new Error("Platform cash ledger account was not initialized");
       for (const [walletId, openingBalance] of DEMO_WALLETS) {
