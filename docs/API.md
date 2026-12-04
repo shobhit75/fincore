@@ -1,11 +1,11 @@
 # Canonical FinCore API
 
-The canonical application exposes two authenticated administrator interfaces over the same MySQL-backed ledger services:
+The canonical application exposes customer and administrator APIs over the same MySQL-backed ledger services:
 
-- **tRPC** at `/api/trpc`, used by the React operator console.
+- **tRPC** at `/api/trpc`, used by the React operator console and customer procedures.
 - **REST v1** at `/api/v1`, documented by OpenAPI 3.1 and callable from Swagger UI and Postman.
 
-Both interfaces use the canonical signed platform session. The REST facade accepts the session cookie or a bearer token in the `Authorization` header. All ledger/risk/operations routes require the administrator role.
+Both APIs use the canonical signed platform session. REST accepts the session cookie or a bearer token in the `Authorization` header. Customer routes derive the user ID from the verified server-side session and require a customer role. Ledger, Risk and Operations administration routes remain administrator-only.
 
 ## Swagger and OpenAPI
 
@@ -50,7 +50,7 @@ Every successful REST response is wrapped in `{ "data": ... }`; errors are wrapp
 
 ## Customer REST access rules
 
-The following endpoints are served by a separate router from the administrator ledger routes:
+The following endpoints are served by a separate router from the administrator ledger routes. The signed-in customer ID is taken only from the canonical authenticated session:
 
 | Method | Path | Authorization and invariant |
 |---|---|---|
