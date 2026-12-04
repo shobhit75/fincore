@@ -20,6 +20,6 @@ The repository workflow creates an isolated MySQL 8.4 service, applies the revie
 npm run test:e2e
 ```
 
-Run the command from the `fincore/` directory after setting `DATABASE_URL` and applying the backend migrations. The Playwright config launches the test-only OAuth service and the two production app processes.
+Run the command from the `fincore/` directory after installing the pinned Playwright runner with `npm install --no-save --package-lock=false playwright@1.65.2`, setting `DATABASE_URL`, and applying the backend migrations. The Playwright config launches the test-only OAuth service and the two production app processes. CI installs the runner as a job-local tool so adding browser-test tooling does not silently desynchronise the portal's committed pnpm lockfile.
 
 The test writes to the CI-only MySQL database. It is not a production data seeder and must never be pointed at a production database.
