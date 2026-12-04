@@ -242,6 +242,12 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership recovery and immutab
         "DELETE FROM wallet_ownership_events WHERE wallet_id = ?",
         [releasableWalletId],
       )).rejects.toThrow();
+      const [grantRows] = await auditConnection.query<(RowDataPacket & { Grants: string })[]>(
+        "SHOW GRANTS FOR CURRENT_USER()",
+      );
+      const grants = grantRows.map((row) => row.Grants).join("\n");
+      expect(grants).toMatch(/SELECT, INSERT, UPDATE, DELETE ON/);
+      expect(grants).not.toMatch(/ALL PRIVILEGES|TRIGGER|CREATE|ALTER|DROP|GRANT OPTION/i);
     } finally {
       auditConnection.release();
     }
