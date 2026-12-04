@@ -354,7 +354,7 @@ export function CustomerTransferForm() {
               <p className="mt-3 text-[10px] leading-5 text-[#71808c]">A stable idempotency key is reused if you retry this same request after a timeout.</p>
               <div className="mt-4 flex flex-wrap justify-end gap-2">
                 <Button variant="secondary" onClick={() => setReview(false)} disabled={submitting}>Edit</Button>
-                <Button variant="lime" onClick={() => { void submit(); }} loading={submitting} disabled={submitting}>Confirm transfer <ArrowRight size={15} /></Button>
+                <Button variant="lime" onClick={() => { void submit(); }} disabled={submitting}>{submitting ? "Submitting..." : <>Confirm transfer <ArrowRight size={15} /></>}</Button>
               </div>
             </div>
           )}
@@ -423,7 +423,7 @@ export function CustomerBeneficiariesPage() {
             </label>
             {error && <p role="alert" className="rounded-xl border border-[#f0c9c4] bg-[#fff3f1] p-3 text-xs text-[#a33f36]">{error}</p>}
             {saved && <SuccessNote>Beneficiary saved by the API.</SuccessNote>}
-            <div className="flex justify-end"><Button type="submit" variant="lime" loading={submitting} disabled={submitting}>Save beneficiary <ArrowRight size={15} /></Button></div>
+            <div className="flex justify-end"><Button type="submit" variant="lime" disabled={submitting}>{submitting ? "Saving..." : <>Save beneficiary <ArrowRight size={15} /></>}</Button></div>
           </form>
         </section>
       </div>
