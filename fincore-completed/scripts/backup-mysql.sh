@@ -22,6 +22,7 @@ timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 final_file="$BACKUP_DIR/${MYSQL_DATABASE}_${timestamp}.sql.enc"
 temporary_file="$(mktemp "$BACKUP_DIR/.fincore-backup.XXXXXX")"
 checksum_file="${final_file}.sha256"
+hmac_file="${final_file}.sha256.hmac"
 trap 'rm -f "$temporary_file"' EXIT
 
 export MYSQL_PWD="$MYSQL_PASSWORD"
@@ -36,10 +37,13 @@ mv "$temporary_file" "$final_file"
 (
   cd "$BACKUP_DIR"
   sha256sum "$(basename "$final_file")" > "$(basename "$checksum_file")"
+  openssl dgst -sha256 -hmac "$BACKUP_PASSPHRASE" -r "$(basename "$final_file")" \
+    | awk '{print $1}' > "$(basename "$hmac_file")"
 )
-chmod 600 "$final_file" "$checksum_file"
+chmod 600 "$final_file" "$checksum_file" "$hmac_file"
 trap - EXIT
 
 echo "Encrypted backup created: $final_file"
 echo "Checksum file: $checksum_file"
-echo "Store both files and BACKUP_PASSPHRASE in separate protected locations."
+echo "HMAC file: $hmac_file"
+echo "Store all three files and BACKUP_PASSPHRASE in separate protected locations."
