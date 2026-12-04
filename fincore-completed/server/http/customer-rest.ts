@@ -14,7 +14,8 @@ const beneficiarySchema = z.object({
 const transferSchema = z.object({
   sourceWalletId: walletIdSchema,
   destinationWalletId: walletIdSchema,
-  amount: z.union([z.string(), z.number()]),
+  // Financial amounts cross the JSON boundary as decimal strings, never IEEE-754 numbers.
+  amount: z.string().trim().min(1).max(32),
   reason: z.string().max(255).optional(),
 });
 
