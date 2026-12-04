@@ -1,38 +1,38 @@
 # FinCore — digital wallet, ledger and payment-operations learning platform
 
-FinCore is a multi-project engineering portfolio covering customer wallet journeys, identity and access control, double-entry ledgering, payment operations, risk/analytics, and DevOps assurance. It is an **educational simulation**, not a regulated or production banking service.
+FinCore is an engineering portfolio and **educational financial simulation**. It demonstrates a persistent double-entry ledger, customer wallet workflows, operator controls, identity/session handling, risk-read views and DevOps assurance. It is not a regulated banking service and must not process real money.
 
-## Canonical integration target
-
-The current integration work is centered on `fincore-completed/` because it contains the most developed operator console, tRPC API, MySQL/Drizzle schema, ledger engine and tests.
+## Repository layout
 
 ```text
 fincore/
-├── fincore/             Project 1 — customer + operations portal prototype
-├── fincore (1)/         Project 2 — identity and core API prototype
+├── fincore/             Customer-facing Next.js portal and same-origin BFF
+├── fincore (1)/         Separate identity/API assessment prototype
 ├── fincore (2)/         Earlier ledger UI prototype (superseded)
-├── fincore-completed/   Canonical ledger + operator console integration target
+├── fincore-completed/   Canonical MySQL ledger, API and operator console
 ├── fincore (3)/         Risk and analytics prototype
-└── fincoreops/          Payment operations prototype
+└── fincoreops/          Payment-operations prototype
 ```
 
-The folders are retained so that earlier assessment work is not silently deleted. The canonical app now includes ledger-backed Risk and Payment Operations read views, but Project 1 and Project 2 still have separate stores/contracts and their original folders remain prototypes. Provider settlement and customer ownership integration are not complete. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md).
+The canonical application is `fincore-completed/`. The customer portal in `fincore/` consumes the canonical customer REST API through an allowlisted same-origin BFF. The separate `fincore (1)/` identity prototype is **not** the canonical identity provider; it retains its own process-memory store and is not integrated as the identity source for the ledger.
 
-## Run the canonical ledger/operator app
+The canonical app includes read-only Risk assessments derived from internal transfer history and an Operations snapshot of transfers, holds, reversals, ledger integrity and outbox state. The separate Risk and Payment Operations projects remain prototype sources. There is no connected bank/payment-provider rail, inbound provider-webhook verification, settlement processor, or external refund/dispute lifecycle.
 
-Requirements: Docker Engine + Docker Compose, and a valid set of platform OAuth/runtime credentials for interactive login.
+## Run the canonical ledger and operator app
+
+Requirements: Docker Engine and Docker Compose, plus valid platform OAuth/runtime credentials for interactive login.
 
 1. Open a terminal in `fincore-completed/`.
-2. Copy `.env.example` to `.env` and set unique local MySQL passwords plus the required platform OAuth values.
+2. Copy `.env.example` to `.env` and set unique local MySQL passwords and the required platform OAuth values.
 3. Run:
 
 ```bash
 docker compose up --build
 ```
 
-4. Open `http://localhost:3000`. Health endpoint: `http://localhost:3000/api/health`.
-5. Swagger UI is at `http://localhost:3000/api/docs/`; the REST API is under `/api/v1` and the tRPC API is under `/api/trpc`.
-6. Stop with `docker compose down`. Use `docker compose down -v` only when you intentionally want to delete the local database volume.
+4. Open `http://localhost:3000`. Liveness endpoint: `http://localhost:3000/api/health`; readiness endpoint: `http://localhost:3000/api/ready`.
+5. Swagger UI is at `http://localhost:3000/api/docs/`; REST routes are under `/api/v1` and tRPC is under `/api/trpc`.
+6. Stop with `docker compose down`. Use `docker compose down -v` only when intentionally deleting the local database volume.
 
 For a local Node development session:
 
@@ -48,11 +48,22 @@ pnpm build
 pnpm dev
 ```
 
-The canonical ledger initializes four clearly identified demo wallets on first use. Set `DATABASE_URL` to a persistent MySQL database in production; the production ledger refuses to silently fall back to process memory.
+The canonical ledger seeds four clearly identified demo wallets on first use. Production mode requires `DATABASE_URL` and refuses to silently fall back to process memory. Use disposable test data only.
+
+## Run the customer portal
+
+```bash
+cd fincore
+pnpm install --frozen-lockfile
+pnpm exec tsc --noEmit
+pnpm build
+```
+
+The portal uses the canonical customer REST API through an allowlisted same-origin BFF. Its customer session is an HTTP-only cookie backed by the canonical MySQL session registry. Wallet access is scoped to the authenticated customer. The portal includes wallet and statement views, beneficiary requests/recipient approval, transfers, session management, and wallet ownership recovery/release flows.
 
 ## Run the separate identity API prototype
 
-This service is intentionally isolated from the canonical ledger because its current user/session store is process-memory only. Run it only as a local assessment prototype:
+This service is an isolated assessment prototype. Its user/session store is process-memory only and it is not the canonical identity provider for the ledger.
 
 ```bash
 cd "fincore (1)"
@@ -61,17 +72,23 @@ npm install
 npm run dev
 ```
 
-It listens on `http://localhost:3001`. The OpenAPI 3.1 file is served at `/openapi/openapi.yaml`; import it into Swagger UI / Swagger Editor. Import `postman/FinCore.postman_collection.json` into Postman to run its REST examples. Do not use this service in production until its identity, session, wallet and audit data are persisted and connected to the canonical ledger.
+It listens on `http://localhost:3001`. The OpenAPI 3.1 file is served at `/openapi/openapi.yaml`. Do not use this separate prototype for production identity or financial authorization.
 
-## Current integration state
+## Implemented assurance boundaries
 
-- The operator dashboard calls ledger tRPC procedures for balances, statements, transfers, holds/reversals and integrity, and also has ledger-derived Risk and Payment Operations views.
-- An authenticated administrator REST v1 facade is documented with OpenAPI 3.1, Swagger UI and a Postman collection.
-- Ledger procedures require an authenticated administrator. A customer-scoped wallet ownership service is still a required integration task before customer transfers are exposed.
-- With `DATABASE_URL`, posting, idempotency claims, holds, reversals and outbox rows are committed through MySQL transactions and row locks. Without a database, local non-production runs use the in-memory test/demo adapter.
-- The identity prototype has a separate Express API and in-memory store. It is not yet the identity provider for the canonical ledger app.
-- The DevOps assurance workflow and runbooks are being built on the integration branch. A green CI run is required before merging.
+- The canonical SQL ledger persists balanced postings, transfers, holds, reversals, idempotency records and outbox events in MySQL transactions.
+- Customer routes derive the user/principal from the verified server-side session; request bodies cannot choose the actor or source-wallet owner.
+- Wallets have one persisted owner. Initial provisioning is administrator-authorized and ownership changes use a maker-checker workflow followed by target-customer confirmation.
+- Beneficiary requests are pending until approved by the destination wallet's current owner. Transfers recheck that current owner and active consent.
+- Wallet release/recovery invalidates previous beneficiary consent. Ownership events are append-only through MySQL triggers.
+- The customer transfer concurrency integration test exercises two simultaneous INR 15 debits against INR 20 available: one must complete and the other must fail for insufficient funds, with a balanced ledger.
+- The transactional outbox dispatcher is opt-in and disabled by default. Delivery is at-least-once; receivers must verify the HMAC signature/timestamp and deduplicate by stable event ID.
+- CI covers migrations, typechecking, unit/API/MySQL integration tests, production build, Compose validation, application-container build and the identity security suite. Separate workflows check the customer portal and dependency advisories.
+
+## Remaining assurance work
+
+This branch is not certified for production. Remaining work includes persistent integration of the separate identity prototype, external-recipient/provider verification, inbound webhook verification, provider settlement/reconciliation/refunds/disputes, customer REST contract coverage, broader Playwright and authenticated-load tests, rollback/restart fault injection, host-level deployment verification, branch protection, observability/alerting, and encrypted backup/restore drills. See [Release Readiness](docs/RELEASE_READINESS.md), [Integration Map](docs/INTEGRATION_MAP.md), [Deployment](docs/DEPLOYMENT.md), and [Incident Drills](docs/INCIDENT_DRILLS.md).
 
 ## Security and data warning
 
-Never put real customer, bank, card, or production credentials into this repository. Use test data only. Do not deploy this prototype to process real funds. See [container release and deployment](docs/DEPLOYMENT.md), [security policy](SECURITY.md) and [release readiness](docs/RELEASE_READINESS.md) before treating any feature as production-ready.
+Never commit `.env`, production credentials, customer identity data, bank/card data, database dumps or production logs. Do not use real customer data. Do not deploy this educational prototype to process real funds.
