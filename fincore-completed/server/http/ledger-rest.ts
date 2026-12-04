@@ -9,11 +9,13 @@ export const ledgerRestRouter = Router();
 const transferSchema = z.object({
   sourceWalletId: z.string().min(1).max(64),
   destinationWalletId: z.string().min(1).max(64),
-  amount: z.union([z.string(), z.number()]),
+  // Preserve exact decimal semantics across JSON; do not accept IEEE-754 numbers.
+  amount: z.string().trim().min(1).max(32),
   reason: z.string().max(255).optional(),
 });
 const holdSchema = z.object({
-  amount: z.union([z.string(), z.number()]),
+  // Preserve exact decimal semantics across JSON; do not accept IEEE-754 numbers.
+  amount: z.string().trim().min(1).max(32),
   reason: z.string().max(255).optional(),
 });
 const reversalSchema = z.object({
