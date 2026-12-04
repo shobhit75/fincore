@@ -34,4 +34,6 @@ All `ledger.*` procedures require an authenticated administrator session. Unauth
 
 ## OpenAPI / Swagger / Postman status
 
-The older identity prototype includes an OpenAPI document and Postman collection under `fincore (1)/openapi/` and `fincore (1)/postman/`. Those artifacts describe Project 2's REST prototype, not the canonical tRPC ledger interface. A versioned REST gateway plus generated OpenAPI/Swagger and an end-to-end Postman collection remain integration work. Do not use the Project 2 collection as evidence that ledger routes are REST endpoints.
+The identity/core REST prototype has an [OpenAPI 3.1 specification](../fincore%20(1)/openapi/openapi.yaml) and a [Postman collection](../fincore%20(1)/postman/FinCore.postman_collection.json). Run that API separately on port 3001 and open `http://localhost:3001/openapi/openapi.yaml`; import the YAML into Swagger UI / Swagger Editor for interactive endpoint exploration, or import the Postman collection for request execution. The Postman collection's default base URL is `http://localhost:3001/api/v1`.
+
+Those artifacts describe Project 2's REST prototype, not the canonical tRPC ledger interface. A versioned REST gateway plus generated OpenAPI/Swagger UI and an end-to-end Postman collection for the canonical ledger are still integration work. Do not use the Project 2 collection as evidence that ledger procedures are REST endpoints.
