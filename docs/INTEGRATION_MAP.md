@@ -44,8 +44,9 @@ flowchart LR
 
 - The Risk page queries `risk.assessments` and calculates explainable, read-only heuristic scores from persisted transfer history; it does not mutate the ledger or automatically block transfers.
 - The Payment Operations page queries `operations.snapshot` and shows internal transfer records, reversal states, active holds, ledger integrity and transactional outbox events.
-- The canonical app now includes an opt-in signed outbox delivery worker. The dashboard reports the worker's enabled/disabled configuration, pending count and dead-letter count; it does not equate outbox persistence with successful delivery.
-- This generic dispatcher sends outbound HMAC-signed events to one server-configured HTTPS target. Consumers must verify signatures and deduplicate on stable event IDs. Payment-provider adapters, inbound webhook verification and settlement remain separate.
+- The canonical app includes an opt-in generic outbound dispatcher. The dashboard reports enabled/disabled state, pending/dead-letter counts, attempts and sanitized error codes; a 2xx acknowledgement is not a provider/bank action.
+- Production targets are operator-configured HTTPS endpoints. Requests carry a timestamped HMAC-SHA256 signature over timestamp, stable event ID, event type and exact payload. Receivers must verify the signature/timestamp and deduplicate by `X-FinCore-Event-Id`.
+- Delivery is at-least-once. MySQL `SKIP LOCKED` claims, random lease tokens, bounded five-request waves, exponential retry, maximum attempts and crash-after-final-lease dead-letter handling protect worker state. Provider adapters, inbound webhook verification and settlement remain separate.
 - The old `fincore (3)` and `fincoreops` screens are preserved as design/prototype sources; their synthetic fixtures are not presented as live operational facts.
 
 ## Ownership foundation added in Phase 1
@@ -123,4 +124,4 @@ These are release blockers, not cosmetic TODOs.
 - Claimed events use `FOR UPDATE SKIP LOCKED` and random lease tokens. Delivery is at-least-once: receivers verify the HMAC signature/timestamp and deduplicate by stable event ID.
 - Retries use capped exponential backoff for transient failures. Permanent HTTP failures and exhausted/crashed final attempts become dead letters.
 - Operations now exposes enabled/disabled state, pending and dead-letter counts, attempts and sanitized last-error codes. It never claims that a durable outbox event was received by a remote system.
-- No real payment-provider adapter, provider inbound webhook, settlement rail, reconciliation or external refund/dispute workflow is included.
+- No real payment-provider adapter, inbound provider-webhook verifier, settlement rail, reconciliation or external refund/dispute workflow is included.
