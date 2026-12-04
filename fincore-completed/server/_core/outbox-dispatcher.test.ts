@@ -64,6 +64,18 @@ describe("outbox dispatcher configuration", () => {
     })).toThrow("must use HTTPS");
   });
 
+  it("requires the lease to cover every bounded delivery wave", () => {
+    expect(() => loadOutboxDispatcherConfig({
+      NODE_ENV: "production",
+      FINCORE_OUTBOX_ENABLED: "true",
+      FINCORE_OUTBOX_WEBHOOK_URL: "https://webhook.example.test/events",
+      FINCORE_OUTBOX_SIGNING_SECRET: secret,
+      FINCORE_OUTBOX_BATCH_SIZE: "20",
+      FINCORE_OUTBOX_REQUEST_TIMEOUT_MS: "10000",
+      FINCORE_OUTBOX_LEASE_MS: "30000",
+    })).toThrow("must cover the configured batch processing window");
+  });
+
   it("allows loopback HTTP only outside production", () => {
     expect(loadOutboxDispatcherConfig({
       NODE_ENV: "test",
