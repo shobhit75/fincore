@@ -70,7 +70,7 @@ flowchart LR
 - Customer transfers require a caller-owned source wallet, a per-user registered destination beneficiary, and an `Idempotency-Key` header.
 - Route tests cover anonymous, admin and cron denial; server-derived customer identity; ignored client-supplied principal fields; and beneficiary/idempotency boundaries.
 - OpenAPI 3.1 and Postman artifacts now include customer routes.
-- The separate Next.js Project 1 portal remains mock-data-driven and is not yet connected. Its current persona toggle is demo UI, not authentication. Safe integration requires an agreed same-origin deployment or explicitly trusted cross-origin session/cookie topology.
+- At the Phase 3 checkpoint, the separate Next.js portal was still mock-data-driven. Phase 4 below supersedes that checkpoint for the customer workflows now connected through a same-origin BFF and canonical session.
 
 ## Customer portal integration — Phase 4
 
@@ -91,9 +91,9 @@ flowchart LR
 
 ## Deliberately not claimed as complete
 
-- Project 1 customer UI is not yet using Project 2 identity plus the canonical ledger API.
+- Project 1 dashboard, wallets, balances, statements, beneficiaries and transfers now use the canonical customer session/API; disputes, profile/security and operations screens remain prototypes.
 - Project 2 identity sessions are not yet shared with the canonical platform OAuth/tRPC service. Project 2's user, role, wallet and audit data remain process-local.
-- Customer ownership-based access now exists on tRPC and REST. Project 1 customer portal wiring remains pending.
+- Customer ownership-based access exists on tRPC and REST. Project 1 wiring is complete for its core wallet/transfer screens; the remaining prototype screens and staff workflows still need their own authenticated APIs.
 - Risk/Analytics and Payment Operations are not yet reading shared ledger, payment-intent, webhook, settlement, dispute and reconciliation tables.
 - There is no real payment-provider adapter, webhook signature verification flow, settlement worker, refund/dispute processing service or outbox dispatcher in the canonical app.
 - A production database permission model that prevents direct mutation/deletion of posted ledger entries still needs deployment-specific configuration and verification.
