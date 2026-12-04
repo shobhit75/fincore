@@ -79,13 +79,13 @@ flowchart LR
 
 ## Customer portal integration — Phase 4
 
-- Draft PR #4 adds a Next.js same-origin, allowlisted API proxy to the canonical Express customer REST API and OAuth callback.
+- The Next.js customer portal uses a same-origin, allowlisted API proxy to the canonical Express customer REST API and OAuth callback.
 - The portal reuses the canonical OAuth state/nonce flow and HTTP-only session cookie. Customer identity is loaded from `GET /api/v1/customer/me`; client-side Customer/Operations persona switching is removed.
 - Dashboard wallets, wallet list/detail, balances, statement lines, beneficiary list/create, transfer history and transfer creation use the customer REST API.
 - Customer transfer history and create responses are privacy-limited; they do not expose counterparty wallet IDs, ledger transaction IDs or internal idempotency metadata.
 - The transfer form uses a decimal-string amount and keeps the same idempotency key after uncertain responses.
 - Payment/refund/dispute/notification workflows are now connected to canonical MySQL APIs. Profile/security preferences and staff-management workflows outside the canonical operations console remain prototype surfaces. Logout clears the cookie and revokes the app-issued JTI in MySQL.
-- PR #4 is stacked on PR #3; merge order is PR #2, then #3, then #4.
+- The customer portal and REST API are now part of the consolidated canonical source branch.
 
 ## Python Decimal and risk analytics — Phase 5
 
