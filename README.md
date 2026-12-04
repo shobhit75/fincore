@@ -58,4 +58,4 @@ The canonical ledger initializes four clearly identified demo wallets on first u
 
 ## Security and data warning
 
-Never put real customer, bank, card, or production credentials into this repository. Use test data only. Do not deploy this prototype to process real funds. Read [SECURITY.md](SECURITY.md) and [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md) before treating any feature as production-ready.
+Never put real customer, bank, card, or production credentials into this repository. Use test data only. Do not deploy this prototype to process real funds. See [container release and deployment](docs/DEPLOYMENT.md), [security policy](SECURITY.md) and [release readiness](docs/RELEASE_READINESS.md) before treating any feature as production-ready.
