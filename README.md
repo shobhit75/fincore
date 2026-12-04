@@ -16,7 +16,7 @@ fincore/
 └── fincoreops/          Payment operations prototype
 ```
 
-The folders are retained so that earlier assessment work is not silently deleted. The canonical app remains the MySQL/Drizzle ledger system of record. Stacked PRs #2–#5 add customer ownership, REST API, portal session integration and the separate Python risk service. Phase 6 connects Node to FastAPI, persists assessments in MySQL and provides an explicit administrator review workflow; the risk output remains advisory and does not alter transfers. Provider settlement, signed webhooks, refund/dispute workflows and server-side session revocation remain incomplete. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md).
+The folders are retained so earlier assessment work is not silently deleted. The canonical app is the MySQL/Drizzle system of record. The canonical customer portal uses the signed app session through a same-origin BFF, customer wallet ownership and beneficiaries, and customer-scoped transfer/payment APIs. The Python FastAPI risk service is called server-to-server; advisory assessments and administrator review are persisted without automatically changing transfers. A sandbox-only payment adapter supports idempotent wallet-funding intents, timestamped HMAC webhook inbox, balanced wallet credits, partial refunds, dispute review, settlement-file reconciliation, a durable transactional outbox worker, in-app notifications, session revocation, readiness and encrypted backup/restore tools. No live PSP/acquirer or bank rail is connected. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md) and [release readiness](docs/RELEASE_READINESS.md).
 
 ## Run the canonical ledger/operator app
 
@@ -30,9 +30,9 @@ Requirements: Docker Engine + Docker Compose, and a valid set of platform OAuth/
 docker compose up --build
 ```
 
-4. Open `http://localhost:3000`. Health endpoint: `http://localhost:3000/api/health`.
+4. Open `http://localhost:3000`. Liveness: `http://localhost:3000/api/health`; readiness (MySQL/migration/worker status): `http://localhost:3000/api/ready`.
 5. Swagger UI is at `http://localhost:3000/api/docs/`; the REST API is under `/api/v1` and the tRPC API is under `/api/trpc`.
-6. Stop with `docker compose down`. Use `docker compose down -v` only when you intentionally want to delete the local database volume.
+7. The `worker` service runs separately and consumes transactional outbox events; `docker compose ps` shows both API and worker health. Configure `SANDBOX_WEBHOOK_SECRET` in `.env` for signed sandbox callbacks.\n8. Stop with `docker compose down`. Use `docker compose down -v` only when you intentionally want to delete the local database volume.
 
 For a local Node development session:
 
@@ -48,7 +48,7 @@ pnpm build
 pnpm dev
 ```
 
-The canonical ledger initializes four clearly identified demo wallets on first use. Set `DATABASE_URL` to a persistent MySQL database in production; the production ledger refuses to silently fall back to process memory.
+The canonical ledger initializes four clearly identified demo wallets on first use. Set `DATABASE_URL` to a persistent MySQL database; the production ledger refuses to silently fall back to process memory. `pnpm worker` runs the durable outbox consumer separately from the API. `scripts/backup-mysql.sh`, `scripts/restore-mysql.sh` and `scripts/backup-restore-drill.sh` provide encrypted MySQL backup, guarded restore and disposable restore verification; protect the passphrase separately from backup files.
 
 ## Run the Python risk service
 
@@ -94,12 +94,12 @@ It listens on `http://localhost:3001`. The OpenAPI 3.1 file is served at `/opena
 
 ## Current integration state
 
-- The operator dashboard calls ledger tRPC procedures for balances, statements, transfers, holds/reversals and integrity, and also has ledger-derived Risk and Payment Operations views.
+- The operator dashboard calls persisted ledger, risk and payment operations APIs for balances/statements/transfers/holds, sandbox payment intents, webhook simulation, refunds, disputes, settlement reconciliation, outbox status/retry and administrator audit journal.
 - An authenticated administrator REST v1 facade is documented with OpenAPI 3.1, Swagger UI and a Postman collection.
-- Ledger and risk administration procedures require an authenticated administrator. Customer wallet ownership and customer-scoped REST endpoints are implemented on the stacked review branches.
-- With `DATABASE_URL`, posting, idempotency claims, holds, reversals and outbox rows are committed through MySQL transactions and row locks. Without a database, local non-production runs use the in-memory test/demo adapter.
+- Ledger, Risk and Operations procedures require an authenticated administrator. Customer wallet ownership, beneficiaries, transfers, sandbox top-ups, refunds, disputes, notifications and session logout/revocation are scoped to the canonical signed-in customer.
+- With `DATABASE_URL`, financial postings, idempotency, holds, reversals, refunds, payment-intent status, webhook inbox, reconciliation records and outbox rows are persisted through MySQL transactions and row locks. The outbox worker provides at-least-once processing with idempotent in-app notifications, retries and dead-letter recovery.
 - The identity prototype has a separate Express API and in-memory store. It is not yet the identity provider for the canonical ledger app.
-- The Python risk service is called server-to-server by the canonical Node API; assessments, service failures and human review decisions are persisted. No risk result automatically blocks or approves a transfer.
+- The Python risk service is called server-to-server by the canonical Node API; assessments, service failures and human review decisions are persisted. No risk result automatically blocks or approves a transfer.\n- Payment operations are a sandbox simulator: signed callbacks can post wallet top-ups, while refunds post compensating entries and settlement reconciliation records match/exception results. No real payment network is connected.\n- App-issued JWTs include a JTI; logout persists revocation in MySQL and authentication fails closed when revocation state cannot be checked.
 
 ## Security and data warning
 
