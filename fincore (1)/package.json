@@ -28,6 +28,6 @@
     "jest": "^30.0.5",
     "supertest": "^7.1.4",
     "tsx": "^4.19.4",
-    "typescript": "^5.9.2"
+    "typescript": "^7.0.2"
   }
 }
