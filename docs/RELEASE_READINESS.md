@@ -7,7 +7,8 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] MySQL Compose topology and environment template added.
 - [x] Migrations run as a one-shot container before app startup.
 - [ ] Verify clean install and restart persistence on a fresh Docker host.
-- [ ] Add non-root runtime user, container image scanning and immutable image promotion.
+- [x] Run the application container as a non-root user.
+- [ ] Add container image scanning and immutable image promotion.
 
 ## Git and CI/CD
 - [x] Work on a dedicated integration branch; preserve main.
@@ -22,7 +23,8 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Ledger unit tests for balancing, idempotency, holds, reversals and serialized in-memory concurrency.
 - [x] Identity API Supertest security suite.
 - [x] Identity API Zod upgrade and lockfile refresh; `npm audit --audit-level high` passes. Moderate advisories remain documented by npm audit and are not treated as high/critical release blockers.
-- [ ] Add MySQL-backed integration tests for transaction rollback, idempotency races, row locks, reversal replay and restart persistence.
+- [x] MySQL-backed integration tests for transfer idempotency races, reversal postings, hold lifecycle and Risk/Operations read models.
+- [ ] Add additional rollback/restart-persistence fault-injection cases.
 - [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
 
@@ -35,8 +37,9 @@ Status refers to source inspected on the integration branch. A checked item mean
 ## API documentation
 - [x] Canonical tRPC procedures and posting rules documented.
 - [x] Existing Project 2 OpenAPI and Postman artifacts retained.
-- [ ] Publish OpenAPI/Swagger for the canonical API (requires a REST gateway or a supported tRPC OpenAPI adapter).
-- [ ] Add environment-aware Postman collection for canonical procedures and authorization cases.
+- [x] Publish an authenticated REST v1 facade for the canonical ledger, Risk and Operations read models.
+- [x] Add OpenAPI 3.1, Swagger UI and an importable Postman collection/environment for the canonical REST facade.
+- [ ] Add Supertest coverage for REST authentication, role enforcement, idempotency headers and error mapping.
 
 ## Deployment and incident response
 - [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending and outbox backlog.
