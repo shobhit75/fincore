@@ -1,0 +1,63 @@
+name: FinCore CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "fincore-completed/**"
+      - ".github/workflows/**"
+  push:
+    branches: [main, "integration/**"]
+    paths:
+      - "fincore-completed/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, tests, migrations and build
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: fincore_root_test
+          MYSQL_DATABASE: fincore_test
+          MYSQL_USER: fincore
+          MYSQL_PASSWORD: fincore_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfincore_root_test --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    defaults:
+      run:
+        working-directory: fincore-completed
+    env:
+      DATABASE_URL: mysql://fincore:fincore_test@127.0.0.1:3306/fincore_test
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: fincore-completed/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Apply database migrations
+        run: pnpm db:migrate
+      - name: Typecheck
+        run: pnpm check
+      - name: Unit and API tests
+        run: pnpm test
+      - name: Production build
+        run: pnpm build
