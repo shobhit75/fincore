@@ -26,6 +26,12 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
 
+## Risk and Payment Operations
+- [x] Read-only risk assessments are derived from persisted transfer history with an explicit demo rule version and visible telemetry limitations.
+- [x] Payment Operations snapshot joins internal transfers, reversals, holds, integrity and outbox metadata.
+- [ ] Persist risk assessment decisions/alerts with human-review workflow before any operational action.
+- [ ] Add provider adapters, webhook signatures, outbox dispatcher, retries/dead-letter queue, settlement reconciliation and external refund/dispute lifecycle.
+
 ## API documentation
 - [x] Canonical tRPC procedures and posting rules documented.
 - [x] Existing Project 2 OpenAPI and Postman artifacts retained.
