@@ -1255,6 +1255,23 @@ export const persistentLedger = {
         throw new LedgerError("CONFLICT", "Wallet ownership history changed after the recovery request was approved");
       }
 
+      const activeHold = (await rows<RowDataPacket & { id: number }>(
+        connection,
+        "SELECT id FROM holds WHERE account_id = ? AND status = 'ACTIVE' AND (expires_at IS NULL OR expires_at > NOW()) LIMIT 1 FOR UPDATE",
+        [account.id],
+      ))[0];
+      if (activeHold) {
+        throw new LedgerError("CONFLICT", "Wallet ownership cannot change while active funds holds remain");
+      }
+      const inFlightTransfer = (await rows<RowDataPacket & { id: number }>(
+        connection,
+        "SELECT id FROM transfers WHERE (source_wallet_id = ? OR destination_wallet_id = ?) AND status IN ('PENDING', 'PROCESSING', 'REVERSAL_PENDING') LIMIT 1 FOR UPDATE",
+        [request.wallet_id, request.wallet_id],
+      ))[0];
+      if (inFlightTransfer) {
+        throw new LedgerError("CONFLICT", "Wallet ownership cannot change while a transfer is in flight");
+      }
+
       if (currentOwnerUserId === null) {
         await execute(
           connection,
