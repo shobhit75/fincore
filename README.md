@@ -16,7 +16,7 @@ fincore/
 └── fincoreops/          Payment operations prototype
 ```
 
-The folders are retained so that earlier assessment work is not silently deleted. The canonical app remains the MySQL/Drizzle ledger system of record. Customer ownership and REST API changes are being reviewed in stacked draft PRs; PR #4 connects core customer portal workflows to the canonical session/API. A separate FastAPI risk service now provides internal, advisory heuristics, but the Node application is not yet persisting those results. Provider settlement, signed webhooks, refund/dispute workflows and server-side session revocation remain incomplete. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md).
+The folders are retained so that earlier assessment work is not silently deleted. The canonical app remains the MySQL/Drizzle ledger system of record. Stacked PRs #2–#5 add customer ownership, REST API, portal session integration and the separate Python risk service. Phase 6 connects Node to FastAPI, persists assessments in MySQL and provides an explicit administrator review workflow; the risk output remains advisory and does not alter transfers. Provider settlement, signed webhooks, refund/dispute workflows and server-side session revocation remain incomplete. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md).
 
 ## Run the canonical ledger/operator app
 
@@ -87,10 +87,10 @@ It listens on `http://localhost:3001`. The OpenAPI 3.1 file is served at `/opena
 
 - The operator dashboard calls ledger tRPC procedures for balances, statements, transfers, holds/reversals and integrity, and also has ledger-derived Risk and Payment Operations views.
 - An authenticated administrator REST v1 facade is documented with OpenAPI 3.1, Swagger UI and a Postman collection.
-- Ledger procedures require an authenticated administrator. A customer-scoped wallet ownership service is still a required integration task before customer transfers are exposed.
+- Ledger and risk administration procedures require an authenticated administrator. Customer wallet ownership and customer-scoped REST endpoints are implemented on the stacked review branches.
 - With `DATABASE_URL`, posting, idempotency claims, holds, reversals and outbox rows are committed through MySQL transactions and row locks. Without a database, local non-production runs use the in-memory test/demo adapter.
 - The identity prototype has a separate Express API and in-memory store. It is not yet the identity provider for the canonical ledger app.
-- The DevOps assurance workflow and runbooks are being built on the integration branch. A green CI run is required before merging.
+- The Python risk service is called server-to-server by the canonical Node API; assessments, service failures and human review decisions are persisted. No risk result automatically blocks or approves a transfer.
 
 ## Security and data warning
 
