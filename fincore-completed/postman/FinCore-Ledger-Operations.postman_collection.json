@@ -190,7 +190,7 @@
     },
     {
       "name": "Customer Wallet API",
-      "description": "Use a real customer session token in customerSessionToken. The API derives the customer ID from the signed session; do not send a user ID in request bodies. Before creating a transfer, add the destination wallet as a beneficiary. All operations remain simulated internal-wallet operations.",
+      "description": "Use a real customer session token in customerSessionToken. The API derives the customer ID from the signed session; do not send a user ID in request bodies. Add a beneficiary request; the destination wallet's authenticated current owner must approve it before a transfer can use that destination. Recipient approval confirms control of the internal FinCore wallet, not real-world identity or bank-account ownership. All operations remain simulated internal-wallet operations.",
       "auth": {
         "type": "bearer",
         "bearer": [
@@ -238,7 +238,7 @@
           }
         },
         {
-          "name": "Add beneficiary",
+          "name": "Request beneficiary approval",
           "request": {
             "method": "POST",
             "header": [
@@ -252,6 +252,53 @@
               "raw": "{\n  \"walletId\": \"{{customerBeneficiaryWalletId}}\",\n  \"alias\": \"Test recipient\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/customer/beneficiaries"
+          }
+        },
+        {
+          "name": "List incoming beneficiary approval requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/customer/beneficiary-requests"
+          }
+        },
+        {
+          "name": "Approve beneficiary request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/customer/beneficiary-requests/{{customerBeneficiaryRequestId}}/approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Reject beneficiary request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/customer/beneficiary-requests/{{customerBeneficiaryRequestId}}/reject",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
           }
         },
         {
@@ -273,7 +320,8 @@
               "raw": "{\n  \"sourceWalletId\": \"{{customerWalletId}}\",\n  \"destinationWalletId\": \"{{customerBeneficiaryWalletId}}\",\n  \"amount\": \"1.00\",\n  \"reason\": \"Customer REST assurance check\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/customer/transfers"
-          }
+          },
+          "description": "The destination must have an ACTIVE beneficiary consent request. First register the destination, then have its authenticated owner approve the pending request."
         },
         {
           "name": "List my active sessions",

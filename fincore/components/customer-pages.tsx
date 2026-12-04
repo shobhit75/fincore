@@ -5,15 +5,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   addCustomerBeneficiary,
+  approveCustomerBeneficiaryRequest,
   createCustomerTransfer,
   getCustomerAuthSessions,
   getCustomerBeneficiaries,
+  getCustomerBeneficiaryRequests,
   getCustomerStatement,
   revokeCustomerAuthSession,
   revokeOtherCustomerAuthSessions,
   getCustomerWalletBalance,
   getCustomerTransfers,
   getCustomerWallets,
+  rejectCustomerBeneficiaryRequest,
 } from "@/lib/fincore-api";
 import type {
   CustomerAuthSession,
@@ -366,11 +369,14 @@ export function CustomerTransferForm() {
 export function CustomerBeneficiariesPage() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["fincore", "customer-beneficiaries"], queryFn: getCustomerBeneficiaries, retry: false });
+  const requestsQuery = useQuery({ queryKey: ["fincore", "customer-beneficiary-requests"], queryFn: getCustomerBeneficiaryRequests, retry: false });
   const [walletId, setWalletId] = useState("");
   const [alias, setAlias] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [respondingId, setRespondingId] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
 
   const add = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -382,38 +388,92 @@ export function CustomerBeneficiariesPage() {
     }
     setSubmitting(true);
     try {
-      await addCustomerBeneficiary({ walletId: walletId.trim(), alias: alias.trim() });
-      setSaved(true);
+      const result = await addCustomerBeneficiary({ walletId: walletId.trim(), alias: alias.trim() });
+      setSaved(!result.alreadyAdded);
       setWalletId("");
       setAlias("");
-      await queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiaries"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiaries"] }),
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiary-requests"] }),
+      ]);
+      if (result.alreadyAdded) setError("This beneficiary has already been approved.");
+      else if (result.alreadyPending) setSaved(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Beneficiary could not be saved");
+      setError(cause instanceof Error ? cause.message : "Beneficiary request could not be submitted");
     } finally {
       setSubmitting(false);
     }
   };
 
+  const respond = async (requestId: string, approve: boolean) => {
+    setRequestError(null);
+    setRespondingId(requestId);
+    try {
+      if (approve) await approveCustomerBeneficiaryRequest(requestId);
+      else await rejectCustomerBeneficiaryRequest(requestId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiaries"] }),
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiary-requests"] }),
+      ]);
+    } catch (cause) {
+      setRequestError(cause instanceof Error ? cause.message : "Beneficiary decision could not be saved");
+    } finally {
+      setRespondingId(null);
+    }
+  };
+
   return (
     <div className="animate-in">
-      <PageHeading title="Beneficiaries" eyebrow="Saved destinations" description="The server validates each internal wallet handle before it can be used for transfers." />
+      <PageHeading title="Beneficiaries" eyebrow="Recipient-approved destinations" description="A beneficiary request stays pending until the authenticated owner of the destination wallet approves it." />
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-        <section>
-          <p className="font-mono-ui mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Server-owned beneficiary list</p>
-          <h2 className="mb-4 text-xl font-semibold text-ink">Your beneficiaries</h2>
-          {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
-            query.data.length ? <div className="space-y-3">{query.data.map((item) => (
-              <div key={item.walletId} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
-                <p className="text-sm font-semibold text-ink">{item.alias}</p>
-                <p className="font-mono-ui mt-1 text-[10px] text-[#7b8790]">{item.walletId}</p>
-                <div className="mt-3 flex items-center justify-between text-xs"><span className="text-[#71808c]">{item.currency}</span><StatusBadge status={item.status} /></div>
-              </div>
-            ))}</div> : <EmptyState title="No beneficiaries yet" detail="Register an active internal wallet handle to enable a customer transfer." />}
-        </section>
+        <div className="space-y-7">
+          <section>
+            <p className="font-mono-ui mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Requests to your wallets</p>
+            <h2 className="mb-4 text-xl font-semibold text-ink">Incoming approval requests</h2>
+            {requestsQuery.isPending ? <LoadingState /> : requestsQuery.isError ? <ApiError message={requestsQuery.error.message} retry={() => { void requestsQuery.refetch(); }} /> :
+              requestsQuery.data.length ? <div className="space-y-3">{requestsQuery.data.map((item) => (
+                <div key={item.requestId} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-ink">{item.requesterName} requested access as a beneficiary</p>
+                      <p className="mt-1 text-xs text-[#71808c]">Alias: {item.alias} · {item.currency}</p>
+                      <p className="font-mono-ui mt-1 text-[10px] text-[#89949b]">{item.walletId} · {formatCustomerDate(item.createdAt)}</p>
+                    </div>
+                    <StatusBadge status="PENDING" />
+                  </div>
+                  <div className="mt-4 flex flex-wrap justify-end gap-2">
+                    <Button type="button" variant="secondary" disabled={respondingId !== null} onClick={() => { void respond(item.requestId, false); }}>
+                      {respondingId === item.requestId ? "Saving..." : "Reject"}
+                    </Button>
+                    <Button type="button" variant="lime" disabled={respondingId !== null} onClick={() => { void respond(item.requestId, true); }}>
+                      Approve request
+                    </Button>
+                  </div>
+                </div>
+              ))}</div> : <EmptyState title="No approval requests" detail="Requests for wallets you own will appear here. Approving a request authorizes that customer to send internal sandbox transfers to your wallet." />}
+            {requestError && <p role="alert" className="mt-3 rounded-xl border border-[#f0c9c4] bg-white p-3 text-xs text-[#a33f36]">{requestError}</p>}
+          </section>
+          <section>
+            <p className="font-mono-ui mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Server-owned beneficiary list</p>
+            <h2 className="mb-4 text-xl font-semibold text-ink">Your beneficiaries</h2>
+            {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
+              query.data.length ? <div className="space-y-3">{query.data.map((item) => (
+                <div key={item.walletId} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+                  <p className="text-sm font-semibold text-ink">{item.alias}</p>
+                  <p className="font-mono-ui mt-1 text-[10px] text-[#7b8790]">{item.walletId}</p>
+                  <div className="mt-3 flex items-center justify-between text-xs">
+                    <span className="text-[#71808c]">{item.currency}</span>
+                    <StatusBadge status={item.status} />
+                  </div>
+                  {item.verifiedAt && <p className="mt-2 text-[10px] text-[#89949b]">Approved {formatCustomerDate(item.verifiedAt)}</p>}
+                </div>
+              ))}</div> : <EmptyState title="No beneficiaries yet" detail="Submit an internal wallet ID. The wallet owner must approve it before you can send a transfer." />}
+          </section>
+        </div>
         <section className="rounded-3xl border border-[#dfe1da] bg-white p-5 shadow-card">
           <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">New destination</p>
-          <h2 className="mt-1 text-lg font-semibold text-ink">Register beneficiary</h2>
-          <p className="mt-2 text-xs leading-5 text-[#71808c]">Enter an existing active wallet ID from the sandbox. This does not verify a real-world bank or UPI recipient.</p>
+          <h2 className="mt-1 text-lg font-semibold text-ink">Request beneficiary approval</h2>
+          <p className="mt-2 text-xs leading-5 text-[#71808c]">Enter an existing active internal wallet ID. Its authenticated owner must approve the request before it can receive your customer transfers.</p>
           <form onSubmit={add} className="mt-5 space-y-4">
             <label className="block text-xs font-semibold text-ink">Internal wallet ID
               <input value={walletId} onChange={(event) => setWalletId(event.target.value)} maxLength={64} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm outline-none focus:border-ink" placeholder="wallet_reference" />
@@ -422,9 +482,10 @@ export function CustomerBeneficiariesPage() {
               <input value={alias} onChange={(event) => setAlias(event.target.value)} maxLength={80} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" placeholder="Rent / Family / Savings" />
             </label>
             {error && <p role="alert" className="rounded-xl border border-[#f0c9c4] bg-[#fff3f1] p-3 text-xs text-[#a33f36]">{error}</p>}
-            {saved && <SuccessNote>Beneficiary saved by the API.</SuccessNote>}
-            <div className="flex justify-end"><Button type="submit" variant="lime" disabled={submitting}>{submitting ? "Saving..." : <>Save beneficiary <ArrowRight size={15} /></>}</Button></div>
+            {saved && <SuccessNote>Approval request submitted. The destination owner must approve it before it can be used.</SuccessNote>}
+            <div className="flex justify-end"><Button type="submit" variant="lime" disabled={submitting}>{submitting ? "Submitting..." : <>Request approval <ArrowRight size={15} /></>}</Button></div>
           </form>
+          <p className="mt-5 border-t border-[#eef0ea] pt-4 text-[10px] leading-5 text-[#89949b]">Approval verifies control of the internal FinCore wallet through its authenticated owner. It does not verify a real-world bank account, UPI ID, or recipient identity.</p>
         </section>
       </div>
     </div>

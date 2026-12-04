@@ -276,6 +276,83 @@ async function findTransfer(connection: PoolConnection, id: string): Promise<Tra
   return found[0];
 }
 
+async function respondToBeneficiaryRequest(
+  recipientUserId: number,
+  requestId: number,
+  nextStatus: "ACTIVE" | "REJECTED",
+) {
+  const pool = await acquirePool();
+  if (!pool) throw new Error("DATABASE_URL is required for customer beneficiary access");
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    // Read the wallet handle first without a lock, then acquire locks in the
+    // same order as request creation: account -> wallet owner -> beneficiary.
+    // Re-read and validate the request under lock before changing its state.
+    const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
+      connection,
+      "SELECT wallet_id FROM wallet_beneficiaries WHERE id = ? AND recipient_user_id = ? LIMIT 1",
+      [requestId, recipientUserId],
+    ))[0];
+    if (!candidate) throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
+
+    const account = (await rows<AccountRow>(
+      connection,
+      "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+      [candidate.wallet_id],
+    ))[0];
+    if (!account) throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
+
+    const owner = (await rows<RowDataPacket & { user_id: number }>(
+      connection,
+      "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+      [candidate.wallet_id],
+    ))[0];
+    if (!owner || Number(owner.user_id) !== recipientUserId) {
+      throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
+    }
+
+    const request = (await rows<RowDataPacket & {
+      id: number;
+      wallet_id: string;
+      recipient_user_id: number | null;
+      status: "PENDING" | "ACTIVE" | "REJECTED";
+    }>(
+      connection,
+      "SELECT id, wallet_id, recipient_user_id, status FROM wallet_beneficiaries WHERE id = ? AND recipient_user_id = ? LIMIT 1 FOR UPDATE",
+      [requestId, recipientUserId],
+    ))[0];
+    if (!request || request.wallet_id !== candidate.wallet_id) {
+      throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
+    }
+
+    if (request.status === nextStatus) {
+      await connection.commit();
+      return { requestId: String(request.id), walletId: request.wallet_id, status: nextStatus, alreadyProcessed: true };
+    }
+    if (request.status !== "PENDING") {
+      throw new LedgerError("CONFLICT", "Beneficiary request is no longer pending");
+    }
+
+    if (nextStatus === "ACTIVE" && account.status !== "ACTIVE") {
+      throw new LedgerError("INVALID_STATE", "The wallet must be active to approve a beneficiary request");
+    }
+
+    await execute(
+      connection,
+      "UPDATE wallet_beneficiaries SET status = ?, verified_at = ? WHERE id = ? AND recipient_user_id = ? AND status = 'PENDING'",
+      [nextStatus, nextStatus === "ACTIVE" ? new Date() : null, request.id, recipientUserId],
+    );
+    await connection.commit();
+    return { requestId: String(request.id), walletId: request.wallet_id, status: nextStatus, alreadyProcessed: false };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
 export const persistentLedger = {
   async listWalletsForUser(userId: number) {
     const pool = await acquirePool();
@@ -347,18 +424,50 @@ export const persistentLedger = {
         alias: string;
         created_at: Date | string;
         currency: string;
-        status: string;
+        beneficiary_status: "PENDING" | "ACTIVE" | "REJECTED";
+        verified_at: Date | string | null;
       }>(
         connection,
-        "SELECT beneficiary.wallet_id, beneficiary.alias, beneficiary.created_at, account.currency, account.status FROM wallet_beneficiaries beneficiary JOIN ledger_accounts account ON account.wallet_id = beneficiary.wallet_id WHERE beneficiary.user_id = ? ORDER BY beneficiary.created_at DESC, beneficiary.id DESC",
+        "SELECT beneficiary.wallet_id, beneficiary.alias, beneficiary.created_at, beneficiary.status AS beneficiary_status, beneficiary.verified_at, account.currency FROM wallet_beneficiaries beneficiary JOIN ledger_accounts account ON account.wallet_id = beneficiary.wallet_id WHERE beneficiary.user_id = ? ORDER BY beneficiary.created_at DESC, beneficiary.id DESC",
         [userId],
       );
       return found.map((beneficiary) => ({
         walletId: beneficiary.wallet_id,
         alias: beneficiary.alias,
         currency: beneficiary.currency,
-        status: beneficiary.status,
+        status: beneficiary.beneficiary_status,
         createdAt: asIso(beneficiary.created_at),
+        verifiedAt: beneficiary.verified_at ? asIso(beneficiary.verified_at) : null,
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
+  async listBeneficiaryRequestsForUser(recipientUserId: number) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer beneficiary access");
+    const connection = await pool.getConnection();
+    try {
+      const found = await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string;
+        alias: string;
+        currency: string;
+        requester_name: string | null;
+        created_at: Date | string;
+      }>(
+        connection,
+        "SELECT beneficiary.id, beneficiary.wallet_id, beneficiary.alias, account.currency, NULLIF(TRIM(requester.name), '') AS requester_name, beneficiary.created_at FROM wallet_beneficiaries beneficiary JOIN ledger_accounts account ON account.wallet_id = beneficiary.wallet_id JOIN users requester ON requester.id = beneficiary.user_id JOIN wallet_owners owner ON owner.wallet_id = beneficiary.wallet_id AND owner.user_id = beneficiary.recipient_user_id WHERE beneficiary.recipient_user_id = ? AND beneficiary.status = 'PENDING' AND account.status = 'ACTIVE' ORDER BY beneficiary.created_at ASC, beneficiary.id ASC",
+        [recipientUserId],
+      );
+      return found.map((request) => ({
+        requestId: String(request.id),
+        walletId: request.wallet_id,
+        alias: request.alias,
+        currency: request.currency,
+        requesterName: request.requester_name || "FinCore customer",
+        createdAt: asIso(request.created_at),
       }));
     } finally {
       connection.release();
@@ -383,39 +492,92 @@ export const persistentLedger = {
       if (!account || account.status !== "ACTIVE") {
         throw new LedgerError("NOT_FOUND", "Beneficiary wallet not found");
       }
-      const ownWallet = (await rows<RowDataPacket & { id: number }>(
-        connection,
-        "SELECT id FROM wallet_owners WHERE user_id = ? AND wallet_id = ? LIMIT 1",
-        [userId, walletId],
-      ))[0];
-      if (ownWallet) throw new LedgerError("VALIDATION", "A wallet cannot be added as its own beneficiary");
 
-      const existing = (await rows<RowDataPacket & { alias: string }>(
+      const recipient = (await rows<RowDataPacket & { user_id: number }>(
         connection,
-        "SELECT alias FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ? LIMIT 1",
-        [userId, walletId],
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [walletId],
       ))[0];
-      if (existing) {
-        await connection.commit();
-        return { userId, walletId, alias: existing.alias, alreadyAdded: true };
+      if (!recipient) throw new LedgerError("NOT_FOUND", "Beneficiary wallet not found");
+      if (Number(recipient.user_id) === userId) {
+        throw new LedgerError("VALIDATION", "A wallet cannot be added as its own beneficiary");
       }
 
-      await execute(
+      const existing = (await rows<RowDataPacket & {
+        id: number;
+        alias: string;
+        recipient_user_id: number | null;
+        status: "PENDING" | "ACTIVE" | "REJECTED";
+      }>(
         connection,
-        "INSERT INTO wallet_beneficiaries (user_id, wallet_id, alias, created_at) VALUES (?, ?, ?, NOW())",
-        [userId, walletId, normalizedAlias],
-      );
+        "SELECT id, alias, recipient_user_id, status FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ? LIMIT 1 FOR UPDATE",
+        [userId, walletId],
+      ))[0];
+      const sameRecipient = existing && Number(existing.recipient_user_id) === Number(recipient.user_id);
+      if (sameRecipient && existing.status === "ACTIVE") {
+        await connection.commit();
+        return {
+          userId,
+          walletId,
+          alias: existing.alias,
+          status: "ACTIVE" as const,
+          alreadyAdded: true,
+          alreadyPending: false,
+        };
+      }
+      if (sameRecipient && existing.status === "PENDING") {
+        await connection.commit();
+        return {
+          userId,
+          walletId,
+          alias: existing.alias,
+          status: "PENDING" as const,
+          alreadyAdded: false,
+          alreadyPending: true,
+        };
+      }
+
+      // A different current owner invalidates every prior consent state. Bind
+      // the fresh request to the current owner and require a new decision.
+      if (existing) {
+        await execute(
+          connection,
+          "UPDATE wallet_beneficiaries SET recipient_user_id = ?, alias = ?, status = 'PENDING', verified_at = NULL, created_at = NOW() WHERE id = ?",
+          [recipient.user_id, normalizedAlias, existing.id],
+        );
+      } else {
+        await execute(
+          connection,
+          "INSERT INTO wallet_beneficiaries (user_id, recipient_user_id, wallet_id, alias, status, verified_at, created_at) VALUES (?, ?, ?, ?, 'PENDING', NULL, NOW())",
+          [userId, recipient.user_id, walletId, normalizedAlias],
+        );
+      }
       await connection.commit();
-      return { userId, walletId, alias: normalizedAlias, alreadyAdded: false };
+      return {
+        userId,
+        walletId,
+        alias: normalizedAlias,
+        status: "PENDING" as const,
+        alreadyAdded: false,
+        alreadyPending: false,
+      };
     } catch (error) {
       await connection.rollback();
       if ((error as { code?: string })?.code === "ER_DUP_ENTRY") {
-        throw new LedgerError("CONFLICT", "Beneficiary was added concurrently; retry the operation");
+        throw new LedgerError("CONFLICT", "Beneficiary request was submitted concurrently; retry the operation");
       }
       throw error;
     } finally {
       connection.release();
     }
+  },
+
+  async acceptBeneficiaryRequestForUser(recipientUserId: number, requestId: number) {
+    return respondToBeneficiaryRequest(recipientUserId, requestId, "ACTIVE");
+  },
+
+  async rejectBeneficiaryRequestForUser(recipientUserId: number, requestId: number) {
+    return respondToBeneficiaryRequest(recipientUserId, requestId, "REJECTED");
   },
 
   async getWalletBalanceForUser(userId: number, walletId: string) {
@@ -583,15 +745,6 @@ export const persistentLedger = {
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
-      if (input.ownerUserId !== undefined) {
-        await assertWalletOwnership(connection, input.ownerUserId, input.sourceWalletId);
-        const beneficiary = (await rows<RowDataPacket & { id: number }>(
-          connection,
-          "SELECT id FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ? LIMIT 1",
-          [input.ownerUserId, input.destinationWalletId],
-        ))[0];
-        if (!beneficiary) throw new LedgerError("NOT_FOUND", "Beneficiary not found");
-      }
       await execute(connection,
         "INSERT INTO idempotency_records (principal_id, `key`, request_hash, status, response, expires_at, created_at) VALUES (?, ?, ?, 'IN_PROGRESS', NULL, DATE_ADD(NOW(), INTERVAL 1 DAY), NOW()) ON DUPLICATE KEY UPDATE id = id",
         [input.principalId, input.idempotencyKey, requestHash]);
@@ -612,6 +765,23 @@ export const persistentLedger = {
       const destination = accounts.find((account) => account.wallet_id === input.destinationWalletId);
       if (!source || !destination) throw new LedgerError("NOT_FOUND", "Source or destination wallet was not found");
       if (source.status !== "ACTIVE" || destination.status !== "ACTIVE") throw new LedgerError("INVALID_STATE", "Both wallet accounts must be active");
+      if (input.ownerUserId !== undefined) {
+        // Revalidate customer authorization after locking both wallet rows.
+        // This makes authorization a current read and serializes it with any
+        // administrator-controlled ownership recovery/reassignment.
+        const sourceOwner = (await rows<RowDataPacket & { id: number }>(
+          connection,
+          "SELECT id FROM wallet_owners WHERE user_id = ? AND wallet_id = ? LIMIT 1 FOR UPDATE",
+          [input.ownerUserId, input.sourceWalletId],
+        ))[0];
+        if (!sourceOwner) throw new LedgerError("NOT_FOUND", "Wallet not found");
+        const beneficiary = (await rows<RowDataPacket & { id: number }>(
+          connection,
+          "SELECT beneficiary.id FROM wallet_beneficiaries beneficiary JOIN wallet_owners recipient ON recipient.wallet_id = beneficiary.wallet_id AND recipient.user_id = beneficiary.recipient_user_id WHERE beneficiary.user_id = ? AND beneficiary.wallet_id = ? AND beneficiary.status = 'ACTIVE' LIMIT 1 FOR UPDATE",
+          [input.ownerUserId, input.destinationWalletId],
+        ))[0];
+        if (!beneficiary) throw new LedgerError("NOT_FOUND", "Beneficiary not found");
+      }
       const sourceBalance = await balanceAndHolds(connection, source.id);
       if (sourceBalance.ledger - sourceBalance.held < amount) throw new LedgerError("INSUFFICIENT_FUNDS", "Insufficient available balance");
 

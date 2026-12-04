@@ -18,7 +18,10 @@ vi.mock("../persistent-ledger", () => ({
     getWalletBalanceForUser: vi.fn(),
     getStatementForUser: vi.fn(),
     listBeneficiariesForUser: vi.fn(),
+    listBeneficiaryRequestsForUser: vi.fn(),
     addBeneficiaryForUser: vi.fn(),
+    acceptBeneficiaryRequestForUser: vi.fn(),
+    rejectBeneficiaryRequestForUser: vi.fn(),
     createTransfer: vi.fn(),
   },
 }));
@@ -82,11 +85,27 @@ describe("customer REST API", () => {
       lines: [],
     } as never);
     vi.mocked(persistentLedger.listBeneficiariesForUser).mockResolvedValue([] as never);
+    vi.mocked(persistentLedger.listBeneficiaryRequestsForUser).mockResolvedValue([{
+      requestId: "17",
+      walletId: "wlt_customer_1",
+      alias: "Rent",
+      currency: "INR",
+      requesterName: "Nisha",
+      createdAt: "2026-12-04T09:00:00.000Z",
+    }] as never);
     vi.mocked(persistentLedger.addBeneficiaryForUser).mockResolvedValue({
       userId: 41,
       walletId: "wlt_recipient_1",
       alias: "Rent",
+      status: "PENDING",
       alreadyAdded: false,
+      alreadyPending: false,
+    } as never);
+    vi.mocked(persistentLedger.acceptBeneficiaryRequestForUser).mockResolvedValue({
+      requestId: "17", walletId: "wlt_customer_1", status: "ACTIVE", alreadyProcessed: false,
+    } as never);
+    vi.mocked(persistentLedger.rejectBeneficiaryRequestForUser).mockResolvedValue({
+      requestId: "18", walletId: "wlt_customer_2", status: "REJECTED", alreadyProcessed: false,
     } as never);
     vi.mocked(persistentLedger.createTransfer).mockResolvedValue({
       id: "1",
@@ -187,7 +206,7 @@ describe("customer REST API", () => {
     expect(persistentLedger.listTransfersForUser).toHaveBeenCalledWith(41);
   });
 
-  it("scopes beneficiary listing and creation to the authenticated customer", async () => {
+  it("scopes beneficiary requests and recipient decisions to the authenticated wallet owner", async () => {
     const list = await fetch(`${baseUrl}/api/v1/customer/beneficiaries`);
     expect(list.status).toBe(200);
     expect(persistentLedger.listBeneficiariesForUser).toHaveBeenCalledWith(41);
@@ -199,6 +218,33 @@ describe("customer REST API", () => {
     });
     expect(created.status).toBe(201);
     expect(persistentLedger.addBeneficiaryForUser).toHaveBeenCalledWith(41, "wlt_recipient_1", "Rent");
+
+    const requests = await fetch(`${baseUrl}/api/v1/customer/beneficiary-requests`);
+    expect(requests.status).toBe(200);
+    expect(await requests.json()).toMatchObject({
+      data: [{ requestId: "17", walletId: "wlt_customer_1", requesterName: "Nisha" }],
+    });
+    expect(persistentLedger.listBeneficiaryRequestsForUser).toHaveBeenCalledWith(41);
+
+    const approved = await fetch(`${baseUrl}/api/v1/customer/beneficiary-requests/17/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipientUserId: 999 }),
+    });
+    expect(approved.status).toBe(200);
+    expect(persistentLedger.acceptBeneficiaryRequestForUser).toHaveBeenCalledWith(41, 17);
+
+    const rejected = await fetch(`${baseUrl}/api/v1/customer/beneficiary-requests/18/reject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipientUserId: 999 }),
+    });
+    expect(rejected.status).toBe(200);
+    expect(persistentLedger.rejectBeneficiaryRequestForUser).toHaveBeenCalledWith(41, 18);
+
+    const malformed = await fetch(`${baseUrl}/api/v1/customer/beneficiary-requests/0/approve`, { method: "POST" });
+    expect(malformed.status).toBe(400);
+    expect(persistentLedger.acceptBeneficiaryRequestForUser).toHaveBeenCalledTimes(1);
   });
 
   it("requires Idempotency-Key and overrides client-supplied principal/owner IDs", async () => {

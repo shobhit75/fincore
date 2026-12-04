@@ -59,7 +59,9 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Add the persistent one-owner-per-wallet schema and migration.
 - [x] Add explicit administrator-only wallet ownership provisioning.
 - [x] Add authenticated customer tRPC wallet list, balance and statement procedures with owner checks.
-- [x] Add per-user beneficiary registry and require destination registration for customer tRPC transfers.
+- [x] Add per-user beneficiary registry and require destination registration for customer transfers.
+- [x] Require authenticated approval from the destination wallet's current owner before a beneficiary can be used; persist pending/active/rejected state and bind approval to the current owner.
+- [x] Complete CI, REST contract, portal and MySQL integration verification for recipient-approved beneficiary consent (PR #41; GitHub Actions run 47377708834 passed).
 - [x] Add customer-scoped REST v1 routes, OpenAPI contract and Postman examples.
 - [x] Persist canonical API sessions, enforce revocation/expiry on authenticated requests, and revoke the current session on customer logout.
 - [x] Connect the customer frontend to the customer REST API using the canonical signed-session flow and same-origin BFF topology.

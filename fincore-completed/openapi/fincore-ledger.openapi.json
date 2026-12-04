@@ -3,7 +3,7 @@
   "info": {
     "title": "FinCore Customer, Ledger and Operations API",
     "version": "1.0.0",
-    "description": "Authenticated customer and administrator REST APIs over the canonical MySQL ledger. Customer endpoints enforce the signed user's wallet ownership and registered-beneficiary rules. Educational internal-wallet simulation; no external provider is connected."
+    "description": "Authenticated customer and administrator REST APIs over the canonical MySQL ledger. Customer wallet access and internal beneficiary consent are scoped to the verified signed-in user. Educational internal-wallet simulation; no external provider is connected."
   },
   "servers": [
     {
@@ -479,8 +479,8 @@
         "tags": [
           "Customer Beneficiaries"
         ],
-        "summary": "Register an active internal wallet as a beneficiary",
-        "description": "A customer cannot register their own wallet. Duplicate registration returns the existing beneficiary. Registration does not independently verify the recipient's identity.",
+        "summary": "Request an active internal wallet as a beneficiary",
+        "description": "Creates a PENDING beneficiary request. The authenticated owner of the destination wallet must approve it before customer transfers can use that destination. Duplicate pending requests return the existing request; self-beneficiary registration is rejected.",
         "requestBody": {
           "required": true,
           "content": {
@@ -556,7 +556,7 @@
           "Customer Transfers"
         ],
         "summary": "Create a customer-authorized internal transfer",
-        "description": "The source wallet must belong to the signed-in customer and the destination must be registered as that customer's beneficiary. User identity is never accepted from the request body.",
+        "description": "The source wallet must belong to the signed-in customer and the destination must have an ACTIVE beneficiary consent record approved by the current owner of that destination wallet. User identity is never accepted from the request body.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -823,6 +823,125 @@
             "$ref": "#/components/responses/Error"
           },
           "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/beneficiary-requests": {
+      "get": {
+        "tags": [
+          "Customer Beneficiaries"
+        ],
+        "summary": "List beneficiary requests for wallets owned by the signed-in customer",
+        "description": "Only pending requests addressed to the current owner of a destination wallet are returned. The recipient user ID is derived from the verified session.",
+        "responses": {
+          "200": {
+            "description": "Pending requests for destination wallets owned by the signed-in customer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CustomerBeneficiaryRequestItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/beneficiary-requests/{requestId}/approve": {
+      "post": {
+        "tags": [
+          "Customer Beneficiaries"
+        ],
+        "summary": "Approve a pending beneficiary request",
+        "description": "The request can only be processed by the current authenticated owner of the destination wallet. Clients cannot provide or override the recipient user ID.",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/beneficiary-requests/{requestId}/reject": {
+      "post": {
+        "tags": [
+          "Customer Beneficiaries"
+        ],
+        "summary": "Reject a pending beneficiary request",
+        "description": "The request can only be processed by the current authenticated owner of the destination wallet. Clients cannot provide or override the recipient user ID.",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -1108,6 +1227,41 @@
         },
         "required": [
           "revokedCount"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerBeneficiaryRequestItem": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "walletId": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "requesterName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "walletId",
+          "alias",
+          "currency",
+          "requesterName",
+          "createdAt"
         ],
         "additionalProperties": false
       }

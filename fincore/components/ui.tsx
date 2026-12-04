@@ -41,6 +41,8 @@ const statusStyles: Record<string, string> = {
   REVERSAL_PENDING: 'bg-[#fff6dc] text-[#9a6900] border-[#f3dc99]',
   REVERSED: 'bg-[#f0f1f0] text-[#64706b] border-[#d9ddd9]',
   ACTIVE: 'bg-[#e7f8ee] text-[#217553] border-[#bce7cd]',
+  PENDING: 'bg-[#fff6dc] text-[#9a6900] border-[#f3dc99]',
+  REJECTED: 'bg-[#fff0ee] text-[#bd5147] border-[#f3c4bf]',
   HIGH: 'bg-[#fff0ee] text-[#bd5147] border-[#f3c4bf]',
   MEDIUM: 'bg-[#fff6dc] text-[#9a6900] border-[#f3dc99]',
   LOW: 'bg-[#eef2ff] text-[#5169a6] border-[#ced7ff]',

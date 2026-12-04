@@ -164,6 +164,26 @@ customerRestRouter.post("/customer/beneficiaries", endpoint(async (request, resp
   return persistentLedger.addBeneficiaryForUser(user.id, body.walletId, body.alias);
 }, 201));
 
+customerRestRouter.get("/customer/beneficiary-requests", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return persistentLedger.listBeneficiaryRequestsForUser(user.id);
+}));
+
+const beneficiaryRequestIdSchema = z.string().regex(/^[1-9][0-9]*$/).transform(Number)
+  .refine(Number.isSafeInteger, "Beneficiary request ID must be a safe integer");
+
+customerRestRouter.post("/customer/beneficiary-requests/:requestId/approve", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const requestId = beneficiaryRequestIdSchema.parse(request.params.requestId);
+  return persistentLedger.acceptBeneficiaryRequestForUser(user.id, requestId);
+}));
+
+customerRestRouter.post("/customer/beneficiary-requests/:requestId/reject", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const requestId = beneficiaryRequestIdSchema.parse(request.params.requestId);
+  return persistentLedger.rejectBeneficiaryRequestForUser(user.id, requestId);
+}));
+
 customerRestRouter.post("/customer/transfers", endpoint(async (request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
   const body = transferSchema.parse(request.body);

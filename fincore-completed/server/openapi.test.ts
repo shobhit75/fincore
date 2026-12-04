@@ -10,6 +10,10 @@ describe("API documentation artifacts", () => {
     expect(spec.paths["/v1/ledger/transfers"].post).toBeDefined();
     expect(spec.paths["/v1/risk/assessments"].get).toBeDefined();
     expect(spec.paths["/v1/operations/snapshot"].get).toBeDefined();
+    expect(spec.paths["/v1/customer/beneficiaries"].post.description).toContain("must approve");
+    expect(spec.paths["/v1/customer/beneficiary-requests"].get).toBeDefined();
+    expect(spec.paths["/v1/customer/beneficiary-requests/{requestId}/approve"].post).toBeDefined();
+    expect(spec.paths["/v1/customer/beneficiary-requests/{requestId}/reject"].post).toBeDefined();
   });
 
   it("contains an importable Postman collection and environment", async () => {

@@ -40,12 +40,17 @@ export const ledgerAccounts = mysqlTable("ledger_accounts", {
 export const walletBeneficiaries = mysqlTable("wallet_beneficiaries", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
   userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  recipientUserId: int("recipient_user_id").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
   walletId: varchar("wallet_id", { length: 64 }).notNull().references(() => ledgerAccounts.walletId, { onDelete: "restrict", onUpdate: "cascade" }),
   alias: varchar("alias", { length: 80 }).notNull(),
+  status: mysqlEnum("status", ["PENDING", "ACTIVE", "REJECTED"]).default("PENDING").notNull(),
+  verifiedAt: timestamp("verified_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, table => ({
   userWalletUnique: uniqueIndex("wallet_beneficiaries_user_wallet_unique").on(table.userId, table.walletId),
   userLookup: index("wallet_beneficiaries_user_idx").on(table.userId),
+  recipientStatusLookup: index("wallet_beneficiaries_recipient_status_idx").on(table.recipientUserId, table.status),
+  userStatusLookup: index("wallet_beneficiaries_user_status_idx").on(table.userId, table.status),
 }));
 
 export const walletOwners = mysqlTable("wallet_owners", {

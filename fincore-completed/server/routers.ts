@@ -52,6 +52,31 @@ export const appRouter = router({
         return domainError(error);
       }
     }),
+    beneficiaryRequests: customerProcedure.query(async ({ ctx }) => {
+      try {
+        return await persistentLedger.listBeneficiaryRequestsForUser(ctx.user.id);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    approveBeneficiaryRequest: customerProcedure.input(z.object({
+      requestId: z.number().int().positive().safe(),
+    })).mutation(async ({ input, ctx }) => {
+      try {
+        return await persistentLedger.acceptBeneficiaryRequestForUser(ctx.user.id, input.requestId);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    rejectBeneficiaryRequest: customerProcedure.input(z.object({
+      requestId: z.number().int().positive().safe(),
+    })).mutation(async ({ input, ctx }) => {
+      try {
+        return await persistentLedger.rejectBeneficiaryRequestForUser(ctx.user.id, input.requestId);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
     list: customerProcedure.query(async ({ ctx }) => {
       try {
         return await persistentLedger.listWalletsForUser(ctx.user.id);

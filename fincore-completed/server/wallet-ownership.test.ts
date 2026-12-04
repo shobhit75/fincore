@@ -54,6 +54,16 @@ it("binds customer wallet operations to the authenticated user, never a client-s
   const addBeneficiarySpy = vi.spyOn(persistentLedger, "addBeneficiaryForUser").mockResolvedValue({
     userId: 41, walletId: "wlt_recipient", alias: "Recipient", alreadyAdded: false,
   } as never);
+  const beneficiaryRequestsSpy = vi.spyOn(persistentLedger, "listBeneficiaryRequestsForUser").mockResolvedValue([{
+    requestId: "7", walletId: "wlt_customer_1", alias: "Requested wallet", currency: "INR",
+    requesterName: "Customer", createdAt: new Date().toISOString(),
+  }] as never);
+  const acceptBeneficiarySpy = vi.spyOn(persistentLedger, "acceptBeneficiaryRequestForUser").mockResolvedValue({
+    requestId: "7", walletId: "wlt_customer_1", status: "ACTIVE", alreadyProcessed: false,
+  } as never);
+  const rejectBeneficiarySpy = vi.spyOn(persistentLedger, "rejectBeneficiaryRequestForUser").mockResolvedValue({
+    requestId: "8", walletId: "wlt_customer_2", status: "REJECTED", alreadyProcessed: false,
+  } as never);
   const transfersSpy = vi.spyOn(persistentLedger, "listTransfersForUser").mockResolvedValue([transfer] as never);
   const listSpy = vi.spyOn(persistentLedger, "listWalletsForUser").mockResolvedValue([wallet] as never);
   const balanceSpy = vi.spyOn(persistentLedger, "getWalletBalanceForUser").mockResolvedValue(wallet as never);
@@ -64,6 +74,9 @@ it("binds customer wallet operations to the authenticated user, never a client-s
 
   expect(await caller.wallet.beneficiaries()).toEqual([beneficiary]);
   await caller.wallet.addBeneficiary({ walletId: "wlt_recipient", alias: "Recipient" });
+  expect(await caller.wallet.beneficiaryRequests()).toHaveLength(1);
+  await caller.wallet.approveBeneficiaryRequest({ requestId: 7 });
+  await caller.wallet.rejectBeneficiaryRequest({ requestId: 8 });
   expect(await caller.wallet.list()).toEqual([wallet]);
   expect(await caller.wallet.transfers()).toEqual([transfer]);
   expect(await caller.wallet.balance({ walletId: "wlt_customer_1" })).toEqual(wallet);
@@ -85,6 +98,9 @@ it("binds customer wallet operations to the authenticated user, never a client-s
   expect(transferSpy).toHaveBeenCalledTimes(1);
   expect(beneficiariesSpy).toHaveBeenCalledWith(41);
   expect(addBeneficiarySpy).toHaveBeenCalledWith(41, "wlt_recipient", "Recipient");
+  expect(beneficiaryRequestsSpy).toHaveBeenCalledWith(41);
+  expect(acceptBeneficiarySpy).toHaveBeenCalledWith(41, 7);
+  expect(rejectBeneficiarySpy).toHaveBeenCalledWith(41, 8);
   expect(listSpy).toHaveBeenCalledWith(41);
   expect(transfersSpy).toHaveBeenCalledWith(41);
   expect(balanceSpy).toHaveBeenCalledWith(41, "wlt_customer_1");
