@@ -75,6 +75,18 @@ jobs:
         run: env MYSQL_PASSWORD=fincore_ci MYSQL_ROOT_PASSWORD=fincore_ci docker compose config --quiet
       - name: Build application container
         run: docker build --tag fincore:ci .
+      - name: Verify MySQL and application restart recovery
+        env:
+          FINCORE_RELIABILITY_PORT: 3210
+        run: |
+          MYSQL_CONTAINER_ID="$(docker ps --filter 'ancestor=mysql:8.4' --format '{{.ID}}' | head -n 1)"
+          if [ -z "$MYSQL_CONTAINER_ID" ]; then
+            echo "Unable to locate the MySQL service container"
+            docker ps -a
+            exit 1
+          fi
+          export MYSQL_CONTAINER_ID
+          pnpm test:reliability
 
   identity-security:
     name: Identity API build and Supertest security suite
