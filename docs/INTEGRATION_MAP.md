@@ -111,7 +111,7 @@ These are release blockers, not cosmetic TODOs.
 ## Runtime health and readiness — Phase 7
 
 - `GET /api/health` remains a liveness probe. It intentionally does not depend on MySQL, so an orchestrator can distinguish a running process from unavailable dependencies.
-- `GET /api/ready` performs a live MySQL query, checks the Drizzle migration watermark through migration 0007, and verifies that the transactional outbox can be inspected.
+- `GET /api/ready` performs a live MySQL query, checks the Drizzle migration watermark through migration 0008, and verifies that the outbox and recovery-audit schema can be inspected.
 - Readiness returns HTTP 200 only when the database and required schema are available and the outbox query works; it returns HTTP 503 otherwise.
 - Outbox state is reported as empty/pending/dead-lettered combinations without exposing payloads. Pending/dead-lettered records do not fail readiness; inability to inspect the outbox does.
 - Probe responses are non-cacheable and do not disclose SQL exception details, database identifiers or connection configuration.
