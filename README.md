@@ -87,7 +87,7 @@ It listens on `http://localhost:3001`. The OpenAPI 3.1 file is served at `/opena
 
 ## Remaining assurance work
 
-This branch is not certified for production. Remaining work includes persistent integration of the separate identity prototype, external-recipient/provider verification, inbound webhook verification, provider settlement/reconciliation/refunds/disputes, customer REST contract coverage, broader Playwright and authenticated-load tests, rollback/restart fault injection, host-level deployment verification, branch protection, observability/alerting, and encrypted backup/restore drills. See [Release Readiness](docs/RELEASE_READINESS.md), [Integration Map](docs/INTEGRATION_MAP.md), [Deployment](docs/DEPLOYMENT.md), and [Incident Drills](docs/INCIDENT_DRILLS.md).
+This branch is not certified for production. Remaining work includes persistent integration of the separate identity prototype, external-recipient/provider verification, inbound webhook verification, provider settlement/reconciliation/refunds/disputes, broader Playwright and authenticated-load tests, process-restart and database/network fault injection, host-level deployment verification, branch protection, observability/alerting, and encrypted backup/restore drills. Customer REST route/OpenAPI contract coverage and insufficient-funds transaction rollback regression tests are implemented and CI-verified. See [Release Readiness](docs/RELEASE_READINESS.md), [Integration Map](docs/INTEGRATION_MAP.md), [Deployment](docs/DEPLOYMENT.md), and [Incident Drills](docs/INCIDENT_DRILLS.md).
 
 ## Security and data warning
 
