@@ -68,7 +68,10 @@ function endpoint(
 
 // Authenticate using the canonical signed FinCore session. The principal ID is
 // taken only from the database-backed user returned by sdk.authenticateRequest.
-customerRestRouter.use((request, response, next) => {
+// Scope customer authentication to customer routes only. This router is
+// mounted before the administrator router on /api/v1; a global .use() here
+// would otherwise intercept and deny every /ledger and /risk request.
+customerRestRouter.use("/customer", (request, response, next) => {
   void sdk.authenticateRequest(request)
     .then((user) => {
       if (user.isCron || user.role !== "user" || !Number.isInteger(Number(user.id)) || Number(user.id) < 1) {
