@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql, { type Pool } from "mysql2/promise";
-import { InsertUser, users } from "../drizzle/schema";
+import { authSessions, InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 // The managed database closes a connection after about 340 seconds without
@@ -133,6 +133,85 @@ export async function getUserByOpenId(openId: string) {
   const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
 
   return result.length > 0 ? result[0] : undefined;
+}
+
+
+export type CreateAuthSessionInput = {
+  sessionId: string;
+  userId: number;
+  tokenHash: string;
+  issuedAt: Date;
+  expiresAt: Date;
+};
+
+/** Persist a signed session before its token is sent to a browser. */
+export async function createAuthSession(session: CreateAuthSessionInput): Promise<void> {
+  const database = await getDb();
+  if (!database) throw new Error("Database is not available; refusing to issue an untracked session");
+  if (!Number.isSafeInteger(session.userId) || session.userId < 1) {
+    throw new Error("A valid database user is required for a persistent session");
+  }
+  if (!/^[a-f0-9]{64}$/.test(session.tokenHash)) {
+    throw new Error("Session token hash must be a SHA-256 hex digest");
+  }
+  if (session.expiresAt.getTime() <= session.issuedAt.getTime()) {
+    throw new Error("Session expiry must be later than session issuance");
+  }
+
+  await database.insert(authSessions).values(session);
+}
+
+/**
+ * Returns true only for the exact issued token, user and session ID while the
+ * record is unrevoked and unexpired. Database errors intentionally propagate.
+ */
+export async function isAuthSessionActive(
+  sessionId: string,
+  userId: number,
+  tokenHash: string,
+  now = new Date(),
+): Promise<boolean> {
+  const database = await getDb();
+  if (!database) throw new Error("Database is not available; refusing session authentication");
+  const matches = await database
+    .select({ id: authSessions.id })
+    .from(authSessions)
+    .where(and(
+      eq(authSessions.sessionId, sessionId),
+      eq(authSessions.userId, userId),
+      eq(authSessions.tokenHash, tokenHash),
+      isNull(authSessions.revokedAt),
+      gt(authSessions.expiresAt, now),
+    ))
+    .limit(1);
+  return matches.length === 1;
+}
+
+/** Revoke only the current session, matched by its signed ID, owner and token hash. */
+export async function revokeAuthSession(input: {
+  sessionId: string;
+  userId: number;
+  tokenHash: string;
+  revokedAt?: Date;
+}): Promise<void> {
+  const database = await getDb();
+  if (!database) throw new Error("Database is not available; refusing to claim logout succeeded");
+  if (!/^[a-f0-9]{64}$/.test(input.tokenHash)) {
+    throw new Error("Session token hash must be a SHA-256 hex digest");
+  }
+
+  await database
+    .update(authSessions)
+    .set({
+      revokedAt: input.revokedAt ?? new Date(),
+      revocationReason: "LOGOUT",
+    })
+    .where(and(
+      eq(authSessions.sessionId, input.sessionId),
+      eq(authSessions.userId, input.userId),
+      eq(authSessions.tokenHash, input.tokenHash),
+      isNull(authSessions.revokedAt),
+    ));
 }
 
 // TODO: add feature queries here as your schema grows.
