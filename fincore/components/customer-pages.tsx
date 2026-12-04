@@ -422,7 +422,7 @@ export function CustomerBeneficiariesPage() {
           <p className="mt-2 text-xs leading-5 text-[#71808c]">Enter an existing active wallet ID from the sandbox. This does not verify a real-world bank or UPI recipient.</p>
           <form onSubmit={add} className="mt-5 space-y-4">
             <label className="block text-xs font-semibold text-ink">Internal wallet ID
-              <input value={walletId} onChange={(event) => { setWalletId(event.target.value); setIntentKey(null); }} maxLength={64} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm outline-none focus:border-ink" placeholder="wallet_reference" />
+              <input value={walletId} onChange={(event) => setWalletId(event.target.value)} maxLength={64} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm outline-none focus:border-ink" placeholder="wallet_reference" />
             </label>
             <label className="block text-xs font-semibold text-ink">Alias
               <input value={alias} onChange={(event) => setAlias(event.target.value)} maxLength={80} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" placeholder="Rent / Family / Savings" />
