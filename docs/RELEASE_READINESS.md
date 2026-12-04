@@ -1,6 +1,6 @@
 # Release readiness and assurance checklist
 
-Status refers to source inspected on the integration branch. A checked item means code or an automated control exists; it does not mean a production deployment has been independently certified.
+Status refers to the integration branch plus open pull-request evidence cited inline. A checked item may be implemented on a review branch pending merge; it means code or an automated control has been exercised, not that a production deployment has been independently certified.
 
 ## Containers and configuration
 - [x] Canonical app Dockerfile exists.
@@ -26,7 +26,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] MySQL-backed integration tests for transfer idempotency races, reversal postings, hold lifecycle, Risk/Operations read models and concurrent customer debits (two INR 15 transfers against INR 20: one succeeds, one fails `INSUFFICIENT_FUNDS`, postings stay balanced; PR #40 CI run [47393489714](https://github.com/shobhit75/fincore/actions/runs/47393489714) passed).
 - [x] Add a MySQL insufficient-funds rollback regression that verifies unchanged balances/history and reuse of the same idempotency key after the rejected transaction (CI [47395227698](https://github.com/shobhit75/fincore/actions/runs/47395227698) passed).
 - [ ] Add process-restart persistence proof and database/network fault-injection cases beyond domain-level rejection tests.
-- [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
+- [x] Add Playwright end-to-end tests for customer, recipient and operator sign-in; customer-to-admin denial; admin wallet provisioning; recipient-approved beneficiary registration; customer transfer; statement verification; and operator reversal (PR #44 CI [47416854197](https://github.com/shobhit75/fincore/actions/runs/47416854197) passed).
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
 
 ## Risk and Payment Operations
@@ -120,3 +120,8 @@ The customer transfer balance check now performs current locking reads of ledger
 ## Phase 11 customer REST contract and rollback verification
 
 The OpenAPI test suite now enumerates all 20 customer REST HTTP operations and checks the documented success/authentication/authorization responses, path parameters, transfer `Idempotency-Key` header and request-body schemas for beneficiary creation, transfer, recovery decline and wallet release. The existing Supertest suite covers response envelopes, authentication-derived customer identity, ignored client-supplied identity fields, and validation failures. A MySQL persistence regression forces an insufficient-funds transfer rejection, confirms no balance or transfer-history change, then reuses the same idempotency key with a corrected amount and reverses the resulting transfer to restore both wallet balances. FinCore CI run [47395227698](https://github.com/shobhit75/fincore/actions/runs/47395227698) and dependency security audit [47395227939](https://github.com/shobhit75/fincore/actions/runs/47395227939) passed on commit `f5317a04249732ca0fb01ec51cda0a2857a2745a`. Process-restart persistence and database/network fault injection remain open.
+
+
+## Phase 12 customer/operator browser assurance
+
+PR #44 adds a Playwright browser journey across the separately built Next.js portal and canonical operator/API application, backed by an isolated MySQL 8.4 service. A local test-only OAuth-compatible provider supplies fixed customer, recipient and operator identities and permits only localhost callback URLs. The journey exercises the actual authorization-code callback, server-side session issuance, admin/customer role separation, administrator-only wallet provisioning, recipient approval, a persistent customer transfer, statement visibility and operator reversal. It uses no production identity credentials, real customer accounts, bank rails or payment providers. The PR CI run [47416854197](https://github.com/shobhit75/fincore/actions/runs/47416854197) passed, including the browser journey, identity security suite, MySQL unit/API tests, production builds and container build. This is integration evidence only; it does not close the production release gate.
