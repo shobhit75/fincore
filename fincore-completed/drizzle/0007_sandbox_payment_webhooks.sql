@@ -1,0 +1,43 @@
+CREATE TABLE IF NOT EXISTS `payment_intents` (
+  `id` bigint AUTO_INCREMENT NOT NULL,
+  `reference` varchar(96) NOT NULL,
+  `user_id` int NOT NULL,
+  `wallet_id` varchar(64) NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `provider_payment_id` varchar(128) NOT NULL,
+  `amount` decimal(20,4) NOT NULL,
+  `currency` varchar(3) NOT NULL DEFAULT 'INR',
+  `status` enum('CREATED','SUCCEEDED','FAILED') NOT NULL DEFAULT 'CREATED',
+  `request_hash` varchar(64) NOT NULL,
+  `idempotency_key` varchar(255) NOT NULL,
+  `ledger_transaction_id` bigint,
+  `created_at` timestamp NOT NULL DEFAULT (now()),
+  `updated_at` timestamp NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+  `completed_at` timestamp NULL,
+  CONSTRAINT `payment_intents_id` PRIMARY KEY(`id`),
+  CONSTRAINT `payment_intents_reference_unique` UNIQUE(`reference`),
+  CONSTRAINT `payment_intents_provider_payment_unique` UNIQUE(`provider`, `provider_payment_id`),
+  CONSTRAINT `payment_intents_user_idempotency_unique` UNIQUE(`user_id`, `idempotency_key`),
+  INDEX `payment_intents_user_wallet_created_idx` (`user_id`, `wallet_id`, `created_at`),
+  CONSTRAINT `payment_intents_user_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `payment_intents_wallet_fk` FOREIGN KEY (`wallet_id`) REFERENCES `ledger_accounts`(`wallet_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `payment_intents_ledger_transaction_fk` FOREIGN KEY (`ledger_transaction_id`) REFERENCES `ledger_transactions`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `payment_intents_amount_positive` CHECK (`amount` > 0)
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `provider_webhook_events` (
+  `id` bigint AUTO_INCREMENT NOT NULL,
+  `provider` varchar(32) NOT NULL,
+  `provider_event_id` varchar(128) NOT NULL,
+  `event_type` varchar(64) NOT NULL,
+  `payment_reference` varchar(96) NOT NULL,
+  `payload_hash` varchar(64) NOT NULL,
+  `payload` text NOT NULL,
+  `processing_status` enum('RECEIVED','PROCESSED','IGNORED','FAILED') NOT NULL DEFAULT 'RECEIVED',
+  `error_code` varchar(64),
+  `received_at` timestamp NOT NULL DEFAULT (now()),
+  `processed_at` timestamp NULL,
+  CONSTRAINT `provider_webhook_events_id` PRIMARY KEY(`id`),
+  CONSTRAINT `provider_webhook_event_unique` UNIQUE(`provider`, `provider_event_id`),
+  INDEX `provider_webhook_payment_received_idx` (`payment_reference`, `received_at`)
+);
