@@ -283,6 +283,57 @@ class SDKServer {
   }
 
 
+  /** Resolve the authenticated request's session ID without exposing its token. */
+  async getRequestSessionId(req: Request, userId: number): Promise<string> {
+    const cookies = this.parseCookies(req.headers.cookie);
+    let sessionToken = cookies.get(COOKIE_NAME);
+    if (!sessionToken) {
+      const authHeader = req.headers.authorization;
+      if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+        sessionToken = authHeader.slice(7);
+      }
+    }
+
+    const session = await this.verifySession(sessionToken);
+    if (!sessionToken || !session?.jti) {
+      throw ForbiddenError("Session is not registered for management");
+    }
+    const active = await db.isAuthSessionActive(
+      session.jti,
+      userId,
+      hashSessionToken(sessionToken),
+    );
+    if (!active) throw ForbiddenError("Session has expired or been revoked");
+    return session.jti;
+  }
+
+  /** List this customer's active sessions; never return token hashes or credentials. */
+  async listRequestSessions(req: Request, userId: number) {
+    const currentSessionId = await this.getRequestSessionId(req, userId);
+    const sessions = await db.listActiveAuthSessionsForUser(userId);
+    return sessions.map((session) => ({
+      ...session,
+      isCurrent: session.sessionId === currentSessionId,
+    }));
+  }
+
+  /** Revoke one of this customer's other sessions, never the active caller session. */
+  async revokeOtherRequestSession(
+    req: Request,
+    userId: number,
+    targetSessionId: string,
+  ): Promise<boolean> {
+    const currentSessionId = await this.getRequestSessionId(req, userId);
+    if (targetSessionId === currentSessionId) return false;
+    return db.revokeAuthSessionForUser(userId, targetSessionId);
+  }
+
+  /** Revoke all other active sessions while preserving the current request session. */
+  async revokeAllOtherRequestSessions(req: Request, userId: number): Promise<number> {
+    const currentSessionId = await this.getRequestSessionId(req, userId);
+    return db.revokeOtherAuthSessionsForUser(userId, currentSessionId);
+  }
+
   /** Revoke the exact customer session presented on this request. */
   async revokeRequestSession(req: Request, userId: number): Promise<void> {
     const cookies = this.parseCookies(req.headers.cookie);
