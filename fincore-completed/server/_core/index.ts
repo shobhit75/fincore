@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import { createServer } from "http";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
@@ -9,18 +10,37 @@ import { appRouter } from "../routers";
 import { ledgerRestRouter } from "../http/ledger-rest";
 import { customerRestRouter } from "../http/customer-rest";
 import { sandboxWebhookRouter } from "../http/sandbox-webhook";
+import { getReadiness } from "../health";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 
 async function startServer() {
   const app = express();
   const server = createServer(app);
+  app.use((request, response, next) => {
+    const requestId = randomUUID();
+    const startedAt = Date.now();
+    response.setHeader("X-Request-ID", requestId);
+    response.on("finish", () => {
+      console.info(JSON.stringify({
+        level: "info", event: "http_request", requestId,
+        method: request.method, path: request.path,
+        status: response.statusCode, durationMs: Date.now() - startedAt,
+      }));
+    });
+    next();
+  });
   // The signed provider webhook must capture raw bytes before any JSON body parser.
   app.use("/api/v1/webhooks/sandbox", sandboxWebhookRouter);
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.get("/api/ready", (_req, res) => {
+    void getReadiness()
+      .then((result) => res.status(result.ready ? 200 : 503).json(result))
+      .catch(() => res.status(503).json({ ready: false, error: "READINESS_CHECK_FAILED" }));
+  });
   // Customer REST routes perform their own customer-role authorization.
   // Keep them separate from the administrator-only ledger/operations router.
   app.use("/api/v1", customerRestRouter);
