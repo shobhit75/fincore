@@ -139,7 +139,8 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
         rulesetVersion: "integration-test-v1",
         isAdvisory: true,
       });
-      expect(assessment.customerReference).toBe("wallet_wlt_anna");
+      expect(assessment.customerReference).toMatch(/^cust_[a-f0-9]{32}$/);
+      expect(assessment.customerReference).not.toContain("wlt_anna");
       expect(assessment.reasons).toHaveLength(1);
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
