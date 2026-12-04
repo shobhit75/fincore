@@ -1,17 +1,16 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { getSqlPool } from "../db";
 
-// Epoch-millisecond value recorded by Drizzle for migration 0006_auth_sessions.
-// Runtime readiness requires at least this schema level because customer
-// authentication now depends on the persistent auth_sessions registry.
-export const REQUIRED_MIGRATION_CREATED_AT = 1796400000000;
+// Epoch-millisecond value recorded by Drizzle for migration 0007_outbox_delivery.
+// The outbox worker depends on the delivery lease, retry and dead-letter columns.
+export const REQUIRED_MIGRATION_CREATED_AT = 1796403600000;
 
 export type ReadinessReport = {
   status: "ready" | "not_ready";
   checks: {
     database: "ok" | "unavailable";
     migrations: "current" | "behind" | "unavailable";
-    outbox: "empty" | "pending" | "unavailable";
+    outbox: "empty" | "pending" | "dead_lettered" | "pending_and_dead_lettered" | "unavailable";
   };
 };
 
@@ -21,6 +20,7 @@ type LatestMigrationRow = RowDataPacket & {
 
 type PendingOutboxRow = RowDataPacket & {
   has_pending: number | string | boolean;
+  has_dead_lettered: number | string | boolean;
 };
 
 /**
@@ -64,9 +64,17 @@ export async function inspectReadiness(pool: Pool | null): Promise<ReadinessRepo
 
   try {
     const [rows] = await pool.query<PendingOutboxRow[]>(
-      "SELECT EXISTS(SELECT 1 FROM outbox_events WHERE published_at IS NULL) AS has_pending",
+      "SELECT EXISTS(SELECT 1 FROM outbox_events WHERE published_at IS NULL AND dead_lettered_at IS NULL) AS has_pending, EXISTS(SELECT 1 FROM outbox_events WHERE dead_lettered_at IS NOT NULL) AS has_dead_lettered",
     );
-    report.checks.outbox = Number(rows[0]?.has_pending ?? 0) === 1 ? "pending" : "empty";
+    const hasPending = Number(rows[0]?.has_pending ?? 0) === 1;
+    const hasDeadLettered = Number(rows[0]?.has_dead_lettered ?? 0) === 1;
+    report.checks.outbox = hasPending && hasDeadLettered
+      ? "pending_and_dead_lettered"
+      : hasPending
+        ? "pending"
+        : hasDeadLettered
+          ? "dead_lettered"
+          : "empty";
   } catch {
     report.checks.outbox = "unavailable";
   }

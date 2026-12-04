@@ -44,7 +44,9 @@ flowchart LR
 
 - The Risk page queries `risk.assessments` and calculates explainable, read-only heuristic scores from persisted transfer history; it does not mutate the ledger or automatically block transfers.
 - The Payment Operations page queries `operations.snapshot` and shows internal transfer records, reversal states, active holds, ledger integrity and transactional outbox events.
-- The dashboard distinguishes an event written to the transactional outbox from actual webhook delivery. There is no dispatcher/provider adapter yet.
+- The canonical app includes an opt-in generic outbound dispatcher. The dashboard reports enabled/disabled state, pending/dead-letter counts, attempts and sanitized error codes; a 2xx acknowledgement is not a provider/bank action.
+- Production targets are operator-configured HTTPS endpoints. Requests carry a timestamped HMAC-SHA256 signature over timestamp, stable event ID, event type and exact payload. Receivers must verify the signature/timestamp and deduplicate by `X-FinCore-Event-Id`.
+- Delivery is at-least-once. MySQL `SKIP LOCKED` claims, random lease tokens, bounded five-request waves, exponential retry, maximum attempts and crash-after-final-lease dead-letter handling protect worker state. Provider adapters, inbound webhook verification and settlement remain separate.
 - The old `fincore (3)` and `fincoreops` screens are preserved as design/prototype sources; their synthetic fixtures are not presented as live operational facts.
 
 ## Ownership foundation added in Phase 1
@@ -78,7 +80,7 @@ flowchart LR
 - Project 2 identity sessions are not yet shared with the canonical platform OAuth/tRPC service. Project 2's user, role, wallet and audit data remain process-local.
 - Customer ownership-based access exists on tRPC and REST, and the Next.js customer portal now consumes the REST contract.
 - Risk/Analytics and Payment Operations are not yet reading shared ledger, payment-intent, webhook, settlement, dispute and reconciliation tables.
-- There is no real payment-provider adapter, webhook signature verification flow, settlement worker, refund/dispute processing service or outbox dispatcher in the canonical app.
+- There is no real payment-provider adapter, inbound provider-webhook signature verification, settlement worker, refund/dispute processing service or provider reconciliation in the canonical app.
 - A production database permission model that prevents direct mutation/deletion of posted ledger entries still needs deployment-specific configuration and verification.
 
 These are release blockers, not cosmetic TODOs.
@@ -109,7 +111,17 @@ These are release blockers, not cosmetic TODOs.
 ## Runtime health and readiness — Phase 7
 
 - `GET /api/health` remains a liveness probe. It intentionally does not depend on MySQL, so an orchestrator can distinguish a running process from unavailable dependencies.
-- `GET /api/ready` performs a live MySQL query, checks the Drizzle migration watermark through migration 0006, and verifies that the transactional outbox can be inspected.
+- `GET /api/ready` performs a live MySQL query, checks the Drizzle migration watermark through migration 0007, and verifies that the transactional outbox can be inspected.
 - Readiness returns HTTP 200 only when the database and required schema are available and the outbox query works; it returns HTTP 503 otherwise.
-- Outbox state is reported as empty/pending, without exposing event counts or payloads. Pending events do not fail readiness because no dispatcher is included yet; the endpoint does not claim those events were delivered.
+- Outbox state is reported as empty/pending/dead-lettered combinations without exposing payloads. Pending/dead-lettered records do not fail readiness; inability to inspect the outbox does.
 - Probe responses are non-cacheable and do not disclose SQL exception details, database identifiers or connection configuration.
+
+
+## Transactional outbox delivery — Phase 8
+
+- Migration `0007_outbox_delivery.sql` adds attempt count, next retry time, lease expiry/token, a sanitized error code and dead-letter timestamp.
+- The generic outbound worker is opt-in and disabled by default. It requires a server-configured endpoint and 32-byte-or-longer signing secret; production requires HTTPS and redirects are not followed.
+- Claimed events use `FOR UPDATE SKIP LOCKED` and random lease tokens. Delivery is at-least-once: receivers verify the HMAC signature/timestamp and deduplicate by stable event ID.
+- Retries use capped exponential backoff for transient failures. Permanent HTTP failures and exhausted/crashed final attempts become dead letters.
+- Operations now exposes enabled/disabled state, pending and dead-letter counts, attempts and sanitized last-error codes. It never claims that a durable outbox event was received by a remote system.
+- No real payment-provider adapter, inbound provider-webhook verifier, settlement rail, reconciliation or external refund/dispute workflow is included.

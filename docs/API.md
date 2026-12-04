@@ -121,7 +121,7 @@ Risk score uses five explainable features: recent source-wallet velocity, amount
 
 ## Payment Operations boundary
 
-Payment Operations maps only the internal wallet ledger. Outbox rows are durable events awaiting a dispatcher; they are not evidence of webhook delivery. Provider rails, signature verification, settlement and external refunds/disputes are not connected.
+Payment Operations maps the internal wallet ledger and durable outbox. The canonical app now includes an opt-in generic outbound webhook dispatcher with HMAC signatures, leases, bounded retry and dead-letter tracking. This is not a payment-provider adapter: bank/payment rails, inbound provider webhook verification, settlement, external refunds and disputes remain unconnected.
 
 ## Posting rules
 
@@ -136,8 +136,8 @@ Payment Operations maps only the internal wallet ledger. Outbox rows are durable
 ## Operational endpoints
 
 - `GET /api/health` — liveness response; process health only, independent of database availability.
-- `GET /api/ready` — readiness response; returns HTTP 200 only when MySQL is reachable, the schema has reached migration 0006, and the outbox table can be inspected. Returns HTTP 503 for unavailable database/schema checks.
-- The readiness response reports outbox as `empty` or `pending`. Pending durable events are informational and do not make the service unready because delivery is handled by a separate dispatcher that is not yet implemented. Query failures are reported as `unavailable`.
+- `GET /api/ready` — readiness response; returns HTTP 200 only when MySQL is reachable, the schema has reached migration 0007, and the outbox table can be inspected. Returns HTTP 503 when a required database/schema check is unavailable.
+- The readiness response reports outbox as `empty`, `pending`, `dead_lettered`, `pending_and_dead_lettered`, or `unavailable`. Pending/dead-lettered state is operational information, not a readiness outage; inability to query the outbox is not healthy.
 - Both probe endpoints set `Cache-Control: no-store`. Neither endpoint is a settlement guarantee.
 
 
@@ -167,7 +167,20 @@ Payment Operations maps only the internal wallet ledger. Outbox rows are durable
 `GET /api/ready` reports three checks without returning SQL errors, connection strings, table contents or internal event counts:
 
 - `database`: `ok` only after `SELECT 1` succeeds.
-- `migrations`: `current` only when the Drizzle migration ledger has reached the required Phase 5 session schema level; otherwise `behind` or `unavailable`.
-- `outbox`: `empty` or `pending` based on whether unpublished durable outbox events exist; `unavailable` if the query cannot be completed.
+- `migrations`: `current` only when the Drizzle migration ledger has reached migration 0007 (outbox delivery lease/retry/dead-letter schema); otherwise `behind` or `unavailable`.
+- `outbox`: `empty`, `pending`, `dead_lettered` or `pending_and_dead_lettered`; `unavailable` if the query cannot be completed.
 
-The top-level status is `ready` (HTTP 200) only when database and migration checks pass and the outbox can be inspected; otherwise it is `not_ready` (HTTP 503). A pending outbox is not treated as a process readiness failure, but it is not a claim that external webhook delivery is happening.
+The top-level status is `ready` (HTTP 200) only when database and migration checks pass and the outbox can be inspected; otherwise it is `not_ready` (HTTP 503). Pending or dead-lettered events do not fail readiness because they are durable queue/operations states. The probe does not claim remote webhook delivery.
+
+
+## Transactional outbox delivery — Phase 8
+
+- Migration: `fincore-completed/drizzle/0007_outbox_delivery.sql`. It adds delivery attempt count, next-attempt time, lease expiry/token, sanitized last-error code and dead-letter timestamp.
+- The worker is disabled by default. Enable it only by setting `FINCORE_OUTBOX_ENABLED=true` and configuring `FINCORE_OUTBOX_WEBHOOK_URL` and `FINCORE_OUTBOX_SIGNING_SECRET` as server-only environment values. Do not expose the secret to a frontend or commit a populated environment file.
+- Production targets must use HTTPS. The target is operator-configured, is not derived from event payloads, and may not include URL credentials/query/fragment. Redirects are not followed. HTTP loopback is allowed only outside production for local tests.
+- Each outbound request carries `X-FinCore-Event-Id`, `X-FinCore-Event-Type`, `X-FinCore-Timestamp`, `X-FinCore-Signature` and `X-FinCore-Delivery-Attempt`. The signature is HMAC-SHA256 over `timestamp.eventId.eventType.rawPayload`; consumers must verify the signature and timestamp with the shared secret.
+- Delivery is **at-least-once**, not exactly-once. A worker can lose its lease or crash after a receiver accepted a message but before MySQL records publication. Consumers must deduplicate on the stable `X-FinCore-Event-Id` before applying side effects.
+- The worker claims rows with MySQL row locks and `SKIP LOCKED`, assigns a random lease token, and uses that token on completion/failure updates so an expired worker cannot overwrite newer state. Batches run in waves of at most five requests and the configured lease must cover the bounded request timeout window.
+- Network errors, timeouts, HTTP 408/425/429 and 5xx responses use exponential backoff (capped at one hour). Permanent non-2xx responses, including unexpected redirects, dead-letter the event immediately. Exhausted attempt budgets dead-letter events, including a worker crash after the final claim expires.
+- Only stable error codes such as `HTTP_503` or `NETWORK_ERROR` are persisted; raw remote response text, payloads, signing secret and target URL are not logged by the worker.
+- This is a generic outbound webhook transport for internal events. No receiver endpoint, external payment provider, inbound signature verification, settlement, refund/dispute workflow or provider reconciliation is implemented by this phase.

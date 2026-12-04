@@ -839,6 +839,10 @@ export const persistentLedger = {
         aggregateId: event.aggregateId,
         createdAt: event.createdAt,
         publishedAt: null,
+        attemptCount: 0,
+        nextAttemptAt: event.createdAt,
+        lastError: null,
+        deadLetteredAt: null,
         status: "PENDING" as const,
       }));
     }
@@ -850,8 +854,12 @@ export const persistentLedger = {
         aggregate_id: string;
         created_at: Date | string;
         published_at: Date | string | null;
+        attempt_count: number;
+        next_attempt_at: Date | string;
+        last_error: string | null;
+        dead_lettered_at: Date | string | null;
       }>(connection,
-        "SELECT id, type, aggregate_id, created_at, published_at FROM outbox_events ORDER BY created_at DESC, id DESC LIMIT ?",
+        "SELECT id, type, aggregate_id, created_at, published_at, attempt_count, next_attempt_at, last_error, dead_lettered_at FROM outbox_events ORDER BY created_at DESC, id DESC LIMIT ?",
         [boundedLimit]);
       return found.map((event) => ({
         id: String(event.id),
@@ -859,7 +867,15 @@ export const persistentLedger = {
         aggregateId: event.aggregate_id,
         createdAt: asIso(event.created_at),
         publishedAt: event.published_at ? asIso(event.published_at) : null,
-        status: event.published_at ? "PUBLISHED" as const : "PENDING" as const,
+        attemptCount: Number(event.attempt_count),
+        nextAttemptAt: asIso(event.next_attempt_at),
+        lastError: event.last_error,
+        deadLetteredAt: event.dead_lettered_at ? asIso(event.dead_lettered_at) : null,
+        status: event.dead_lettered_at
+          ? "DEAD_LETTER" as const
+          : event.published_at
+            ? "PUBLISHED" as const
+            : "PENDING" as const,
       }));
     } finally {
       connection.release();
@@ -958,11 +974,12 @@ export const persistentLedger = {
       reversedTransfers: reversed.length,
       completedAmount: formatMoney(completed.reduce((sum, transfer) => sum + parseMoney(transfer.amount), 0n)),
       activeHolds: holds.filter((hold) => hold.status === "ACTIVE").length,
-      outboxPending: outbox.filter((event) => event.status === "PENDING").length,
+      outboxPending: integrity.outboxPending,
+      outboxDeadLettered: integrity.outboxDeadLettered,
       balancedTransactions: integrity.balancedTransactions,
       postedTransactions: integrity.postedTransactions,
       providerRails: "NOT_CONNECTED" as const,
-      webhookDispatcher: "NOT_IMPLEMENTED" as const,
+      webhookDispatcher: process.env.FINCORE_OUTBOX_ENABLED === "true" ? "ENABLED" as const : "DISABLED" as const,
       settlementProcessor: "NOT_CONNECTED" as const,
       transfers: transfers.slice(0, 20),
       recentOutbox: outbox.slice(0, 20),
@@ -1000,14 +1017,29 @@ export const persistentLedger = {
 
   async integrity() {
     const pool = await acquirePool();
-    if (!pool) return demoLedger.integrity();
+    if (!pool) {
+      const demo = await demoLedger.integrity();
+      return { ...demo, outboxDeadLettered: 0 };
+    }
     const connection = await pool.getConnection();
     try {
       const invalid = (await rows<RowDataPacket & { invalid: number }>(connection,
         "SELECT COUNT(*) AS invalid FROM (SELECT txn.id FROM ledger_transactions txn LEFT JOIN ledger_entries entry ON entry.transaction_id = txn.id WHERE txn.status = 'POSTED' GROUP BY txn.id HAVING COUNT(entry.id) < 2 OR COALESCE(SUM(CASE WHEN entry.entry_type = 'DEBIT' THEN entry.amount ELSE 0 END), 0) <> COALESCE(SUM(CASE WHEN entry.entry_type = 'CREDIT' THEN entry.amount ELSE 0 END), 0)) broken"))[0]?.invalid ?? 0;
       const posted = (await rows<RowDataPacket & { total: number }>(connection, "SELECT COUNT(*) AS total FROM ledger_transactions WHERE status = 'POSTED'"))[0]?.total ?? 0;
-      const pending = (await rows<RowDataPacket & { total: number }>(connection, "SELECT COUNT(*) AS total FROM outbox_events WHERE published_at IS NULL"))[0]?.total ?? 0;
-      return { balancedTransactions: Number(invalid) === 0, postedTransactions: Number(posted), outboxPending: Number(pending) };
+      const pending = (await rows<RowDataPacket & { total: number }>(
+        connection,
+        "SELECT COUNT(*) AS total FROM outbox_events WHERE published_at IS NULL AND dead_lettered_at IS NULL",
+      ))[0]?.total ?? 0;
+      const deadLettered = (await rows<RowDataPacket & { total: number }>(
+        connection,
+        "SELECT COUNT(*) AS total FROM outbox_events WHERE dead_lettered_at IS NOT NULL",
+      ))[0]?.total ?? 0;
+      return {
+        balancedTransactions: Number(invalid) === 0,
+        postedTransactions: Number(posted),
+        outboxPending: Number(pending),
+        outboxDeadLettered: Number(deadLettered),
+      };
     } finally {
       connection.release();
     }

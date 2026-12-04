@@ -108,12 +108,23 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
     expect(["LOW", "MEDIUM", "HIGH"]).toContain(assessment?.band);
     expect(assessment?.limitations.length).toBeGreaterThan(0);
 
-    const snapshot = await persistentLedger.getOperationsSnapshot();
-    expect(snapshot.paymentIntents).toBeGreaterThan(0);
-    expect(snapshot.transfers.some((item) => item.id === transfer.id)).toBe(true);
-    expect(snapshot.recentOutbox.some((event) => event.aggregateId === transfer.id)).toBe(true);
-    expect(snapshot.providerRails).toBe("NOT_CONNECTED");
-    expect(snapshot.webhookDispatcher).toBe("NOT_IMPLEMENTED");
+    const previousDispatcherFlag = process.env.FINCORE_OUTBOX_ENABLED;
+    try {
+      delete process.env.FINCORE_OUTBOX_ENABLED;
+      const disabledSnapshot = await persistentLedger.getOperationsSnapshot();
+      expect(disabledSnapshot.paymentIntents).toBeGreaterThan(0);
+      expect(disabledSnapshot.transfers.some((item) => item.id === transfer.id)).toBe(true);
+      expect(disabledSnapshot.recentOutbox.some((event) => event.aggregateId === transfer.id)).toBe(true);
+      expect(disabledSnapshot.providerRails).toBe("NOT_CONNECTED");
+      expect(disabledSnapshot.webhookDispatcher).toBe("DISABLED");
+
+      process.env.FINCORE_OUTBOX_ENABLED = "true";
+      const enabledSnapshot = await persistentLedger.getOperationsSnapshot();
+      expect(enabledSnapshot.webhookDispatcher).toBe("ENABLED");
+    } finally {
+      if (previousDispatcherFlag === undefined) delete process.env.FINCORE_OUTBOX_ENABLED;
+      else process.env.FINCORE_OUTBOX_ENABLED = previousDispatcherFlag;
+    }
     expect((await persistentLedger.integrity()).balancedTransactions).toBe(beforeIntegrity.balancedTransactions);
 
     await persistentLedger.reverseTransfer(transfer.id, "risk and operations test compensation");
