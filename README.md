@@ -63,6 +63,8 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 export RISK_SERVICE_API_KEY='replace-with-a-local-random-secret'
+# In another terminal, configure the Node API to call the local Python process:
+# RISK_SERVICE_URL=http://127.0.0.1:8000
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
