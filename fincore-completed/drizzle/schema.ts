@@ -374,6 +374,29 @@ export const outboxDeliveries = mysqlTable("outbox_deliveries", {
   ready: index("outbox_deliveries_ready_idx").on(table.status, table.availableAt, table.id),
 }));
 
+/**
+ * Optional signed delivery projection of the canonical outbox event.
+ * Kept separate from internal customer notification delivery state.
+ */
+export const outboxWebhookDeliveries = mysqlTable("outbox_webhook_deliveries", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  outboxEventId: bigint("outbox_event_id", { mode: "number" }).notNull().references(() => outboxEvents.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  eventType: varchar("event_type", { length: 96 }).notNull(),
+  aggregateId: varchar("aggregate_id", { length: 96 }).notNull(),
+  payload: text("payload").notNull(),
+  status: mysqlEnum("status", ["PENDING", "PROCESSING", "SUCCEEDED", "DEAD_LETTER"]).notNull().default("PENDING"),
+  attemptCount: int("attempt_count").notNull().default(0),
+  nextAttemptAt: timestamp("next_attempt_at").defaultNow().notNull(),
+  lockedUntil: timestamp("locked_until"),
+  leaseToken: varchar("lease_token", { length: 64 }),
+  lastError: varchar("last_error", { length: 64 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  deliveredAt: timestamp("delivered_at"),
+}, table => ({
+  eventUnique: uniqueIndex("outbox_webhook_event_unique").on(table.outboxEventId),
+  due: index("outbox_webhook_due_idx").on(table.status, table.nextAttemptAt, table.lockedUntil, table.id),
+}));
+
 export const notifications = mysqlTable("notifications", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
   userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
