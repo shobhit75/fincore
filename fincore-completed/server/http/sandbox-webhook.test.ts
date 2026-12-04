@@ -13,6 +13,7 @@ describe("sandbox webhook HTTP endpoint", () => {
   let server: Server;
   let baseUrl: string;
   const secret = "test-sandbox-webhook-secret-that-is-long-enough-32";
+  const originalSecret = process.env.SANDBOX_WEBHOOK_SECRET;
 
   beforeAll(async () => {
     process.env.SANDBOX_WEBHOOK_SECRET = secret;
@@ -35,7 +36,8 @@ describe("sandbox webhook HTTP endpoint", () => {
 
   afterAll(async () => {
     if (server) await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-    delete process.env.SANDBOX_WEBHOOK_SECRET;
+    if (originalSecret === undefined) delete process.env.SANDBOX_WEBHOOK_SECRET;
+    else process.env.SANDBOX_WEBHOOK_SECRET = originalSecret;
   });
 
   it("verifies the raw body and forwards a parsed event only after signature validation", async () => {
