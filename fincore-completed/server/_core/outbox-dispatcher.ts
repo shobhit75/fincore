@@ -70,7 +70,7 @@ export function loadOutboxDispatcherConfig(env: Environment = process.env): Outb
   const production = env.NODE_ENV === "production";
   const localHttpAllowed = !production
     && target.protocol === "http:"
-    && ["localhost", "127.0.0.1", "::1"].includes(target.hostname);
+    && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(target.hostname);
   if (target.protocol !== "https:" && !localHttpAllowed) {
     throw new Error("Outbox webhook target must use HTTPS (HTTP is allowed only for loopback development/test)");
   }
@@ -152,21 +152,30 @@ export async function deliverClaimedOutboxEvent(
     });
   }
 
-  if (response.ok) {
-    const updated = await markOutboxEventPublished(event, now);
-    return updated ? "published" : "lease_lost";
-  }
+  try {
+    if (response.ok) {
+      const updated = await markOutboxEventPublished(event, now);
+      return updated ? "published" : "lease_lost";
+    }
 
-  // Retry transient responses. Permanent 4xx and unexpected redirects go
-  // directly to dead letter rather than retrying malformed/unauthorized events.
-  const status = response.status;
-  const retryable = status === 408 || status === 425 || status === 429 || status >= 500;
-  return markOutboxEventFailed(event, {
-    errorCode: `HTTP_${status}`,
-    retryable,
-    maxAttempts: config.maxAttempts,
-    now,
-  });
+    // Retry transient responses. Permanent 4xx and unexpected redirects go
+    // directly to dead letter rather than retrying malformed/unauthorized events.
+    const status = response.status;
+    const retryable = status === 408 || status === 425 || status === 429 || status >= 500;
+    return await markOutboxEventFailed(event, {
+      errorCode: `HTTP_${status}`,
+      retryable,
+      maxAttempts: config.maxAttempts,
+      now,
+    });
+  } finally {
+    // Do not retain remote response bodies in memory or hold a connection open.
+    try {
+      await response.body?.cancel();
+    } catch {
+      // Delivery state is already decided; body cleanup is best-effort.
+    }
+  }
 }
 
 /**
