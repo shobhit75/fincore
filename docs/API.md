@@ -167,7 +167,7 @@ Payment Operations maps the internal wallet ledger and durable outbox. The canon
 `GET /api/ready` reports three checks without returning SQL errors, connection strings, table contents or internal event counts:
 
 - `database`: `ok` only after `SELECT 1` succeeds.
-- `migrations`: `current` only when the Drizzle migration ledger has reached the required Phase 5 session schema level; otherwise `behind` or `unavailable`.
+- `migrations`: `current` only when the Drizzle migration ledger has reached migration 0007 (outbox delivery lease/retry/dead-letter schema); otherwise `behind` or `unavailable`.
 - `outbox`: `empty`, `pending`, `dead_lettered` or `pending_and_dead_lettered`; `unavailable` if the query cannot be completed.
 
 The top-level status is `ready` (HTTP 200) only when database and migration checks pass and the outbox can be inspected; otherwise it is `not_ready` (HTTP 503). Pending or dead-lettered events do not fail readiness because they are durable queue/operations states. The probe does not claim remote webhook delivery.
