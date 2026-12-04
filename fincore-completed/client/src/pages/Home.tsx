@@ -614,37 +614,156 @@ export default function Home() {
             <section className="section-page">
               <div className="section-heading">
                 <div>
-                  <div className="eyebrow"><span className="eyebrow-line" /> Internal ledger operations</div>
+                  <div className="eyebrow"><span className="eyebrow-line" /> Persisted payment operations</div>
                   <h1>Payment operations<span className="headline-dot">.</span></h1>
-                  <p className="hero-copy">A unified operational view over internal transfer intents, reversals, holds and outbox events. No external payment provider is connected.</p>
+                  <p className="hero-copy">Manage sandbox payment callbacks, refunds, disputes, settlement reconciliation and durable outbox delivery. No live payment network is connected.</p>
                 </div>
-                <button className="button button-secondary" onClick={() => void operationsSnapshotQuery.refetch()}>
+                <button className="button button-secondary" onClick={() => {
+                  void Promise.all([
+                    operationsSnapshotQuery.refetch(), readinessQuery.refetch(), paymentIntentsQuery.refetch(),
+                    refundsQuery.refetch(), disputesQuery.refetch(), outboxDeliveriesQuery.refetch(),
+                    reconciliationRunsQuery.refetch(), operationsAuditQuery.refetch(),
+                  ]);
+                }}>
                   <RefreshCw size={15} /> Refresh operations
                 </button>
               </div>
+
               <div className="ledger-summary">
-                <div className="summary-box"><span>Internal transfer intents</span><strong>{operationsSnapshotQuery.data?.paymentIntents ?? "—"}</strong><small>Persisted transfer records</small></div>
-                <div className="summary-box"><span>Completed transfers</span><strong>{operationsSnapshotQuery.data?.completedTransfers ?? "—"}</strong><small>{formatINR(Number(operationsSnapshotQuery.data?.completedAmount ?? 0))} posted</small></div>
-                <div className="summary-box"><span>Active holds</span><strong>{operationsSnapshotQuery.data?.activeHolds ?? "—"}</strong><small>Available balance reservations</small></div>
-                <div className="summary-box"><span>Outbox backlog</span><strong>{operationsSnapshotQuery.data?.outboxPending ?? "—"}</strong><small>Awaiting a dispatcher</small></div>
+                <div className="summary-box"><span>Sandbox payment intents</span><strong>{paymentIntentsQuery.data?.length ?? "—"}</strong><small>Persistent payment lifecycle</small></div>
+                <div className="summary-box"><span>Refund records</span><strong>{refundsQuery.data?.length ?? "—"}</strong><small>Partial refunds and failures</small></div>
+                <div className="summary-box"><span>Open disputes</span><strong>{disputesQuery.data?.filter((item) => item.status === "OPEN" || item.status === "UNDER_REVIEW").length ?? "—"}</strong><small>Awaiting an operator decision</small></div>
+                <div className="summary-box"><span>Pending / dead-letter</span><strong>{outboxDeliveriesQuery.data?.filter((item) => item.status === "PENDING" || item.status === "PROCESSING").length ?? "—"} / {outboxDeliveriesQuery.data?.filter((item) => item.status === "DEAD_LETTER").length ?? "—"}</strong><small>Durable notification queue</small></div>
               </div>
+
               <div className="control-grid">
-                <article className="control-card control-green"><div className="control-card-top"><span className="control-icon"><CheckCircle2 size={18} /></span><span className="control-title">Ledger integrity</span></div><div className="control-value">{operationsSnapshotQuery.data?.balancedTransactions ? "Balanced" : "Checking"}</div><div className="control-label">{operationsSnapshotQuery.data?.postedTransactions ?? "—"} posted transactions</div><p>Double-entry validation over posted ledger transactions.</p></article>
-                <article className="control-card control-blue"><div className="control-card-top"><span className="control-icon"><WebhookIcon /></span><span className="control-title">Webhook delivery</span></div><div className="control-value">Not connected</div><div className="control-label">Transactional outbox only</div><p>Events are persisted atomically. Delivery, retry scheduling and provider signatures are not implemented.</p></article>
-                <article className="control-card control-purple"><div className="control-card-top"><span className="control-icon"><CreditCard size={18} /></span><span className="control-title">Provider settlement</span></div><div className="control-value">Not connected</div><div className="control-label">Internal wallet transfers only</div><p>No bank rail, payment gateway or settlement file is being called.</p></article>
-                <article className="control-card control-amber"><div className="control-card-top"><span className="control-icon"><RotateCcw size={18} /></span><span className="control-title">Reversal queue</span></div><div className="control-value">{operationsSnapshotQuery.data?.reversedTransfers ?? "—"}</div><div className="control-label">Reversed or pending review</div><p>Corrections are represented by compensating ledger postings; pending reversals need an operator resolution workflow.</p></article>
+                <article className="control-card control-green">
+                  <div className="control-card-top"><span className="control-icon"><CheckCircle2 size={18} /></span><span className="control-title">Database readiness</span></div>
+                  <div className="control-value">{readinessQuery.data?.components.database ?? "Checking"}</div>
+                  <div className="control-label">Migrations: {readinessQuery.data?.components.migrations ?? "UNKNOWN"}</div>
+                  <p>Readiness verifies MySQL connectivity and the latest checked-in migration.</p>
+                </article>
+                <article className="control-card control-blue">
+                  <div className="control-card-top"><span className="control-icon"><WebhookIcon /></span><span className="control-title">Outbox worker</span></div>
+                  <div className="control-value">{readinessQuery.data?.components.outboxWorker ?? "NOT_SEEN"}</div>
+                  <div className="control-label">{outboxDeliveriesQuery.data?.filter((item) => item.status === "PENDING").length ?? 0} pending deliveries</div>
+                  <p>Separate worker claims rows with leases, retries failures and moves exhausted work to dead letter.</p>
+                </article>
+                <article className="control-card control-purple">
+                  <div className="control-card-top"><span className="control-icon"><CreditCard size={18} /></span><span className="control-title">Payment rails</span></div>
+                  <div className="control-value">Sandbox only</div>
+                  <div className="control-label">No live PSP or bank connection</div>
+                  <p>Callbacks are timestamped HMAC-signed simulator events and post through the canonical ledger.</p>
+                </article>
+                <article className="control-card control-amber">
+                  <div className="control-card-top"><span className="control-icon"><RotateCcw size={18} /></span><span className="control-title">Reconciliation</span></div>
+                  <div className="control-value">{reconciliationRunsQuery.data?.length ?? "—"} runs</div>
+                  <div className="control-label">{reconciliationRunsQuery.data?.filter((item) => item.exceptionItems > 0).length ?? 0} with exceptions</div>
+                  <p>Imported settlement rows are compared with successful sandbox payments and refunds; no ledger entry is silently rewritten.</p>
+                </article>
               </div>
+
               <article className="panel full-table-panel">
-                <div className="panel-header"><div><div className="panel-kicker">Internal payment intent ledger</div><h2>Recent transfers</h2></div></div>
-                <div className="table-wrap"><table><thead><tr><th>Reference</th><th>Source</th><th>Destination</th><th>Amount</th><th>Status</th><th>Ledger txn</th></tr></thead><tbody>
-                  {(operationsSnapshotQuery.data?.transfers ?? []).map((transfer) => <tr key={transfer.id}><td><span className="reference">{transfer.reference}</span><span className="subtext">{transfer.reason}</span></td><td className="mono-muted">{transfer.sourceWalletId}</td><td className="mono-muted">{transfer.destinationWalletId}</td><td><strong>{formatINR(Number(transfer.amount))}</strong></td><td><span className="subtext">{transfer.status}</span></td><td className="mono-muted">{transfer.ledgerTransactionId || "—"}</td></tr>)}
-                </tbody></table></div>
+                <div className="panel-header"><div><div className="panel-kicker">Sandbox provider simulator</div><h2>Payment intents</h2></div><span className="status-badge status-pending">No real money</span></div>
+                {paymentIntentsQuery.isLoading ? <p className="drawer-copy">Loading payment intents…</p> : paymentIntentsQuery.isError ? <p className="form-error"><CircleAlert size={15} />Payment intent inventory could not be loaded.</p> :
+                  <div className="table-wrap"><table><thead><tr><th>Payment reference</th><th>Wallet</th><th>Provider ID</th><th>Amount</th><th>Status</th><th>Simulator callback</th></tr></thead><tbody>
+                    {(paymentIntentsQuery.data ?? []).map((payment) => (
+                      <tr key={payment.reference}>
+                        <td><span className="reference">{payment.reference}</span><span className="subtext">{new Date(payment.createdAt).toLocaleString()}</span></td>
+                        <td className="mono-muted">{payment.walletId}</td>
+                        <td className="mono-muted">{payment.providerPaymentId}</td>
+                        <td><strong>{formatINR(Number(payment.amount))}</strong></td>
+                        <td><span className="subtext">{payment.status}</span></td>
+                        <td>{payment.status === "CREATED" ? <div className="flex flex-wrap gap-1">
+                          <button className="button button-secondary" disabled={simulateSandboxEventMutation.isPending} onClick={() => simulateSandboxEventMutation.mutate({ paymentReference: payment.reference, type: "payment.succeeded" })}>Simulate success</button>
+                          <button className="button button-danger" disabled={simulateSandboxEventMutation.isPending} onClick={() => simulateSandboxEventMutation.mutate({ paymentReference: payment.reference, type: "payment.failed" })}>Simulate failure</button>
+                        </div> : <span className="subtext">{payment.completedAt ? new Date(payment.completedAt).toLocaleString() : "Final state"}</span>}</td>
+                      </tr>
+                    ))}
+                    {(paymentIntentsQuery.data ?? []).length === 0 && <tr><td colSpan={6}><span className="drawer-copy">No sandbox payment intents have been created.</span></td></tr>}
+                  </tbody></table></div>}
               </article>
+
+              <div className="grid gap-4 xl:grid-cols-2">
+                <article className="panel full-table-panel">
+                  <div className="panel-header"><div><div className="panel-kicker">Compensating ledger entries</div><h2>Refunds</h2></div></div>
+                  {refundsQuery.isLoading ? <p className="drawer-copy">Loading refunds…</p> : refundsQuery.isError ? <p className="form-error"><CircleAlert size={15} />Refund inventory could not be loaded.</p> :
+                    <div className="table-wrap"><table><thead><tr><th>Reference</th><th>Payment intent</th><th>Amount</th><th>Result</th></tr></thead><tbody>
+                      {(refundsQuery.data ?? []).map((refund) => <tr key={refund.reference}><td><span className="reference">{refund.reference}</span><span className="subtext">{refund.reason}</span></td><td className="mono-muted">{refund.paymentIntentId}</td><td><strong>{formatINR(Number(refund.amount))}</strong></td><td><span className="subtext">{refund.status}</span>{refund.errorCode && <span className="risk-status-detail">{refund.errorCode}</span>}</td></tr>)}
+                      {(refundsQuery.data ?? []).length === 0 && <tr><td colSpan={4}><span className="drawer-copy">No refund records.</span></td></tr>}
+                    </tbody></table></div>}
+                </article>
+
+                <article className="panel full-table-panel">
+                  <div className="panel-header"><div><div className="panel-kicker">Customer case lifecycle</div><h2>Dispute review</h2></div></div>
+                  {disputesQuery.isLoading ? <p className="drawer-copy">Loading disputes…</p> : disputesQuery.isError ? <p className="form-error"><CircleAlert size={15} />Dispute queue could not be loaded.</p> :
+                    <div className="table-wrap"><table><thead><tr><th>Dispute</th><th>Reason</th><th>Status</th><th>Operator action</th></tr></thead><tbody>
+                      {(disputesQuery.data ?? []).map((dispute) => (
+                        <tr key={dispute.id}>
+                          <td><span className="reference">{dispute.reference}</span><span className="subtext">{dispute.paymentReference}</span></td>
+                          <td><span className="subtext">{dispute.reason}</span></td>
+                          <td><span className="subtext">{dispute.status}</span></td>
+                          <td>{dispute.status === "OPEN" || dispute.status === "UNDER_REVIEW" ? <div className="risk-review-actions">
+                            <input aria-label={"Review note for " + dispute.reference} value={disputeReviewNotes[dispute.id] ?? ""} onChange={(event) => setDisputeReviewNotes((current) => ({ ...current, [dispute.id]: event.target.value }))} placeholder="Required audit note" maxLength={1000} />
+                            <div className="risk-review-buttons">
+                              {dispute.status === "OPEN" ? <button className="button button-secondary" disabled={!((disputeReviewNotes[dispute.id] ?? "").trim()) || reviewDisputeMutation.isPending} onClick={() => reviewDisputeMutation.mutate({ disputeId: dispute.id, status: "UNDER_REVIEW", note: (disputeReviewNotes[dispute.id] ?? "").trim() })}>Start review</button> : <>
+                                <button className="button button-primary" disabled={!((disputeReviewNotes[dispute.id] ?? "").trim()) || reviewDisputeMutation.isPending} onClick={() => reviewDisputeMutation.mutate({ disputeId: dispute.id, status: "RESOLVED", note: (disputeReviewNotes[dispute.id] ?? "").trim() })}>Resolve</button>
+                                <button className="button button-danger" disabled={!((disputeReviewNotes[dispute.id] ?? "").trim()) || reviewDisputeMutation.isPending} onClick={() => reviewDisputeMutation.mutate({ disputeId: dispute.id, status: "REJECTED", note: (disputeReviewNotes[dispute.id] ?? "").trim() })}>Reject</button>
+                              </>}
+                            </div>
+                          </div> : <span className="subtext">Closed · {dispute.closedAt ? new Date(dispute.closedAt).toLocaleString() : "—"}</span>}</td>
+                        </tr>
+                      ))}
+                      {(disputesQuery.data ?? []).length === 0 && <tr><td colSpan={4}><span className="drawer-copy">No customer disputes.</span></td></tr>}
+                    </tbody></table></div>}
+                </article>
+              </div>
+
               <article className="panel full-table-panel">
-                <div className="panel-header"><div><div className="panel-kicker">Transactional outbox</div><h2>Events awaiting dispatch</h2></div><span className="status-badge status-pending">No dispatcher</span></div>
-                <div className="table-wrap"><table><thead><tr><th>Event ID</th><th>Type</th><th>Aggregate</th><th>Created</th><th>State</th></tr></thead><tbody>
-                  {(operationsSnapshotQuery.data?.recentOutbox ?? []).map((event) => <tr key={event.id}><td className="mono-muted">{event.id}</td><td>{event.type}</td><td className="mono-muted">{event.aggregateId}</td><td>{new Date(event.createdAt).toLocaleString()}</td><td><span className="subtext">{event.status}</span></td></tr>)}
-                </tbody></table></div>
+                <div className="panel-header"><div><div className="panel-kicker">Settlement file comparison · sandbox</div><h2>Reconciliation import</h2></div><span className="status-badge status-pending">No live provider feed</span></div>
+                <p className="panel-copy">Paste JSON records exported from the sandbox settlement simulator. References are provider payment IDs for PAYMENT rows and refund references for REFUND rows.</p>
+                <label className="field-label">Settlement records (JSON array)<textarea rows={5} value={reconciliationDraft} onChange={(event) => setReconciliationDraft(event.target.value)} /></label>
+                <button className="button button-primary" disabled={reconcileSandboxMutation.isPending} onClick={() => {
+                  try {
+                    const parsed: unknown = JSON.parse(reconciliationDraft);
+                    if (!Array.isArray(parsed) || parsed.length === 0) throw new Error("Provide a non-empty JSON array of settlement rows.");
+                    reconcileSandboxMutation.mutate({ records: parsed as Array<{ externalReference: string; recordType: "PAYMENT" | "REFUND"; amount: string; currency: string; status: "SETTLED" | "FAILED" }> });
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : "Invalid settlement JSON");
+                  }
+                }}>{reconcileSandboxMutation.isPending ? "Reconciling…" : "Import and reconcile"}</button>
+                <div className="drawer-section-title">Recent reconciliation runs</div>
+                {reconciliationRunsQuery.isError ? <p className="form-error">Reconciliation history could not be loaded.</p> : <div className="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Matched</th><th>Exceptions</th><th /></tr></thead><tbody>
+                  {(reconciliationRunsQuery.data ?? []).map((run) => <tr key={run.id}><td><button className="text-button" onClick={() => setSelectedReconciliationRun(run.id)}>{run.reference}</button></td><td>{run.status}</td><td>{run.matchedItems}</td><td>{run.exceptionItems}</td><td><button className="row-more" aria-label={"View reconciliation " + run.reference} onClick={() => setSelectedReconciliationRun(run.id)}><Eye size={15} /></button></td></tr>)}
+                  {(reconciliationRunsQuery.data ?? []).length === 0 && <tr><td colSpan={5}><span className="drawer-copy">No reconciliation runs imported yet.</span></td></tr>}
+                </tbody></table></div>}
+                {selectedReconciliationRun && <div className="mt-4 rounded-xl border border-[#e1e5dc] bg-[#fafbf8] p-3">
+                  <div className="flex items-center justify-between"><strong className="text-xs">Run details · {selectedReconciliationRun}</strong><button className="text-button" onClick={() => setSelectedReconciliationRun("")}>Close</button></div>
+                  {reconciliationDetailQuery.isLoading ? <p className="drawer-copy">Loading run details…</p> : reconciliationDetailQuery.data && <div className="table-wrap mt-2"><table><thead><tr><th>External reference</th><th>Internal reference</th><th>Expected</th><th>Observed</th><th>Exception</th></tr></thead><tbody>
+                    {reconciliationDetailQuery.data.items.map((item) => <tr key={item.id}><td className="mono-muted">{item.externalReference}</td><td className="mono-muted">{item.internalReference ?? "—"}</td><td>{item.expectedAmount ?? "—"}</td><td>{item.observedAmount ?? "—"}</td><td className="subtext">{item.exceptionCode ?? "MATCHED"}</td></tr>)}
+                  </tbody></table></div>}
+                </div>}
+              </article>
+
+              <article className="panel full-table-panel">
+                <div className="panel-header"><div><div className="panel-kicker">Durable transactional outbox</div><h2>Delivery queue</h2></div><span className="status-badge status-pending">{readinessQuery.data?.components.outboxWorker ?? "Checking worker"}</span></div>
+                {outboxDeliveriesQuery.isLoading ? <p className="drawer-copy">Loading delivery queue…</p> : outboxDeliveriesQuery.isError ? <p className="form-error">Outbox queue could not be loaded.</p> :
+                  <div className="table-wrap"><table><thead><tr><th>Event</th><th>Aggregate</th><th>State</th><th>Attempts</th><th>Last error</th><th>Retry</th></tr></thead><tbody>
+                    {(outboxDeliveriesQuery.data ?? []).map((delivery) => <tr key={delivery.id}>
+                      <td><span className="reference">{delivery.eventType}</span><span className="subtext">{delivery.id} · {new Date(delivery.createdAt).toLocaleString()}</span></td>
+                      <td className="mono-muted">{delivery.aggregateId}</td><td>{delivery.status}</td><td>{delivery.attemptCount}</td><td><span className="subtext">{delivery.lastError ?? "—"}</span></td>
+                      <td>{delivery.status === "DEAD_LETTER" ? <div className="risk-review-actions"><input aria-label={"Retry note for delivery " + delivery.id} value={deadLetterNotes[delivery.id] ?? ""} onChange={(event) => setDeadLetterNotes((current) => ({ ...current, [delivery.id]: event.target.value }))} placeholder="Required retry reason" maxLength={1000} /><button className="button button-secondary" disabled={!((deadLetterNotes[delivery.id] ?? "").trim()) || retryDeadLetterMutation.isPending} onClick={() => retryDeadLetterMutation.mutate({ deliveryId: delivery.id, note: (deadLetterNotes[delivery.id] ?? "").trim() })}>Retry dead letter</button></div> : <span className="subtext">—</span>}</td>
+                    </tr>)}
+                    {(outboxDeliveriesQuery.data ?? []).length === 0 && <tr><td colSpan={6}><span className="drawer-copy">The durable queue is empty.</span></td></tr>}
+                  </tbody></table></div>}
+              </article>
+
+              <article className="panel full-table-panel">
+                <div className="panel-header"><div><div className="panel-kicker">Append-only operations journal</div><h2>Administrator audit events</h2></div><button className="text-button" onClick={() => void operationsAuditQuery.refetch()}>Refresh <RefreshCw size={13} /></button></div>
+                {operationsAuditQuery.isError ? <p className="form-error">Operations audit journal could not be loaded.</p> : <div className="table-wrap"><table><thead><tr><th>Action</th><th>Actor</th><th>Target</th><th>Note / details</th><th>When</th></tr></thead><tbody>
+                  {(operationsAuditQuery.data ?? []).map((event) => <tr key={event.id}><td><span className="reference">{event.action}</span><span className="subtext">#{event.id}</span></td><td className="mono-muted">{event.actorUserId}</td><td><span className="subtext">{event.targetType}</span><span className="mono-muted">{event.targetReference}</span></td><td><span className="subtext">{event.note ?? event.details}</span></td><td className="subtext">{new Date(event.createdAt).toLocaleString()}</td></tr>)}
+                  {(operationsAuditQuery.data ?? []).length === 0 && <tr><td colSpan={5}><span className="drawer-copy">No administrator audit actions have been recorded yet.</span></td></tr>}
+                </tbody></table></div>}
               </article>
             </section>
           )}
