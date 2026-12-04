@@ -137,12 +137,6 @@ All canonical `ledger.*`, `risk.*`, `operations.*` and `administration.walletOwn
 | `administration.walletOwnership.approveRecovery` | mutation | `{ requestId }` | Requires a different administrator from the requester; advances to customer confirmation |
 | `administration.walletOwnership.rejectRecovery` | mutation | `{ requestId, reason }` | Rejects a pending recovery with an audit reason |
 | `administration.walletOwnership.events` | query | `{ walletId?, limit? }` | Lists immutable ownership audit events |
-| `administration.walletOwnership.assign` | mutation | `{ userId, walletId, reason? }` | Assigns an unassigned wallet and writes an immutable ownership event |
-| `administration.walletOwnership.recoveryRequests` | query | none | Lists maker-checker wallet recovery cases |
-| `administration.walletOwnership.requestRecovery` | mutation | `{ walletId, targetUserId, reason }` | Opens a recovery case with an ownership-history snapshot |
-| `administration.walletOwnership.approveRecovery` | mutation | `{ requestId }` | Requires a different administrator from the requester; moves the case to customer confirmation |
-| `administration.walletOwnership.rejectRecovery` | mutation | `{ requestId, reason }` | Rejects a pending case with an auditable reason |
-| `administration.walletOwnership.events` | query | `{ walletId?, limit? }` | Lists immutable ownership events |
 
 ## Customer wallet procedures (tRPC)
 
