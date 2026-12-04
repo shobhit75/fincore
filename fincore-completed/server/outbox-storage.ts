@@ -192,6 +192,7 @@ export async function markOutboxEventFailed(
               last_error = ?
         WHERE id = ?
           AND lease_token = ?
+          AND locked_until > ?
           AND published_at IS NULL
           AND dead_lettered_at IS NULL`
     : `UPDATE outbox_events
