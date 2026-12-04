@@ -42,7 +42,7 @@ flowchart LR
 
 ## Risk and Payment Operations now surfaced in the canonical app
 
-- The Risk page queries `risk.assessments` and calculates explainable, read-only heuristic scores from persisted transfer history; it does not mutate the ledger or automatically block transfers.
+- The Risk page queries persisted `risk.assessments` records written by the Node-to-FastAPI integration. Administrators can run an assessment for an existing transfer and review REVIEW/DECLINE recommendations with an audited note; no result mutates the ledger or automatically blocks a transfer.
 - The Payment Operations page queries `operations.snapshot` and shows internal transfer records, reversal states, active holds, ledger integrity and transactional outbox events.
 - The dashboard distinguishes an event written to the transactional outbox from actual webhook delivery. There is no dispatcher/provider adapter yet.
 - The old `fincore (3)` and `fincoreops` screens are preserved as design/prototype sources; their synthetic fixtures are not presented as live operational facts.
@@ -87,7 +87,18 @@ flowchart LR
 - `services/risk/` contains a separate FastAPI service with strict decimal-string validation, INR scale checks, bounded synthetic activity counters, internal bearer-token authentication and health/readiness probes.
 - The deterministic ruleset returns a capped 0–100 score, reason codes and an advisory `APPROVE`, `REVIEW` or `DECLINE` recommendation. It does not mutate the ledger or automatically block transfers.
 - Docker Compose runs the risk service on the private FinCore network; port 8000 is not published to the host. The server-to-server credential is supplied through `RISK_SERVICE_API_KEY`.
-- Risk unit/API tests and container build run in a separate GitHub Actions workflow. The Node application has not yet been wired to consume and persist risk results; that is a subsequent integration step.
+- Risk unit/API tests and container build run in a separate GitHub Actions workflow. Phase 6 below connects the Node application to the service and persists assessments/reviews in MySQL.
+
+## Node-to-FastAPI integration and review persistence — Phase 6
+
+- Migration `0006_risk_assessments.sql` adds durable assessment rows, an idempotency request key, score/decision/reasons, ruleset version, service error state and reviewer audit fields.
+- The Node service client calls `POST /internal/v1/risk/score` with a server-only bearer token, four-second timeout, `no-store` and strict response validation. It verifies that the response amount/reference/currency match the request.
+- Administrators initiate an assessment through REST or tRPC. The Node service derives opaque customer references and source-wallet activity counts from MySQL; it does not send names, email addresses or raw profiles.
+- Successful assessments and service failures are both persisted. A service outage yields `FAILED / REQUIRES_RETRY` and does not alter the already-posted transfer or ledger.
+- APPROVE is marked `NOT_REQUIRED`; REVIEW and DECLINE are marked `PENDING_REVIEW`. An administrator must record APPROVED or REJECTED with a mandatory note; reviewer ID and timestamp are persisted.
+- The operations Risk page displays persisted results, allows a manual assessment per transfer and provides human review controls.
+- The ledger does not yet persist customer attempt failures, so the FastAPI `failed_attempts_1h` field is sent as zero. The current risk model is a versioned demonstration heuristic, not a validated fraud decision.
+- Regression coverage includes request authentication/timeout/contract validation, admin-only routes, MySQL persistence/idempotency, review audit and service-failure isolation.
 
 ## Deliberately not claimed as complete
 
