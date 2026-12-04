@@ -65,6 +65,16 @@ jobs:
         run: pnpm test
       - name: Production build
         run: pnpm build
+      - name: Encrypted MySQL backup and restore drill
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: 3306
+          MYSQL_USER: root
+          MYSQL_PASSWORD: fincore_root_test
+          MYSQL_DATABASE: fincore_test
+          BACKUP_PASSPHRASE: fincore-ci-backup-drill-passphrase-2026-verified
+          BACKUP_DIR: /tmp/fincore-ci-backups
+        run: bash ./scripts/backup-restore-drill.sh
       - name: Validate Docker Compose configuration
         run: env MYSQL_PASSWORD=fincore_ci MYSQL_ROOT_PASSWORD=fincore_ci RISK_SERVICE_API_KEY=fincore_ci_risk_secret docker compose config --quiet
       - name: Build application container
