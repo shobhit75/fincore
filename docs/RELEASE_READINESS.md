@@ -52,6 +52,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Canonical operator UI calls ledger procedures for financial reads and mutations.
 - [ ] Connect Project 1 customer portal to Project 2 identity and canonical ledger under ownership checks.
 - [ ] Move Project 2 identities, sessions, roles and audit trail to persistent storage.
+- [x] Add the persistent one-owner-per-wallet schema and migration (ownership provisioning and runtime enforcement remain open).
 - [ ] Replace administrator-only wallet access with customer ownership plus operations permissions.
 - [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
 - [ ] Add payment provider adapters, verified inbound webhooks and a transactional outbox dispatcher.
