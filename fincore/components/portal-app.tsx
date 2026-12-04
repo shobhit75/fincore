@@ -21,6 +21,8 @@ import {
   CustomerTransferForm,
   CustomerBeneficiariesPage,
   CustomerStatementsPage,
+  CustomerPaymentsPage,
+  CustomerDisputesPage,
 } from '@/components/customer-pages';
 import {
   Activity,
@@ -87,6 +89,7 @@ const customerNav = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/wallets', label: 'Wallets', icon: Wallet },
   { href: '/transfers', label: 'Transfers', icon: Send },
+  { href: '/payments', label: 'Payments', icon: CreditCard },
   { href: '/transactions', label: 'Activity', icon: Activity },
   { href: '/beneficiaries', label: 'Beneficiaries', icon: Users },
   { href: '/statements', label: 'Statements', icon: FileText },
@@ -111,6 +114,7 @@ const pageTitles: Record<string, { title: string; eyebrow: string; description: 
   '/transfers': { title: 'Transfers', eyebrow: 'Money movement', description: 'Review simulated transfers and start a new one when you are ready.' },
   '/transfers/new': { title: 'New transfer', eyebrow: 'Money movement', description: 'Enter the details, review them, and confirm only when everything looks right.' },
   '/transactions': { title: 'Activity', eyebrow: 'Transaction history', description: 'Search every wallet movement with its status and source.' },
+  '/payments': { title: 'Payments', eyebrow: 'Sandbox payment lifecycle', description: 'Create wallet-funding intents, request eligible refunds, and track notifications.' },
   '/beneficiaries': { title: 'Beneficiaries', eyebrow: 'Saved destinations', description: 'Keep trusted recipients close and remove old ones when they are no longer needed.' },
   '/statements': { title: 'Statements', eyebrow: 'Monthly records', description: 'Choose a period, review the summary, and download a clean statement.' },
   '/disputes': { title: 'Disputes', eyebrow: 'Customer support', description: 'Raise a question about a transaction and follow its progress here.' },
@@ -527,11 +531,12 @@ export function PortalApp({ initialPath }: { initialPath: string }) {
     : pathname === "/wallets" ? <CustomerWalletsPage />
     : pathname.startsWith("/wallets/") ? <CustomerWalletDetailPage walletId={decodeURIComponent(pathname.slice("/wallets/".length))} />
     : pathname === "/transfers" ? <CustomerTransfersPage />
+    : pathname === "/payments" ? <CustomerPaymentsPage />
     : pathname === "/transfers/new" ? <CustomerTransferForm />
     : pathname === "/beneficiaries" ? <CustomerBeneficiariesPage />
     : pathname === "/transactions" ? <CustomerTransfersPage title="Activity" eyebrow="Transfer activity" />
     : pathname === "/statements" ? <CustomerStatementsPage />
-    : pathname === "/disputes" ? <DisputesPage mode={dataMode} setDataMode={setDataMode} />
+    : pathname === "/disputes" ? <CustomerDisputesPage />
     : pathname === "/profile" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} />
     : pathname === "/security" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} security />
     : <CustomerDashboard />;
