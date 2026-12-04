@@ -1,6 +1,6 @@
 # ADR 0003: Wallet ownership release, recovery and immutable audit
 
-- Status: Implemented on `work/wallet-recovery-audit`; CI verification pending
+- Status: Implemented and full CI-verified on PR #42; review and integration merge pending
 - Date: 2026-12-04
 - Scope: Ownership release and recovery for internal FinCore ledger wallets
 
@@ -45,7 +45,7 @@ The current-owner ID and the latest `ASSIGNED`, `RELEASED` or `RECOVERED` event 
 
 - MySQL integration coverage must test empty-wallet release, refusal for funded/held/in-flight wallets, rejection of self-approval, a distinct administrator approval, target-only confirmation/decline, stale-owner snapshot checks, automatic beneficiary invalidation, new-owner reapproval, and append-only trigger enforcement.
 - REST and tRPC tests must prove that actor/target identity is scoped to the verified session and that customers cannot invoke administrator recovery operations.
-- CI must pass the migration, privileged trigger bootstrap, typecheck, full MySQL/Vitest suite, production build, Docker Compose validation and application container build before this ADR is considered verified.
+- GitHub Actions run [47387078954](https://github.com/shobhit75/fincore/actions/runs/47387078954) passed the migration and privileged trigger bootstrap, runtime CRUD-only grant verification, typecheck, full MySQL/Vitest suite, production build, Docker Compose validation and application container build. The identity API build/security suite also passed.
 - Migrations and trigger installation use a privileged one-shot database identity; the running application and test suite use the restricted application identity. Production migration credentials must be managed separately from runtime secrets.
 
 ## Security limitations
