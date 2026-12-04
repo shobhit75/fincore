@@ -125,7 +125,7 @@ ledgerRestRouter.post("/ledger/transfers/:id/risk-assessments", endpoint(async (
     throw new LedgerError("VALIDATION", "A valid Idempotency-Key header is required");
   }
   return persistentLedger.assessTransferRisk(request.params.id, idempotencyKey);
-}, 202));
+}));
 
 ledgerRestRouter.post("/risk/assessments/:id/review", endpoint(async (request, response) => {
   const body = riskReviewSchema.parse(request.body);
