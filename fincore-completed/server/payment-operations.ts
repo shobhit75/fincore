@@ -809,6 +809,86 @@ export const paymentOperations = {
     }
   },
 
+  async listOutboundWebhookDeliveries(limit = 100) {
+    requireDatabase();
+    const pool = await getSqlPool();
+    if (!pool) throw new Error("Database is not available");
+    const connection = await pool.getConnection();
+    try {
+      const found = await query<RowDataPacket & {
+        id: number; outbox_event_id: number; event_type: string; aggregate_id: string;
+        status: string; attempt_count: number; next_attempt_at: Date | string;
+        last_error: string | null; created_at: Date | string; delivered_at: Date | string | null;
+      }>(connection,
+        "SELECT id, outbox_event_id, event_type, aggregate_id, status, attempt_count, next_attempt_at, last_error, created_at, delivered_at FROM outbox_webhook_deliveries ORDER BY id DESC LIMIT ?",
+        [Math.max(1, Math.min(200, Math.floor(limit)))]);
+      return found.map((item) => ({
+        id: String(item.id),
+        outboxEventId: String(item.outbox_event_id),
+        eventType: item.event_type,
+        aggregateId: item.aggregate_id,
+        status: item.status,
+        attemptCount: Number(item.attempt_count),
+        nextAttemptAt: asIso(item.next_attempt_at),
+        lastError: item.last_error,
+        createdAt: asIso(item.created_at),
+        deliveredAt: asIso(item.delivered_at),
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
+  async retryOutboundWebhookDeadLetter(adminUserId: number, deliveryId: string, noteInput: string) {
+    requireDatabase();
+    const note = noteInput.trim();
+    if (!note || note.length > 1000) throw new LedgerError("VALIDATION", "A retry reason is required");
+    if (!/^\\d+$/.test(deliveryId) || !Number.isSafeInteger(Number(deliveryId)) || Number(deliveryId) < 1) {
+      throw new LedgerError("VALIDATION", "A valid webhook delivery ID is required");
+    }
+    const pool = await getSqlPool();
+    if (!pool) throw new Error("Database is not available");
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const delivery = (await query<RowDataPacket & {
+        id: number; outbox_event_id: number; event_type: string; aggregate_id: string;
+        attempt_count: number; last_error: string | null;
+      }>(
+        connection,
+        "SELECT id, outbox_event_id, event_type, aggregate_id, attempt_count, last_error FROM outbox_webhook_deliveries WHERE id = ? AND status = 'DEAD_LETTER' LIMIT 1 FOR UPDATE",
+        [Number(deliveryId)],
+      ))[0];
+      if (!delivery) throw new LedgerError("INVALID_STATE", "Only dead-lettered webhook deliveries can be retried");
+
+      await execute(connection,
+        "UPDATE outbox_webhook_deliveries SET status = 'PENDING', attempt_count = 0, next_attempt_at = NOW(), locked_until = NULL, lease_token = NULL, last_error = NULL, delivered_at = NULL WHERE id = ? AND status = 'DEAD_LETTER'",
+        [delivery.id]);
+      await recordAudit(
+        connection,
+        adminUserId,
+        "OUTBOX_WEBHOOK_DEAD_LETTER_RETRY",
+        "OUTBOX_WEBHOOK_DELIVERY",
+        String(delivery.id),
+        {
+          outboxEventId: Number(delivery.outbox_event_id),
+          eventType: delivery.event_type,
+          aggregateId: delivery.aggregate_id,
+          previousAttemptCount: Number(delivery.attempt_count),
+          previousLastError: delivery.last_error,
+        },
+        note,
+      );
+      await connection.commit();
+      return { id: String(delivery.id), status: "PENDING" as const };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
   async retryDeadLetter(adminUserId: number, deliveryId: string, noteInput: string) {
     requireDatabase();
     const note = noteInput.trim();
