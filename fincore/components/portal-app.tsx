@@ -14,6 +14,15 @@ import {
   type CustomerSession,
 } from '@/lib/fincore-api';
 import {
+  CustomerDashboard,
+  CustomerWalletsPage,
+  CustomerWalletDetailPage,
+  CustomerTransfersPage,
+  CustomerTransferForm,
+  CustomerBeneficiariesPage,
+  CustomerStatementsPage,
+} from '@/components/customer-pages';
+import {
   Activity,
   AlertCircle,
   ArrowDownLeft,
@@ -513,18 +522,18 @@ export function PortalApp({ initialPath }: { initialPath: string }) {
   const accessDenied = isOperations;
   const content = accessDenied
     ? <AccessDenied />
-    : pathname === "/dashboard" ? <Dashboard mode={dataMode} setDataMode={setDataMode} />
-    : pathname === "/wallets" ? <WalletsPage mode={dataMode} setDataMode={setDataMode} />
-    : pathname.startsWith("/wallets/") ? <WalletDetailPage mode={dataMode} setDataMode={setDataMode} />
-    : pathname === "/transfers" ? <TransfersPage mode={dataMode} setDataMode={setDataMode} />
-    : pathname === "/transfers/new" ? <TransferPage mode={dataMode} setDataMode={setDataMode} />
-    : pathname === "/beneficiaries" ? <BeneficiariesPage mode={dataMode} setDataMode={setDataMode} />
-    : pathname === "/transactions" ? <TransactionsPage mode={dataMode} setDataMode={setDataMode} />
-    : pathname === "/statements" ? <StatementsPage mode={dataMode} setDataMode={setDataMode} />
+    : pathname === "/dashboard" ? <CustomerDashboard />
+    : pathname === "/wallets" ? <CustomerWalletsPage />
+    : pathname.startsWith("/wallets/") ? <CustomerWalletDetailPage walletId={decodeURIComponent(pathname.slice("/wallets/".length))} />
+    : pathname === "/transfers" ? <CustomerTransfersPage />
+    : pathname === "/transfers/new" ? <CustomerTransferForm />
+    : pathname === "/beneficiaries" ? <CustomerBeneficiariesPage />
+    : pathname === "/transactions" ? <CustomerTransfersPage />
+    : pathname === "/statements" ? <CustomerStatementsPage />
     : pathname === "/disputes" ? <DisputesPage mode={dataMode} setDataMode={setDataMode} />
     : pathname === "/profile" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} />
     : pathname === "/security" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} security />
-    : <Dashboard mode={dataMode} setDataMode={setDataMode} />;
+    : <CustomerDashboard />;
 
   return (
     <div className="flex min-h-screen bg-canvas">
