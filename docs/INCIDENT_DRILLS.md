@@ -12,6 +12,7 @@ Run drills only against disposable test data and non-production deployments. Cap
 | Reversal pending | Spend/hold recipient funds before reversal | Transfer enters REVERSAL_PENDING; original posting remains; operator can review and resolve after funds are available | Transfer status, compensating posting after successful resolution |
 | Outbox backlog | Disable or stop the opt-in dispatcher while test events are queued | Events remain durable and visible as pending in the Operations/readiness views; resume delivery with receiver-side event-ID deduplication. Alerting on oldest-event age is not yet configured | Pending event state, delivery attempts and receiver deduplication evidence |
 | Migration failure | Apply invalid migration to disposable database | Deployment stops before app rollout; roll back schema or restore snapshot | Migration logs and rollback record |
+| Encrypted backup and restore | Create a compressed, AES-256 encrypted logical dump, then drop/recreate only the named disposable schema and restore it | Restore must reproduce the deterministic ledger, ownership, outbox and session fixture; restored ownership audit triggers must still reject UPDATE and DELETE | `Encrypted MySQL backup and restore drill` workflow; pre/post data snapshot and backup SHA-256 |
 
 ## Drill procedure
 
