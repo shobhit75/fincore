@@ -956,7 +956,7 @@ export const persistentLedger = {
       currency: string;
       user_id: number | null;
       created_at: Date | string;
-    };
+    } | null = null;
     let existing: RiskAssessmentRow | undefined;
     let transactionCount10m = 0;
     let transactionCount24h = 0;
@@ -1009,6 +1009,8 @@ export const persistentLedger = {
     } finally {
       connection.release();
     }
+
+    if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
 
     const customerReference = transfer.user_id === null
       ? `wallet_${transfer.source_wallet_id.replace(/[^A-Za-z0-9:_-]/g, "_")}`
