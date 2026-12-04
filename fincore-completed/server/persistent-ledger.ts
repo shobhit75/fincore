@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import { getSqlPool } from "./db";
 import { LedgerError, formatMoney, ledger as demoLedger, parseMoney } from "./ledger";
+import { requestRiskScore, RiskServiceError } from "./risk-service";
 
 type AccountRow = RowDataPacket & {
   id: number;
@@ -31,6 +32,26 @@ type CustomerTransferRow = RowDataPacket & {
   created_at: Date | string;
   direction: "OUTGOING" | "INCOMING";
   customer_wallet_id: string;
+};
+type RiskAssessmentRow = RowDataPacket & {
+  id: number;
+  transfer_id: number;
+  request_key: string;
+  customer_reference: string;
+  transfer_reference: string;
+  amount: string | number;
+  currency: string;
+  score: number | null;
+  decision: "APPROVE" | "REVIEW" | "DECLINE" | null;
+  assessment_status: "SUCCEEDED" | "FAILED";
+  ruleset_version: string | null;
+  reasons: string;
+  error_code: string | null;
+  review_status: "NOT_REQUIRED" | "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "REQUIRES_RETRY";
+  reviewed_by: number | null;
+  reviewed_at: Date | string | null;
+  review_note: string | null;
+  created_at: Date | string;
 };
 type IdempotencyRow = RowDataPacket & {
   request_hash: string;
@@ -108,6 +129,36 @@ function mapTransfer(row: TransferRow) {
     ledgerTransactionId: row.ledger_transaction_id === null ? "" : String(row.ledger_transaction_id),
     createdAt: asIso(row.created_at),
     idempotencyKey: row.idempotency_key ?? "",
+  };
+}
+
+function mapRiskAssessment(row: RiskAssessmentRow) {
+  let reasons: Array<{ code: string; description: string; points: number }> = [];
+  try {
+    const parsed = JSON.parse(row.reasons);
+    if (Array.isArray(parsed)) reasons = parsed;
+  } catch {
+    reasons = [];
+  }
+  return {
+    id: String(row.id),
+    transferId: String(row.transfer_id),
+    customerReference: row.customer_reference,
+    transferReference: row.transfer_reference,
+    amount: String(row.amount),
+    currency: row.currency,
+    score: row.score === null ? null : Number(row.score),
+    decision: row.decision,
+    assessmentStatus: row.assessment_status,
+    rulesetVersion: row.ruleset_version,
+    reasons,
+    errorCode: row.error_code,
+    reviewStatus: row.review_status,
+    reviewedBy: row.reviewed_by === null ? null : String(row.reviewed_by),
+    reviewedAt: row.reviewed_at ? asIso(row.reviewed_at) : null,
+    reviewNote: row.review_note,
+    createdAt: asIso(row.created_at),
+    isAdvisory: true as const,
   };
 }
 
@@ -868,76 +919,269 @@ export const persistentLedger = {
 
   async listRiskAssessments(limit = 100) {
     const boundedLimit = Math.max(1, Math.min(500, Math.floor(limit)));
-    const transfers = await this.listTransfers();
-    const chronological = [...transfers].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
-    const selected = chronological.slice(-boundedLimit);
-    return selected.map((transfer) => {
-      const createdAt = Date.parse(transfer.createdAt);
-      const prior = chronological.filter((candidate) =>
-        candidate.sourceWalletId === transfer.sourceWalletId &&
-        candidate.id !== transfer.id &&
-        Date.parse(candidate.createdAt) < createdAt
+    const pool = await acquirePool();
+    if (!pool) {
+      requireDb(pool);
+      return [];
+    }
+    const connection = await pool.getConnection();
+    try {
+      const found = await rows<RiskAssessmentRow>(
+        connection,
+        "SELECT id, transfer_id, request_key, customer_reference, transfer_reference, amount, currency, score, decision, assessment_status, ruleset_version, reasons, error_code, review_status, reviewed_by, reviewed_at, review_note, created_at FROM risk_assessments ORDER BY created_at DESC, id DESC LIMIT ?",
+        [boundedLimit],
       );
-      const recent = prior.filter((candidate) => createdAt - Date.parse(candidate.createdAt) <= 10 * 60 * 1000);
-      const baseline = prior
-        .filter((candidate) => createdAt - Date.parse(candidate.createdAt) <= 30 * 24 * 60 * 60 * 1000)
-        .map((candidate) => Number(candidate.amount))
-        .filter((amount) => Number.isFinite(amount) && amount > 0)
-        .sort((a, b) => a - b);
-      const median = baseline.length === 0
-        ? 0
-        : baseline.length % 2 === 1
-          ? baseline[Math.floor(baseline.length / 2)]
-          : (baseline[baseline.length / 2 - 1] + baseline[baseline.length / 2]) / 2;
-      const amount = Number(transfer.amount);
-      const velocity = Math.min(1, recent.length / 4);
-      const amountAnomaly = median > 0
-        ? Math.max(0, Math.min(1, (amount / median - 1) / 4))
-        : 0.25;
-      const newBeneficiary = prior.some((candidate) => candidate.destinationWalletId === transfer.destinationWalletId) ? 0 : 0.5;
-      const exceptions = prior.filter((candidate) =>
-        createdAt - Date.parse(candidate.createdAt) <= 7 * 24 * 60 * 60 * 1000 &&
-        ["CANCELLED", "REVERSAL_PENDING", "REVERSED"].includes(candidate.status)
+      return found.map(mapRiskAssessment);
+    } finally {
+      connection.release();
+    }
+  },
+
+  async assessTransferRisk(transferId: string, idempotencyKey: string) {
+    const key = idempotencyKey.trim();
+    if (!key || key.length > 255) throw new LedgerError("VALIDATION", "A valid Idempotency-Key is required");
+    const requestKey = createHash("sha256").update(`risk-assessment:${transferId}:${key}`).digest("hex");
+    const pool = await acquirePool();
+    if (!pool) {
+      requireDb(pool);
+      throw new Error("DATABASE_URL is required for risk assessment persistence");
+    }
+
+    let transfer: {
+      id: number;
+      reference: string;
+      source_wallet_id: string;
+      destination_wallet_id: string;
+      amount: string | number;
+      currency: string;
+      user_id: number | null;
+      created_at: Date | string;
+    };
+    let existing: RiskAssessmentRow | undefined;
+    let transactionCount10m = 0;
+    let transactionCount24h = 0;
+    let isNewBeneficiary = true;
+
+    const connection = await pool.getConnection();
+    try {
+      existing = (await rows<RiskAssessmentRow>(
+        connection,
+        "SELECT id, transfer_id, request_key, customer_reference, transfer_reference, amount, currency, score, decision, assessment_status, ruleset_version, reasons, error_code, review_status, reviewed_by, reviewed_at, review_note, created_at FROM risk_assessments WHERE request_key = ? LIMIT 1",
+        [requestKey],
+      ))[0];
+      if (existing?.assessment_status === "SUCCEEDED") return mapRiskAssessment(existing);
+
+      const transferRows = await rows<RowDataPacket & {
+        id: number;
+        reference: string;
+        source_wallet_id: string;
+        destination_wallet_id: string;
+        amount: string | number;
+        currency: string;
+        user_id: number | null;
+        created_at: Date | string;
+      }>(
+        connection,
+        "SELECT transfer.id, transfer.reference, transfer.source_wallet_id, transfer.destination_wallet_id, transfer.amount, account.currency, owner.user_id, transfer.created_at FROM transfers transfer JOIN ledger_accounts account ON account.wallet_id = transfer.source_wallet_id LEFT JOIN wallet_owners owner ON owner.wallet_id = transfer.source_wallet_id WHERE CAST(transfer.id AS CHAR) = ? OR transfer.reference = ? LIMIT 1",
+        [transferId, transferId],
       );
-      const operationalExceptions = Math.min(1, exceptions.length / 3);
-      const hour = new Date(createdAt).getUTCHours();
-      const offHours = hour < 6 || hour >= 22 ? 1 : 0;
-      const signals = { velocity, amountAnomaly, newBeneficiary, operationalExceptions, offHours };
-      const score = Number((
-        0.30 * velocity +
-        0.25 * amountAnomaly +
-        0.20 * newBeneficiary +
-        0.15 * operationalExceptions +
-        0.10 * offHours
-      ).toFixed(4));
-      const band = score >= 0.65 ? "HIGH" as const : score >= 0.35 ? "MEDIUM" as const : "LOW" as const;
-      const reasons = [
-        ...(velocity >= 0.5 ? ["Several transfers originated from this wallet within ten minutes"] : []),
-        ...(amountAnomaly >= 0.5 ? ["Amount is materially above this wallet's recent transfer baseline"] : []),
-        ...(newBeneficiary > 0 ? ["This is a first observed transfer to the destination wallet"] : []),
-        ...(operationalExceptions > 0 ? ["Recent cancelled or reversed transfers were observed for the source wallet"] : []),
-        ...(offHours > 0 ? ["Transfer timestamp falls in the UTC off-hours window"] : []),
-      ];
-      if (reasons.length === 0) reasons.push("No elevated signal was found in the available transfer history");
-      return {
-        transferId: transfer.id,
-        reference: transfer.reference,
-        sourceWalletId: transfer.sourceWalletId,
-        destinationWalletId: transfer.destinationWalletId,
-        amount: transfer.amount,
-        createdAt: transfer.createdAt,
-        score,
-        band,
-        ruleVersion: "RV-2026.12-demo",
-        signals,
-        reasons,
-        limitations: [
-          "Derived from internal ledger transfer history only",
-          "No customer identity, device, IP, external beneficiary, or provider-failure telemetry is connected",
-          "This is an explanatory review signal, not a fraud verdict or automated payment block",
-        ],
+      const foundTransfer = transferRows[0];
+      if (!foundTransfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
+      transfer = foundTransfer;
+
+      const activity = (await rows<RowDataPacket & {
+        count_10m: number | string;
+        count_24h: number | string;
+      }>(
+        connection,
+        "SELECT COUNT(*) AS count_24h, COALESCE(SUM(CASE WHEN created_at >= DATE_SUB(?, INTERVAL 10 MINUTE) THEN 1 ELSE 0 END), 0) AS count_10m FROM transfers WHERE source_wallet_id = ? AND id < ? AND created_at >= DATE_SUB(?, INTERVAL 24 HOUR) AND created_at <= ?",
+        [transfer.created_at, transfer.source_wallet_id, transfer.id, transfer.created_at, transfer.created_at],
+      ))[0];
+      transactionCount10m = Number(activity?.count_10m ?? 0);
+      transactionCount24h = Number(activity?.count_24h ?? 0);
+
+      const priorBeneficiary = (await rows<RowDataPacket & { id: number }>(
+        connection,
+        "SELECT id FROM transfers WHERE source_wallet_id = ? AND destination_wallet_id = ? AND id < ? LIMIT 1",
+        [transfer.source_wallet_id, transfer.destination_wallet_id, transfer.id],
+      ))[0];
+      isNewBeneficiary = !priorBeneficiary;
+    } finally {
+      connection.release();
+    }
+
+    const customerReference = transfer.user_id === null
+      ? `wallet_${transfer.source_wallet_id.replace(/[^A-Za-z0-9:_-]/g, "_")}`
+      : `customer_${transfer.user_id}`;
+
+    let assessment: {
+      status: "SUCCEEDED" | "FAILED";
+      score: number | null;
+      decision: "APPROVE" | "REVIEW" | "DECLINE" | null;
+      rulesetVersion: string | null;
+      reasons: Array<{ code: string; description: string; points: number }>;
+      errorCode: string | null;
+      reviewStatus: "NOT_REQUIRED" | "PENDING_REVIEW" | "REQUIRES_RETRY";
+    };
+
+    try {
+      if (transfer.currency !== "INR") {
+        throw new RiskServiceError("RISK_SERVICE_REJECTED", "The current risk ruleset supports INR transfers only");
+      }
+      const risk = await requestRiskScore({
+        customer_reference: customerReference,
+        transfer_reference: transfer.reference,
+        amount: String(transfer.amount),
+        currency: "INR",
+        transaction_count_10m: transactionCount10m,
+        transaction_count_24h: transactionCount24h,
+        // The ledger schema does not yet persist failed customer attempts. Do not
+        // infer them from reversals or operator cancellations; send the honest zero.
+        failed_attempts_1h: 0,
+        is_new_beneficiary: isNewBeneficiary,
+      });
+      assessment = {
+        status: "SUCCEEDED",
+        score: risk.score,
+        decision: risk.decision,
+        rulesetVersion: risk.ruleset_version,
+        reasons: risk.reasons,
+        errorCode: null,
+        reviewStatus: risk.decision === "APPROVE" ? "NOT_REQUIRED" : "PENDING_REVIEW",
       };
-    }).reverse();
+    } catch (error) {
+      const errorCode = error instanceof RiskServiceError ? error.code : "RISK_SERVICE_UNAVAILABLE";
+      assessment = {
+        status: "FAILED",
+        score: null,
+        decision: null,
+        rulesetVersion: null,
+        reasons: [],
+        errorCode,
+        reviewStatus: "REQUIRES_RETRY",
+      };
+    }
+
+    const saveConnection = await pool.getConnection();
+    try {
+      if (existing) {
+        await execute(saveConnection,
+          "UPDATE risk_assessments SET customer_reference = ?, transfer_reference = ?, amount = ?, currency = ?, score = ?, decision = ?, assessment_status = ?, ruleset_version = ?, reasons = ?, error_code = ?, review_status = ?, reviewed_by = NULL, reviewed_at = NULL, review_note = NULL, created_at = NOW() WHERE id = ?",
+          [
+            customerReference,
+            transfer.reference,
+            String(transfer.amount),
+            transfer.currency,
+            assessment.score,
+            assessment.decision,
+            assessment.status,
+            assessment.rulesetVersion,
+            JSON.stringify(assessment.reasons),
+            assessment.errorCode,
+            assessment.reviewStatus,
+            existing.id,
+          ]);
+      } else {
+        await execute(saveConnection,
+          "INSERT INTO risk_assessments (transfer_id, request_key, customer_reference, transfer_reference, amount, currency, score, decision, assessment_status, ruleset_version, reasons, error_code, review_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+          [
+            transfer.id,
+            requestKey,
+            customerReference,
+            transfer.reference,
+            String(transfer.amount),
+            transfer.currency,
+            assessment.score,
+            assessment.decision,
+            assessment.status,
+            assessment.rulesetVersion,
+            JSON.stringify(assessment.reasons),
+            assessment.errorCode,
+            assessment.reviewStatus,
+          ]);
+      }
+    } catch (error) {
+      // Concurrent calls with the same request key may both reach the service.
+      // The unique key collapses them into one durable result.
+      if ((error as { code?: string })?.code !== "ER_DUP_ENTRY") throw error;
+      const [winner] = await rows<RiskAssessmentRow>(
+        saveConnection,
+        "SELECT id, transfer_id, request_key, customer_reference, transfer_reference, amount, currency, score, decision, assessment_status, ruleset_version, reasons, error_code, review_status, reviewed_by, reviewed_at, review_note, created_at FROM risk_assessments WHERE request_key = ? LIMIT 1",
+        [requestKey],
+      );
+      if (!winner) throw error;
+      if (winner.assessment_status === "FAILED" && assessment.status === "SUCCEEDED") {
+        await execute(saveConnection,
+          "UPDATE risk_assessments SET score = ?, decision = ?, assessment_status = 'SUCCEEDED', ruleset_version = ?, reasons = ?, error_code = NULL, review_status = ?, created_at = NOW() WHERE id = ?",
+          [assessment.score, assessment.decision, assessment.rulesetVersion, JSON.stringify(assessment.reasons), assessment.reviewStatus, winner.id]);
+      }
+    } finally {
+      saveConnection.release();
+    }
+
+    const resultConnection = await pool.getConnection();
+    try {
+      const saved = (await rows<RiskAssessmentRow>(
+        resultConnection,
+        "SELECT id, transfer_id, request_key, customer_reference, transfer_reference, amount, currency, score, decision, assessment_status, ruleset_version, reasons, error_code, review_status, reviewed_by, reviewed_at, review_note, created_at FROM risk_assessments WHERE request_key = ? LIMIT 1",
+        [requestKey],
+      ))[0];
+      if (!saved) throw new Error("Risk assessment was not persisted");
+      return mapRiskAssessment(saved);
+    } finally {
+      resultConnection.release();
+    }
+  },
+
+  async reviewRiskAssessment(
+    assessmentId: string,
+    reviewerId: number,
+    decision: "APPROVED" | "REJECTED",
+    note: string,
+  ) {
+    const normalizedNote = note.trim();
+    if (!normalizedNote || normalizedNote.length > 500) {
+      throw new LedgerError("VALIDATION", "A review note of 1 to 500 characters is required");
+    }
+    const pool = await acquirePool();
+    if (!pool) {
+      requireDb(pool);
+      throw new Error("DATABASE_URL is required for risk assessment review");
+    }
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const current = (await rows<RowDataPacket & {
+        id: number;
+        assessment_status: string;
+        review_status: string;
+      }>(
+        connection,
+        "SELECT id, assessment_status, review_status FROM risk_assessments WHERE CAST(id AS CHAR) = ? LIMIT 1 FOR UPDATE",
+        [assessmentId],
+      ))[0];
+      if (!current) throw new LedgerError("NOT_FOUND", "Risk assessment not found");
+      if (current.assessment_status !== "SUCCEEDED" || current.review_status !== "PENDING_REVIEW") {
+        throw new LedgerError("INVALID_STATE", "Only successful assessments awaiting review can be decided");
+      }
+      await execute(connection,
+        "UPDATE risk_assessments SET review_status = ?, reviewed_by = ?, reviewed_at = NOW(), review_note = ? WHERE id = ?",
+        [decision, reviewerId, normalizedNote, current.id]);
+      await connection.commit();
+
+      const saved = (await rows<RiskAssessmentRow>(
+        connection,
+        "SELECT id, transfer_id, request_key, customer_reference, transfer_reference, amount, currency, score, decision, assessment_status, ruleset_version, reasons, error_code, review_status, reviewed_by, reviewed_at, review_note, created_at FROM risk_assessments WHERE id = ? LIMIT 1",
+        [current.id],
+      ))[0];
+      if (!saved) throw new Error("Reviewed risk assessment could not be reloaded");
+      return mapRiskAssessment(saved);
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   },
 
   async getOperationsSnapshot() {
