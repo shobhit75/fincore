@@ -66,7 +66,7 @@ The following endpoints are served by a separate router from the administrator l
 | POST | `/api/v1/customer/beneficiaries` | Registers an active internal wallet; cannot register one's own wallet |
 | POST | `/api/v1/customer/transfers` | Requires source ownership, destination beneficiary registration, and `Idempotency-Key`; responds only with transfer ID, reference, amount and status |
 
-The `/customer/me` endpoint returns only a minimal profile projection. The `/customer/logout` endpoint clears the browser cookie and inserts the token JTI into the MySQL `session_revocations` denylist. Subsequent requests with that token fail closed; the revocation row is retained through token expiry.
+The `/customer/me` endpoint returns only a minimal profile projection. The `/customer/logout` endpoint clears the browser cookie and inserts the token JTI into the MySQL `session_revocations` denylist. Subsequent requests with that token fail closed; the revocation row is retained through token expiry. The background worker removes expired revocation rows in bounded batches after the token is already invalid by its expiry claim.
 
 The customer transfer-create response is also privacy-limited: it does not return source/destination wallet IDs, ledger transaction IDs, idempotency keys or the free-form reason.
 
