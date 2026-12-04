@@ -95,6 +95,11 @@ it("rejects anonymous customer wallet access and keeps provisioning admin-only",
   await expect(anonymous.wallet.list()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 
   const customer = appRouter.createCaller(context({ id: 41, role: "user" }));
+  const administrator = appRouter.createCaller(context({ id: 1, role: "admin" }));
+  const cron = appRouter.createCaller(context({ id: -1, role: "user" }));
+  await expect(administrator.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(cron.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
+
   await expect(customer.administration.walletOwnership.assign({
     userId: 42,
     walletId: "wlt_someone_else",
