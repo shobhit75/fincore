@@ -6,6 +6,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { LedgerError } from "./ledger";
 import { persistentLedger } from "./persistent-ledger";
+import { sdk } from "./_core/sdk";
 
 const transferInput = z.object({
   idempotencyKey: z.string().min(1).max(255),
@@ -27,10 +28,11 @@ export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
-    logout: publicProcedure.mutation(({ ctx }) => {
+    logout: publicProcedure.mutation(async ({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      return { success: true } as const;
+      const revoked = await sdk.revokeSession(ctx.req);
+      return { success: true, revoked } as const;
     }),
   }),
   wallet: router({
