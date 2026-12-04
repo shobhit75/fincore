@@ -3,6 +3,7 @@ import { z } from "zod";
 import { LedgerError } from "../ledger";
 import { persistentLedger } from "../persistent-ledger";
 import { sdk } from "../_core/sdk";
+import { paymentOperations } from "../payment-operations";
 
 export const ledgerRestRouter = Router();
 
@@ -21,6 +22,23 @@ const holdSchema = z.object({
 const reversalSchema = z.object({
   reason: z.string().trim().min(1).max(255),
 });
+const disputeReviewSchema = z.object({
+  status: z.enum(["UNDER_REVIEW", "RESOLVED", "REJECTED"]),
+  note: z.string().trim().min(1).max(1000),
+}).strict();
+const settlementBatchSchema = z.object({
+  sourceFileName: z.string().trim().max(255).optional(),
+  records: z.array(z.object({
+    externalReference: z.string().trim().min(1).max(128),
+    recordType: z.enum(["PAYMENT", "REFUND"]),
+    amount: z.string().trim().min(1).max(32),
+    currency: z.string().trim().length(3),
+    status: z.enum(["SETTLED", "FAILED"]),
+  }).strict()).min(1).max(2000),
+}).strict();
+const sandboxEventSchema = z.object({
+  type: z.enum(["payment.succeeded", "payment.failed"]),
+}).strict();
 const riskReviewSchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED"]),
   note: z.string().trim().min(1).max(500),
@@ -137,6 +155,52 @@ ledgerRestRouter.post("/risk/assessments/:id/review", endpoint(async (request, r
     body.note,
   );
 }));
+
+ledgerRestRouter.get("/operations/refunds", endpoint(async () =>
+  paymentOperations.listRefunds(),
+));
+
+ledgerRestRouter.get("/operations/disputes", endpoint(async () =>
+  paymentOperations.listDisputes(),
+));
+
+ledgerRestRouter.get("/operations/disputes/:id/events", endpoint(async (request) =>
+  paymentOperations.listDisputeEvents(request.params.id),
+));
+
+ledgerRestRouter.post("/operations/disputes/:id/review", endpoint(async (request, response) => {
+  const body = disputeReviewSchema.parse(request.body);
+  const user = response.locals.authenticatedUser as { id: number | string };
+  return paymentOperations.reviewDispute(Number(user.id), request.params.id, body.status, body.note);
+}));
+
+ledgerRestRouter.post("/operations/reconciliation", endpoint(async (request, response) => {
+  const body = settlementBatchSchema.parse(request.body);
+  const user = response.locals.authenticatedUser as { id: number | string };
+  return paymentOperations.reconcileSandboxBatch(Number(user.id), body);
+}, 201));
+
+ledgerRestRouter.get("/operations/reconciliation", endpoint(async () =>
+  paymentOperations.listReconciliationRuns(),
+));
+
+ledgerRestRouter.get("/operations/reconciliation/:id", endpoint(async (request) =>
+  paymentOperations.getReconciliationRun(request.params.id),
+));
+
+ledgerRestRouter.post("/operations/sandbox/payments/:reference/events", endpoint(async (request, response) => {
+  const body = sandboxEventSchema.parse(request.body);
+  const user = response.locals.authenticatedUser as { id: number | string };
+  return paymentOperations.simulateSandboxPaymentEvent(Number(user.id), request.params.reference, body.type);
+}, 202));
+
+ledgerRestRouter.get("/operations/outbox/deliveries", endpoint(async () =>
+  paymentOperations.listOutboxDeliveries(100),
+));
+
+ledgerRestRouter.post("/operations/outbox/deliveries/:id/retry", endpoint(async (request) =>
+  paymentOperations.retryDeadLetter(request.params.id),
+));
 
 ledgerRestRouter.get("/operations/snapshot", endpoint(async () =>
   persistentLedger.getOperationsSnapshot(),
