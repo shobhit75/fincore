@@ -41,7 +41,7 @@ import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 
 type TransferStatus = "completed" | "processing" | "pending" | "cancelled" | "reversed" | "reversal_pending";
-type Section = "overview" | "transfers" | "ledger" | "controls";
+type Section = "overview" | "transfers" | "ledger" | "controls" | "risk" | "operations";
 
 type Wallet = {
   id: string;
@@ -122,6 +122,8 @@ export default function Home() {
   const nishaStatementQuery = trpc.ledger.statement.useQuery({ walletId: "wlt_nisha" }, { refetchInterval: 30000 });
   const ishaanStatementQuery = trpc.ledger.statement.useQuery({ walletId: "wlt_ishaan" }, { refetchInterval: 30000 });
   const integrityQuery = trpc.ledger.integrity.useQuery(undefined, { refetchInterval: 15000 });
+  const riskAssessmentsQuery = trpc.risk.assessments.useQuery(undefined, { refetchInterval: 30000 });
+  const operationsSnapshotQuery = trpc.operations.snapshot.useQuery(undefined, { refetchInterval: 15000 });
   const holdsQuery = trpc.ledger.holds.useQuery(undefined, { refetchInterval: 15000 });
   const createTransferMutation = trpc.ledger.transfer.useMutation();
   const cancelTransferMutation = trpc.ledger.cancel.useMutation();
@@ -170,6 +172,12 @@ export default function Home() {
   const currentUserName = currentUserQuery.data?.name?.trim() || currentUserQuery.data?.email?.split("@")[0] || "Not signed in";
   const currentUserRole = currentUserQuery.data?.role === "admin" ? "Operations admin" : currentUserQuery.data ? "Restricted user" : "Authentication required";
   const currentUserInitials = currentUserName.split(/[\\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "NA";
+  const riskAssessments = riskAssessmentsQuery.data ?? [];
+  const riskCounts = useMemo(() => ({
+    high: riskAssessments.filter((item) => item.band === "HIGH").length,
+    medium: riskAssessments.filter((item) => item.band === "MEDIUM").length,
+    low: riskAssessments.filter((item) => item.band === "LOW").length,
+  }), [riskAssessments]);
 
   const available = totalLedger - totalHeld;
   const filteredTransfers = useMemo(() => {
@@ -342,6 +350,8 @@ export default function Home() {
     { id: "transfers", label: "Transfers", icon: Send, count: String(transfers.length).padStart(2, "0") },
     { id: "ledger", label: "Ledger", icon: Landmark },
     { id: "controls", label: "Controls", icon: SlidersHorizontal },
+    { id: "risk", label: "Risk & analytics", icon: Gauge },
+    { id: "operations", label: "Payment operations", icon: CreditCard },
   ];
 
   return (
@@ -419,6 +429,97 @@ export default function Home() {
 
           {activeSection === "ledger" && <section className="section-page"><div className="section-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> Source of truth</div><h1>Ledger<span className="headline-dot">.</span></h1><p className="hero-copy">Balances are derived from posted entries, never manually overwritten.</p></div><button className="button button-secondary" onClick={() => setActiveSection("ledger")}><FileText size={15} /> View statement lines</button></div><div className="ledger-summary"><div className="summary-box"><span>Accounts</span><strong>08</strong><small>4 wallet · 4 system</small></div><div className="summary-box"><span>Posted entries</span><strong>{integrityQuery.data?.postedTransactions ?? "—"}</strong><small>Posted transactions · INR</small></div><div className="summary-box"><span>Debit / credit parity</span><strong className="text-lime">{integrityQuery.data?.balancedTransactions ? "100%" : "Checking"}</strong><small>Verified by the ledger API</small></div><div className="summary-box"><span>Open holds</span><strong>{formatINR(totalHeld)}</strong><small>{activeHolds.length} active reservations</small></div></div><div className="ledger-layout"><article className="panel account-panel"><div className="panel-header"><div><div className="panel-kicker">Chart of accounts</div><h2>Wallet accounts</h2></div><button className="icon-button" disabled aria-label="Account filters are not available yet"><SlidersHorizontal size={16} /></button></div><div className="account-list">{wallets.map((wallet) => <div className="account-row" key={wallet.id}><span className="account-avatar" style={{ backgroundColor: wallet.color }}>{wallet.initials}</span><div className="account-name"><strong>{wallet.name}</strong><span>{wallet.walletId} · Liability</span></div><div className="account-balance"><strong>{formatINR(wallet.balance)}</strong><span>{wallet.held ? `${formatINR(wallet.held)} held` : "No active holds"}</span></div><ChevronDown size={15} /></div>)}</div><div className="system-account-list"><div className="system-account"><Landmark size={15} /><span>Platform cash</span><strong>Not surfaced</strong><span className="account-type">Asset</span></div><div className="system-account"><CircleDollarSign size={15} /><span>Fee revenue</span><strong>—</strong><span className="account-type">Revenue</span></div><div className="system-account"><LockKeyhole size={15} /><span>Settlement clearing</span><strong>—</strong><span className="account-type">Asset</span></div></div></article><article className="panel entries-panel"><div className="panel-header"><div><div className="panel-kicker">Immutable stream</div><h2>Latest entries</h2></div><span className="live-chip"><span className="live-dot" /> Balanced</span></div><div className="entry-list">{ledgerEvents.map((event) => <div className="entry-row" key={event.ref}><span className={`entry-direction ${event.tone}`}>{event.type === "CREDIT" ? <ArrowDownLeft size={14} /> : <ArrowUpRight size={14} />}</span><div className="entry-main"><strong>{event.label}</strong><span>{event.account}</span></div><div className="entry-meta"><span className="mono-muted">{event.ref}</span><span>{event.time}</span></div><strong className={event.tone === "positive" ? "text-lime" : "text-coral"}>{event.type === "CREDIT" ? "+" : "−"}{formatINR(event.amount)}</strong></div>)}</div><div className="balanced-footer"><CheckCircle2 size={16} /> Debit total equals credit total <strong>{formatINR(postingVolume)}</strong></div></article></div></section>}
 
+          {activeSection === "risk" && (
+            <section className="section-page">
+              <div className="section-heading">
+                <div>
+                  <div className="eyebrow"><span className="eyebrow-line" /> Derived review signals · RV-2026.12-demo</div>
+                  <h1>Risk & analytics<span className="headline-dot">.</span></h1>
+                  <p className="hero-copy">Read-only heuristics calculated from internal ledger transfer history. They do not block, approve, or label a customer as fraudulent.</p>
+                </div>
+                <button className="button button-secondary" onClick={() => void riskAssessmentsQuery.refetch()}>
+                  <RefreshCw size={15} /> Refresh assessments
+                </button>
+              </div>
+              <div className="ledger-summary">
+                <div className="summary-box"><span>Assessments loaded</span><strong>{riskAssessments.length}</strong><small>Most recent internal transfers</small></div>
+                <div className="summary-box"><span>High signal</span><strong>{riskCounts.high}</strong><small>Manual review signal only</small></div>
+                <div className="summary-box"><span>Medium signal</span><strong>{riskCounts.medium}</strong><small>Review recommended</small></div>
+                <div className="summary-box"><span>Low signal</span><strong>{riskCounts.low}</strong><small>No elevated heuristic</small></div>
+              </div>
+              <article className="panel full-table-panel">
+                <div className="panel-header">
+                  <div><div className="panel-kicker">Explainable scoring</div><h2>Transfer assessments</h2></div>
+                  <span className="live-chip"><span className="live-dot" /> Derived from ledger</span>
+                </div>
+                {riskAssessmentsQuery.isLoading ? <p className="drawer-copy">Loading ledger-derived assessments…</p> :
+                  riskAssessmentsQuery.isError ? <p className="form-error"><CircleAlert size={15} />Risk assessment query failed. Check administrator access and ledger availability.</p> :
+                  riskAssessments.length === 0 ? <p className="drawer-copy">No persisted transfers are available to assess yet.</p> :
+                  <div className="table-wrap"><table>
+                    <thead><tr><th>Reference</th><th>Wallet flow</th><th>Amount</th><th>Risk score</th><th>Band</th><th>Top reasons</th></tr></thead>
+                    <tbody>{riskAssessments.map((assessment) => (
+                      <tr key={assessment.transferId}>
+                        <td><span className="reference">{assessment.reference}</span><span className="subtext">{new Date(assessment.createdAt).toLocaleString()}</span></td>
+                        <td><span className="mono-muted">{assessment.sourceWalletId} → {assessment.destinationWalletId}</span></td>
+                        <td><strong>{formatINR(Number(assessment.amount))}</strong></td>
+                        <td><strong>{(assessment.score * 100).toFixed(1)}%</strong></td>
+                        <td><span className={`risk-badge risk-${assessment.band.toLowerCase()}`}>{assessment.band}</span></td>
+                        <td><span className="subtext">{assessment.reasons.slice(0, 2).join(" · ")}</span></td>
+                      </tr>
+                    ))}</tbody>
+                  </table></div>}
+              </article>
+              <article className="panel audit-panel">
+                <div className="panel-header"><div><div className="panel-kicker">Model boundary</div><h2>Signals and known gaps</h2></div><span className="status-badge status-pending">Simulation only</span></div>
+                <div className="audit-list">
+                  <div className="audit-row"><span className="audit-status audit-info"><Activity size={13} /></span><div><strong>Velocity</strong><span>Counts prior transfers from the source wallet within a ten-minute window.</span></div></div>
+                  <div className="audit-row"><span className="audit-status audit-info"><Gauge size={13} /></span><div><strong>Amount anomaly</strong><span>Compares the transfer amount with the source wallet's recent median.</span></div></div>
+                  <div className="audit-row"><span className="audit-status audit-info"><CreditCard size={13} /></span><div><strong>New beneficiary</strong><span>Marks a destination not previously observed for this source wallet.</span></div></div>
+                  <div className="audit-row"><span className="audit-status audit-warn"><CircleAlert size={13} /></span><div><strong>Missing telemetry</strong><span>Customer identity, device/IP, external beneficiary, provider failures and chargeback signals are not available to this rule set.</span></div></div>
+                </div>
+              </article>
+            </section>
+          )}
+
+          {activeSection === "operations" && (
+            <section className="section-page">
+              <div className="section-heading">
+                <div>
+                  <div className="eyebrow"><span className="eyebrow-line" /> Internal ledger operations</div>
+                  <h1>Payment operations<span className="headline-dot">.</span></h1>
+                  <p className="hero-copy">A unified operational view over internal transfer intents, reversals, holds and outbox events. No external payment provider is connected.</p>
+                </div>
+                <button className="button button-secondary" onClick={() => void operationsSnapshotQuery.refetch()}>
+                  <RefreshCw size={15} /> Refresh operations
+                </button>
+              </div>
+              <div className="ledger-summary">
+                <div className="summary-box"><span>Internal transfer intents</span><strong>{operationsSnapshotQuery.data?.paymentIntents ?? "—"}</strong><small>Persisted transfer records</small></div>
+                <div className="summary-box"><span>Completed transfers</span><strong>{operationsSnapshotQuery.data?.completedTransfers ?? "—"}</strong><small>{formatINR(Number(operationsSnapshotQuery.data?.completedAmount ?? 0))} posted</small></div>
+                <div className="summary-box"><span>Active holds</span><strong>{operationsSnapshotQuery.data?.activeHolds ?? "—"}</strong><small>Available balance reservations</small></div>
+                <div className="summary-box"><span>Outbox backlog</span><strong>{operationsSnapshotQuery.data?.outboxPending ?? "—"}</strong><small>Awaiting a dispatcher</small></div>
+              </div>
+              <div className="control-grid">
+                <article className="control-card control-green"><div className="control-card-top"><span className="control-icon"><CheckCircle2 size={18} /></span><span className="control-title">Ledger integrity</span></div><div className="control-value">{operationsSnapshotQuery.data?.balancedTransactions ? "Balanced" : "Checking"}</div><div className="control-label">{operationsSnapshotQuery.data?.postedTransactions ?? "—"} posted transactions</div><p>Double-entry validation over posted ledger transactions.</p></article>
+                <article className="control-card control-blue"><div className="control-card-top"><span className="control-icon"><WebhookIcon /></span><span className="control-title">Webhook delivery</span></div><div className="control-value">Not connected</div><div className="control-label">Transactional outbox only</div><p>Events are persisted atomically. Delivery, retry scheduling and provider signatures are not implemented.</p></article>
+                <article className="control-card control-purple"><div className="control-card-top"><span className="control-icon"><CreditCard size={18} /></span><span className="control-title">Provider settlement</span></div><div className="control-value">Not connected</div><div className="control-label">Internal wallet transfers only</div><p>No bank rail, payment gateway or settlement file is being called.</p></article>
+                <article className="control-card control-amber"><div className="control-card-top"><span className="control-icon"><RotateCcw size={18} /></span><span className="control-title">Reversal queue</span></div><div className="control-value">{operationsSnapshotQuery.data?.reversedTransfers.length ?? "—"}</div><div className="control-label">Reversed or pending review</div><p>Corrections are represented by compensating ledger postings; pending reversals need an operator resolution workflow.</p></article>
+              </div>
+              <article className="panel full-table-panel">
+                <div className="panel-header"><div><div className="panel-kicker">Internal payment intent ledger</div><h2>Recent transfers</h2></div></div>
+                <div className="table-wrap"><table><thead><tr><th>Reference</th><th>Source</th><th>Destination</th><th>Amount</th><th>Status</th><th>Ledger txn</th></tr></thead><tbody>
+                  {(operationsSnapshotQuery.data?.transfers ?? []).map((transfer) => <tr key={transfer.id}><td><span className="reference">{transfer.reference}</span><span className="subtext">{transfer.reason}</span></td><td className="mono-muted">{transfer.sourceWalletId}</td><td className="mono-muted">{transfer.destinationWalletId}</td><td><strong>{formatINR(Number(transfer.amount))}</strong></td><td><span className="subtext">{transfer.status}</span></td><td className="mono-muted">{transfer.ledgerTransactionId || "—"}</td></tr>)}
+                </tbody></table></div>
+              </article>
+              <article className="panel full-table-panel">
+                <div className="panel-header"><div><div className="panel-kicker">Transactional outbox</div><h2>Events awaiting dispatch</h2></div><span className="status-badge status-pending">No dispatcher</span></div>
+                <div className="table-wrap"><table><thead><tr><th>Event ID</th><th>Type</th><th>Aggregate</th><th>Created</th><th>State</th></tr></thead><tbody>
+                  {(operationsSnapshotQuery.data?.recentOutbox ?? []).map((event) => <tr key={event.id}><td className="mono-muted">{event.id}</td><td>{event.type}</td><td className="mono-muted">{event.aggregateId}</td><td>{new Date(event.createdAt).toLocaleString()}</td><td><span className="subtext">{event.status}</span></td></tr>)}
+                </tbody></table></div>
+              </article>
+            </section>
+          )}
+
           {activeSection === "controls" && <section className="section-page"><div className="section-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> Guardrails & evidence</div><h1>Controls<span className="headline-dot">.</span></h1><p className="hero-copy">The rules that make every transfer safe to retry, inspect, and reverse.</p></div><button className="button button-secondary" onClick={async () => { const result = await integrityQuery.refetch(); if (result.data?.balancedTransactions) toast.success("Ledger integrity verified"); else toast.error("Ledger integrity could not be verified"); }}><ClipboardCheck size={15} /> Run review</button></div><div className="control-grid"><ControlCard icon={<RefreshCw size={18} />} title="Idempotency" value="Active" label="Persistent idempotency records" tone="green" copy="Same key + same payload returns the original result. Different payloads fail with a conflict." action="View transfers" onClick={() => { setQuery(""); setActiveSection("transfers"); }} /><ControlCard icon={<LockKeyhole size={18} />} title="Active holds" value={formatINR(totalHeld)} label={`${activeHolds.length} active reservations`} tone="blue" copy="Available balance is ledger balance minus active holds. Holds reserve funds without posting ledger entries." action="Manage holds" onClick={openHoldManager} /><ControlCard icon={<RotateCcw size={18} />} title="Reversals" value={String(transfers.filter((transfer) => transfer.status === "reversed").length).padStart(2, "0")} label="Reversals in loaded history" tone="purple" copy="Corrections create a new compensating transaction and keep the original history intact." action="Review reversals" onClick={() => { setQuery("rev"); setActiveSection("transfers"); }} /><ControlCard icon={<FileText size={18} />} title="Statements" value="Live" label="Statement API" tone="amber" copy="Current balances and posting lines come from the ledger API. Date-range statement exports are not implemented." action="Open statement" onClick={() => setActiveSection("ledger")} /></div><article className="panel audit-panel"><div className="panel-header"><div><div className="panel-kicker">Evidence trail</div><h2>Recent control events</h2></div><button className="text-button" onClick={() => toast.info("Audit log export is not implemented yet")}>Export log <ArrowRight size={14} /></button></div><div className="audit-list"><div className="audit-row"><span className="audit-status audit-pass"><Check size={13} /></span><div><strong>Double-entry invariant</strong><span>{integrityQuery.data?.balancedTransactions ? "Every posted transaction has matching debits and credits" : "Ledger verification is loading or has failed"}</span></div><span className="audit-time">Live</span></div><div className="audit-row"><span className="audit-status audit-info"><History size={13} /></span><div><strong>Posted ledger transactions</strong><span>{integrityQuery.data?.postedTransactions ?? "—"} persisted transactions</span></div><span className="audit-time">Live</span></div><div className="audit-row"><span className="audit-status audit-info"><LockKeyhole size={13} /></span><div><strong>Idempotency protection</strong><span>Keys are scoped to the authenticated operator and stored with the transfer</span></div><span className="audit-time">Enabled</span></div><div className="audit-row"><span className="audit-status audit-warn"><CircleAlert size={13} /></span><div><strong>Outbox delivery</strong><span>{integrityQuery.data?.outboxPending ?? "—"} events await a dispatcher; delivery is not yet implemented</span></div><span className="audit-time">Open gap</span></div></div></article></section>}
         </div>
       </main>
@@ -432,6 +533,8 @@ export default function Home() {
     </div>
   );
 }
+
+function WebhookIcon() { return <Bell size={18} />; }
 
 function ControlCard({ icon, title, value, label, copy, action, tone, onClick }: { icon: React.ReactNode; title: string; value: string; label: string; copy: string; action: string; tone: string; onClick: () => void }) {
   return <article className={`control-card control-${tone}`}><div className="control-card-top"><span className="control-icon">{icon}</span><span className="control-title">{title}</span><span className="control-check"><CheckCircle2 size={15} /></span></div><div className="control-value">{value}</div><div className="control-label">{label}</div><p>{copy}</p><button className="text-button" onClick={onClick}>{action} <ArrowRight size={14} /></button></article>;
