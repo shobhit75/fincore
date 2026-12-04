@@ -1,9 +1,9 @@
-import mysql from "mysql2/promise";
+import mysql, { type Pool } from "mysql2/promise";
 import { drizzle } from "drizzle-orm/mysql2";
 import { migrate } from "drizzle-orm/mysql2/migrator";
 import { resolve } from "node:path";
 
-async function waitForDatabase(pool: mysql.Pool, maxAttempts = 30): Promise<void> {
+async function waitForDatabase(pool: Pool, maxAttempts = 30): Promise<void> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
