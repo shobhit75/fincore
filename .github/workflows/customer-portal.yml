@@ -111,11 +111,15 @@ jobs:
           pnpm exec tsc --noEmit
           pnpm build
 
-      - name: Install Playwright and Chromium
-        working-directory: fincore
+      - name: Install Playwright in an isolated npm directory
         run: |
-          npm install --no-save --package-lock=false playwright
-          npx playwright install --with-deps chromium
+          mkdir -p /tmp/fincore-playwright
+          cd /tmp/fincore-playwright
+          npm init -y
+          npm install --no-audit --no-fund playwright
+          test ! -e "$GITHUB_WORKSPACE/fincore/node_modules/playwright"
+          ln -s /tmp/fincore-playwright/node_modules/playwright "$GITHUB_WORKSPACE/fincore/node_modules/playwright"
+          /tmp/fincore-playwright/node_modules/.bin/playwright install --with-deps chromium
 
       - name: Seed isolated customers, owned wallets and signed persistent sessions
         working-directory: fincore-completed
