@@ -10,6 +10,7 @@ import { ledgerRestRouter } from "../http/ledger-rest";
 import { customerRestRouter } from "../http/customer-rest";
 import { createContext } from "./context";
 import { getRuntimeReadiness } from "./readiness";
+import { startOutboxDispatcher } from "./outbox-dispatcher";
 import { serveStatic, setupVite } from "./vite";
 
 async function startServer() {
@@ -55,6 +56,10 @@ async function startServer() {
 
   const port = Number(process.env.PORT || "3000");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid PORT");
+  // The dispatcher is opt-in. When enabled, configuration is validated before
+  // the HTTP listener starts; its poll timer is stopped when the server closes.
+  const stopOutboxDispatcher = startOutboxDispatcher();
+  server.once("close", stopOutboxDispatcher);
   server.on("error", error => { console.error("Server failed:", error.message); process.exit(1); });
   server.listen(port, "0.0.0.0", () => console.log(`Server listening on port ${port}`));
 }
