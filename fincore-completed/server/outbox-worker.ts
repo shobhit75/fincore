@@ -112,10 +112,10 @@ async function recipientsForDelivery(connection: PoolConnection, type: string, a
 
 function notificationFor(type: string, payload: Record<string, unknown>, aggregateId: string): { title: string; body: string } {
   const reference = asString(payload.reference)
-    ?? asString(payload.paymentReference)
-    ?? asString(payload.payment_reference)
     ?? asString(payload.refundReference)
     ?? asString(payload.disputeReference)
+    ?? asString(payload.paymentReference)
+    ?? asString(payload.payment_reference)
     ?? aggregateId;
   const amount = asString(payload.amount);
   if (type === "transfer.completed") return { title: "Transfer completed", body: `Transfer ${reference}${amount ? ` for INR ${amount}` : ""} has been posted to the ledger.` };
