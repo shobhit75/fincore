@@ -52,10 +52,10 @@ async function restrictRuntimeDatabasePrincipal(
   const userSql = quoteMysqlAccountPart(username, "user");
   const hostSql = quoteMysqlAccountPart(host, "host");
   const schemaSql = quoteMysqlSchema(schema);
-  const [currentRows] = await connection.query<(RowDataPacket & { current_user: string })[]>(
-    "SELECT CURRENT_USER() AS current_user",
+  const [currentRows] = await connection.query<(RowDataPacket & { db_account: string })[]>(
+    "SELECT CURRENT_USER() AS db_account",
   );
-  const currentUser = String(currentRows[0]?.current_user ?? "");
+  const currentUser = String(currentRows[0]?.db_account ?? "");
   if (currentUser.toLowerCase().startsWith(`${username.toLowerCase()}@`)) {
     throw new Error("Migration and runtime database identities must be different");
   }
