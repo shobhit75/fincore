@@ -66,7 +66,7 @@ jobs:
       - name: Production build
         run: pnpm build
       - name: Validate Docker Compose configuration
-        run: env MYSQL_PASSWORD=fincore_ci MYSQL_ROOT_PASSWORD=fincore_ci docker compose config --quiet
+        run: env MYSQL_PASSWORD=fincore_ci MYSQL_ROOT_PASSWORD=fincore_ci RISK_SERVICE_API_KEY=fincore_ci_risk_secret docker compose config --quiet
       - name: Build application container
         run: docker build --tag fincore:ci .
 
