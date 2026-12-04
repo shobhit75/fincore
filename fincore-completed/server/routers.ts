@@ -6,6 +6,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { LedgerError } from "./ledger";
 import { persistentLedger } from "./persistent-ledger";
+import { requeueDeadLetterOutboxEvent } from "./outbox-storage";
 
 const transferInput = z.object({
   idempotencyKey: z.string().min(1).max(255),
@@ -110,6 +111,17 @@ export const appRouter = router({
   }),
   operations: router({
     snapshot: adminProcedure.query(async () => persistentLedger.getOperationsSnapshot()),
+    requeueDeadLetter: adminProcedure.input(z.object({
+      eventId: z.number().int().positive().safe(),
+      reason: z.string().trim().min(3).max(255),
+    })).mutation(async ({ input, ctx }) => {
+      try {
+        // The actor is always the verified administrator from context.
+        return await requeueDeadLetterOutboxEvent(input.eventId, ctx.user.id, input.reason);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
   }),
   ledger: router({
     integrity: adminProcedure.query(async () => persistentLedger.integrity()),

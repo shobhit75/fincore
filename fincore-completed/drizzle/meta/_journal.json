@@ -57,6 +57,13 @@
       "when": 1796403600000,
       "tag": "0007_outbox_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "5",
+      "when": 1796410800000,
+      "tag": "0008_outbox_recovery_audit",
+      "breakpoints": true
     }
   ]
 }

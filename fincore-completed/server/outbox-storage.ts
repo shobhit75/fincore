@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getSqlPool } from "./db";
+import { LedgerError } from "./ledger";
 
 type OutboxRow = RowDataPacket & {
   id: number;
@@ -152,6 +153,120 @@ export async function markOutboxEventPublished(
     [publishedAt, event.id, event.leaseToken],
   );
   return result.affectedRows === 1;
+}
+
+
+type DeadLetterEventRow = RowDataPacket & {
+  id: number;
+  published_at: Date | string | null;
+  dead_lettered_at: Date | string | null;
+  locked_until: Date | string | null;
+  lease_token: string | null;
+  attempt_count: number;
+  last_error: string | null;
+};
+
+export type RequeuedOutboxEvent = {
+  eventId: number;
+  requeued: true;
+  previousAttemptCount: number;
+  previousLastError: string | null;
+  requeuedAt: string;
+};
+
+/**
+ * Explicitly requeue one dead-lettered unpublished event.
+ *
+ * The stable outbox ID is preserved so downstream consumers can deduplicate
+ * a delivery that may have succeeded remotely before an earlier acknowledgement
+ * was lost. An immutable action row records who requeued it and why.
+ */
+export async function requeueDeadLetterOutboxEvent(
+  eventId: number,
+  actorUserId: number,
+  reason: string,
+  now = new Date(),
+): Promise<RequeuedOutboxEvent> {
+  boundedInteger(eventId, 1, Number.MAX_SAFE_INTEGER, "Outbox event ID");
+  boundedInteger(actorUserId, 1, Number.MAX_SAFE_INTEGER, "Administrator user ID");
+  const normalizedReason = reason.trim();
+  if (normalizedReason.length < 3 || normalizedReason.length > 255) {
+    throw new LedgerError("VALIDATION", "A recovery reason between 3 and 255 characters is required");
+  }
+
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing outbox recovery");
+
+  const connection = await pool.getConnection();
+  let transactionStarted = false;
+  try {
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const events = await selectRows<DeadLetterEventRow>(
+      connection,
+      `SELECT id, published_at, dead_lettered_at, locked_until, lease_token,
+              attempt_count, last_error
+         FROM outbox_events
+        WHERE id = ?
+        FOR UPDATE`,
+      [eventId],
+    );
+    const event = events[0];
+    if (!event) throw new LedgerError("NOT_FOUND", "Outbox event not found");
+    if (event.published_at !== null || event.dead_lettered_at === null) {
+      throw new LedgerError("INVALID_STATE", "Only dead-lettered unpublished events can be requeued");
+    }
+    const lockedUntilMs = event.locked_until instanceof Date
+      ? event.locked_until.getTime()
+      : event.locked_until === null
+        ? 0
+        : new Date(event.locked_until).getTime();
+    if (event.lease_token !== null && lockedUntilMs > now.getTime()) {
+      throw new LedgerError("CONFLICT", "Outbox event still has an active delivery lease");
+    }
+
+    const previousAttemptCount = Number(event.attempt_count);
+    const previousLastError = event.last_error;
+    const [updated] = await connection.execute<ResultSetHeader>(
+      `UPDATE outbox_events
+          SET attempt_count = 0,
+              next_attempt_at = ?,
+              locked_until = NULL,
+              lease_token = NULL,
+              last_error = NULL,
+              dead_lettered_at = NULL
+        WHERE id = ?
+          AND published_at IS NULL
+          AND dead_lettered_at IS NOT NULL`,
+      [now, eventId],
+    );
+    if (updated.affectedRows !== 1) {
+      throw new LedgerError("CONFLICT", "Outbox event state changed; refresh and retry");
+    }
+
+    await connection.execute(
+      `INSERT INTO outbox_delivery_actions
+        (outbox_event_id, actor_user_id, action, reason, previous_attempt_count, previous_last_error)
+       VALUES (?, ?, 'REQUEUED', ?, ?, ?)`,
+      [eventId, actorUserId, normalizedReason, previousAttemptCount, previousLastError],
+    );
+
+    await connection.commit();
+    transactionStarted = false;
+    return {
+      eventId,
+      requeued: true,
+      previousAttemptCount,
+      previousLastError,
+      requeuedAt: now.toISOString(),
+    };
+  } catch (error) {
+    if (transactionStarted) await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export function computeOutboxRetryDelayMs(attemptCount: number): number {

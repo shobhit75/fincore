@@ -172,6 +172,20 @@ export const outboxEvents = mysqlTable("outbox_events", {
   ),
 }));
 
+export const outboxDeliveryActions = mysqlTable("outbox_delivery_actions", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  outboxEventId: bigint("outbox_event_id", { mode: "number" }).notNull().references(() => outboxEvents.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  actorUserId: int("actor_user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  action: mysqlEnum("action", ["REQUEUED"]).notNull(),
+  reason: varchar("reason", { length: 255 }).notNull(),
+  previousAttemptCount: int("previous_attempt_count").notNull(),
+  previousLastError: varchar("previous_last_error", { length: 64 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  eventHistory: index("outbox_delivery_actions_event_idx").on(table.outboxEventId, table.createdAt),
+  actorHistory: index("outbox_delivery_actions_actor_idx").on(table.actorUserId, table.createdAt),
+}));
+
 export const authSessions = mysqlTable("auth_sessions", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
   sessionId: varchar("session_id", { length: 64 }).notNull(),
