@@ -230,6 +230,8 @@ Administrator-only operations endpoints include:
 | GET | `/api/v1/operations/reconciliation/{id}` | Inspect matched rows and exceptions |
 | GET | `/api/v1/operations/outbox/deliveries` | Inspect pending, processing, succeeded and dead-letter deliveries |
 | POST | `/api/v1/operations/outbox/deliveries/{id}/retry` | Retry a dead-letter delivery with mandatory audit note |
+| GET | `/api/v1/operations/outbox/webhook-deliveries` | Inspect safe metadata for signed external webhook delivery attempts |
+| POST | `/api/v1/operations/outbox/webhook-deliveries/{id}/retry` | Retry a dead-letter signed webhook delivery with mandatory atomic audit note |
 | GET | `/api/v1/operations/audit` | List append-only administrator operations events |
 
 Settlement imports produce `MATCHED` or `EXCEPTIONS` results. Exception codes include duplicate provider records, missing internal record, missing provider record, status mismatch, amount mismatch and currency mismatch. Reconciliation never silently creates or mutates ledger postings.
