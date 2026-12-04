@@ -143,6 +143,12 @@ export class LedgerEngine {
   }
   releaseHold(id: string) { const hold = this.holds.get(id); if (!hold) throw new LedgerError("NOT_FOUND", "Hold not found"); if (hold.status !== "ACTIVE") throw new LedgerError("INVALID_STATE", "Only active holds can be released"); hold.status = "RELEASED"; return hold; }
   getStatement(walletId: string) { const accountId = this.walletAccount(walletId); return { walletId, currency: "INR", openingBalance: "0", closingBalance: formatMoney(this.balance(accountId)), lines: this.transactions.filter(t => t.entries.some(e => e.accountId === accountId)).map(t => ({ reference: t.reference, amount: formatMoney(t.entries.find(e => e.accountId === accountId)!.type === "CREDIT" ? t.entries.find(e => e.accountId === accountId)!.amount : -t.entries.find(e => e.accountId === accountId)!.amount), createdAt: t.createdAt })) }; }
+  listOutboxEvents(limit = 100) {
+    return [...this.outbox]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, Math.max(1, Math.min(500, limit)))
+      .map(event => ({ ...event }));
+  }
   integrity() { return { balancedTransactions: this.transactions.every(t => { const d = t.entries.filter(e => e.type === "DEBIT").reduce((s, e) => s + e.amount, 0n); const c = t.entries.filter(e => e.type === "CREDIT").reduce((s, e) => s + e.amount, 0n); return d === c && t.entries.length >= 2; }), postedTransactions: this.transactions.length, outboxPending: this.outbox.length }; }
 }
 
