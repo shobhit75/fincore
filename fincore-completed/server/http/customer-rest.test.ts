@@ -99,15 +99,32 @@ describe("customer REST API", () => {
     vi.mocked(persistentLedger.getWalletBalance).mockResolvedValue({
       walletId: "wlt_anna", ledger: "100.00", held: "0.00", available: "100.00", currency: "INR",
     } as never);
-    vi.mocked(paymentService.listPaymentIntents).mockResolvedValue([] as never);
+    vi.mocked(paymentService.listPaymentIntents).mockResolvedValue([{
+      id: "91", reference: "pay_customer_91", walletId: "wlt_customer_1", provider: "sandbox",
+      providerPaymentId: "sbx_test_91", checkoutReference: "sandbox://checkout/sbx_test_91",
+      amount: "10", currency: "INR", status: "CREATED", ledgerTransactionId: "144",
+      createdAt: "2026-12-04T09:30:00.000Z", completedAt: null,
+    }] as never);
     vi.mocked(paymentOperations.createRefund).mockResolvedValue({
-      id: "31", reference: "rfd_customer_31", status: "SUCCEEDED", amount: "5",
+      id: "31", reference: "rfd_customer_31", paymentIntentId: "12", userId: "41",
+      ledgerTransactionId: "88", status: "SUCCEEDED", amount: "5", reason: "Duplicate charge",
+      errorCode: null, createdAt: "2026-12-04T09:00:00.000Z", completedAt: "2026-12-04T09:00:01.000Z",
     } as never);
-    vi.mocked(paymentOperations.listRefunds).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.listRefunds).mockResolvedValue([{
+      id: "31", reference: "rfd_customer_31", paymentIntentId: "12", userId: "41",
+      ledgerTransactionId: "88", status: "SUCCEEDED", amount: "5", reason: "Duplicate charge",
+      errorCode: null, createdAt: "2026-12-04T09:00:00.000Z", completedAt: "2026-12-04T09:00:01.000Z",
+    }] as never);
     vi.mocked(paymentOperations.createDispute).mockResolvedValue({
-      id: "41", reference: "dsp_customer_41", status: "OPEN",
+      id: "41", reference: "dsp_customer_41", paymentIntentId: "12", userId: "41",
+      paymentReference: "pay_customer_91", status: "OPEN", reason: "Unrecognized payment",
+      openedAt: "2026-12-04T09:00:00.000Z", updatedAt: "2026-12-04T09:00:00.000Z", closedAt: null,
     } as never);
-    vi.mocked(paymentOperations.listDisputes).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.listDisputes).mockResolvedValue([{
+      id: "41", reference: "dsp_customer_41", paymentIntentId: "12", userId: "41",
+      paymentReference: "pay_customer_91", status: "OPEN", reason: "Unrecognized payment",
+      openedAt: "2026-12-04T09:00:00.000Z", updatedAt: "2026-12-04T09:00:00.000Z", closedAt: null,
+    }] as never);
     vi.mocked(paymentOperations.listNotifications).mockResolvedValue([{ id: "51", title: "Wallet funded", body: "test", readAt: null }] as never);
     vi.mocked(paymentOperations.markNotificationRead).mockResolvedValue({ id: "51", read: true } as never);
     vi.mocked(paymentService.createPaymentIntent).mockResolvedValue({
@@ -213,10 +230,14 @@ describe("customer REST API", () => {
     });
     expect(paymentService.createPaymentIntent).toHaveBeenCalledWith(41, "wlt_customer_1", "10.00", "topup-1");
     expect(JSON.stringify(createdBody)).not.toContain("ledgerTransactionId");
+    expect(createdBody.data).not.toHaveProperty("id");
 
     const listed = await fetch(`${baseUrl}/api/v1/customer/wallets/wlt_customer_1/payment-intents`);
     expect(listed.status).toBe(200);
     expect(paymentService.listPaymentIntents).toHaveBeenCalledWith(41, "wlt_customer_1");
+    const listedBody = await listed.json();
+    expect(listedBody.data[0]).not.toHaveProperty("id");
+    expect(listedBody.data[0]).not.toHaveProperty("ledgerTransactionId");
   });
 
   it("scopes refunds, disputes and notifications to the verified customer session", async () => {
@@ -237,6 +258,9 @@ describe("customer REST API", () => {
     expect(paymentOperations.createRefund).toHaveBeenCalledWith(
       41, "pay_test_1", "5.00", "Duplicate charge", "customer-refund-1",
     );
+    const refundBody = await createdRefund.json();
+    expect(refundBody.data).toMatchObject({ reference: "rfd_customer_31", amount: "5", status: "SUCCEEDED" });
+    expect(JSON.stringify(refundBody)).not.toMatch(/paymentIntentId|ledgerTransactionId|userId|\\"id\\"/);
 
     const createdDispute = await fetch(`${baseUrl}/api/v1/customer/payment-intents/pay_test_1/disputes`, {
       method: "POST",
@@ -245,13 +269,24 @@ describe("customer REST API", () => {
     });
     expect(createdDispute.status).toBe(201);
     expect(paymentOperations.createDispute).toHaveBeenCalledWith(41, "pay_test_1", "I do not recognize this funding event");
+    const disputeBody = await createdDispute.json();
+    expect(disputeBody.data).toMatchObject({ reference: "dsp_customer_41", status: "OPEN" });
+    expect(JSON.stringify(disputeBody)).not.toMatch(/paymentIntentId|userId|\\"id\\"/);
 
     const disputes = await fetch(`${baseUrl}/api/v1/customer/disputes`);
     expect(disputes.status).toBe(200);
     expect(paymentOperations.listDisputes).toHaveBeenCalledWith(41);
+    const disputeListBody = await disputes.json();
+    expect(disputeListBody.data[0]).not.toHaveProperty("id");
+    expect(disputeListBody.data[0]).not.toHaveProperty("paymentIntentId");
+    expect(disputeListBody.data[0]).not.toHaveProperty("userId");
     const refunds = await fetch(`${baseUrl}/api/v1/customer/refunds`);
     expect(refunds.status).toBe(200);
     expect(paymentOperations.listRefunds).toHaveBeenCalledWith(41);
+    const refundListBody = await refunds.json();
+    expect(refundListBody.data[0]).not.toHaveProperty("id");
+    expect(refundListBody.data[0]).not.toHaveProperty("paymentIntentId");
+    expect(refundListBody.data[0]).not.toHaveProperty("ledgerTransactionId");
 
     const notifications = await fetch(`${baseUrl}/api/v1/customer/notifications`);
     expect(notifications.status).toBe(200);
