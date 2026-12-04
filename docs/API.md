@@ -21,7 +21,7 @@ Import:
 - `fincore-completed/postman/FinCore-Ledger-Operations.postman_collection.json`
 - `fincore-completed/postman/FinCore-Local.postman_environment.json`
 
-Set `baseUrl` to the app base address and `sessionToken` to a valid administrator session token for the administrator folder. The **Customer Wallet API** folder overrides auth with `customerSessionToken`; set this to a real signed-in customer session, then provide that customer's `customerWalletId` and a destination `customerBeneficiaryWalletId`. The collection includes customer wallet, balance, statement and beneficiary operations plus customer transfer. Change `customerIdempotencyKey` before each new customer transfer; reuse the same key and identical body only when retrying the same uncertain request. The admin folder continues to cover ledger, holds, reversal, Risk and Operations.
+Set `baseUrl` to the app base address and `sessionToken` to a valid administrator session token for the administrator folder. The **Customer Wallet API** folder overrides auth with `customerSessionToken`; set this to a real signed-in customer session, then provide that customer's `customerWalletId` and a destination `customerBeneficiaryWalletId`. For the session-management requests, copy an active `sessionId` from **List my active sessions** into `customerSessionId` before using **Revoke another session**. The collection includes customer wallet, balance, statement and beneficiary operations plus customer transfer. Change `customerIdempotencyKey` before each new customer transfer; reuse the same key and identical body only when retrying the same uncertain request. The admin folder continues to cover ledger, holds, reversal, Risk and Operations.
 
 ## REST endpoints
 
