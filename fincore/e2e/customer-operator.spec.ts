@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { createTRPCProxyClient, httpBatchLink } from "@trpc/client";
 import superjson from "superjson";
 
@@ -80,7 +80,7 @@ function getTrpcClient(context: BrowserContext) {
         url: `${API_ORIGIN}/api/trpc`,
         transformer: superjson,
         headers: async () => {
-          const cookies = await context.cookies(API_ORIGIN);
+          const cookies = await context.cookies();
           return {
             cookie: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; "),
           };
@@ -90,7 +90,7 @@ function getTrpcClient(context: BrowserContext) {
   });
 }
 
-test("customer login, recipient-approved transfer, statement and operator reversal", async ({ browser }: { browser: Browser }) => {
+test("customer login, recipient-approved transfer, statement and operator reversal", async ({ browser }) => {
   test.setTimeout(150_000);
 
   const customerContext = await browser.newContext();
@@ -158,14 +158,14 @@ test("customer login, recipient-approved transfer, statement and operator revers
     await expect(customerPage.getByRole("heading", { name: "Statements" })).toBeVisible();
     await expect(customerPage.getByText(reference, { exact: true })).toBeVisible();
 
-    await operatorPage.getByRole("button", { name: "Transfers", exact: true }).click();
+    await operatorPage.getByRole("button", { name: /Transfers/ }).first().click();
     const transferRow = operatorPage.getByRole("row").filter({ hasText: reference });
     await expect(transferRow).toBeVisible();
     await transferRow.click();
     await expect(operatorPage.getByText("Protected transfer", { exact: true })).toBeVisible();
     await operatorPage.getByRole("button", { name: /Request reversal/ }).click();
     await expect(operatorPage.getByText("Reversal recorded", { exact: false })).toBeVisible();
-    await expect(operatorPage.getByText("Reversed", { exact: true })).toBeVisible();
+    await expect(transferRow.getByText("Reversed", { exact: true })).toBeVisible();
   } finally {
     await Promise.all([
       customerContext.close(),
