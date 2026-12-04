@@ -23,6 +23,9 @@ export class FinCoreStore {
   auditLogs: AuditLog[] = [];
 
   constructor() {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("Project 2 identity store is process-memory only. Do not run it in production before a durable repository adapter is implemented.");
+    }
     this.seed();
   }
 
