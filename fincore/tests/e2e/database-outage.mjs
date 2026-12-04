@@ -72,13 +72,15 @@ assert.equal(sourceWallet.ledger, evidence.expectedEndingBalance, "Posted balanc
 const browser = await chromium.launch({ headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const portalOrigin = new URL(portalUrl);
   await context.addCookies([{
     name: "webdev_app_session",
     value: state.customerSessionToken,
-    url: portalUrl,
+    domain: portalOrigin.hostname,
+    path: "/",
     httpOnly: true,
-    secure: true,
-    sameSite: "None",
+    secure: portalOrigin.protocol === "https:",
+    sameSite: portalOrigin.protocol === "https:" ? "None" : "Lax",
   }]);
   const page = await context.newPage();
   await page.goto(`${portalUrl}/wallets/${encodeURIComponent(evidence.sourceWalletId)}`, { waitUntil: "domcontentloaded" });
