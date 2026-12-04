@@ -2,6 +2,7 @@ CREATE TABLE `wallet_ownership_recovery_requests` (
   `id` bigint AUTO_INCREMENT NOT NULL,
   `wallet_id` varchar(64) NOT NULL,
   `previous_owner_user_id` int NULL,
+  `ownership_snapshot_event_id` bigint NULL,
   `target_user_id` int NOT NULL,
   `requested_by_admin_id` int NOT NULL,
   `approved_by_admin_id` int NULL,
