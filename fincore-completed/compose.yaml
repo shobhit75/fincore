@@ -26,7 +26,11 @@ services:
     command: ["node", "dist/migrate.js"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: mysql://${MYSQL_USER:-fincore}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
+      # Schema DDL and trigger management run as root; app containers use MYSQL_USER.
+      DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
+      FINCORE_RUNTIME_DB_USER: ${MYSQL_USER:-fincore}
+      FINCORE_RUNTIME_DB_HOST: "%"
+      FINCORE_RUNTIME_DB_NAME: ${MYSQL_DATABASE:-fincore}
     depends_on:
       db:
         condition: service_healthy
