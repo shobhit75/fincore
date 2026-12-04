@@ -286,6 +286,32 @@ async function respondToBeneficiaryRequest(
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    // Read the wallet handle first without a lock, then acquire locks in the
+    // same order as request creation: account -> wallet owner -> beneficiary.
+    // Re-read and validate the request under lock before changing its state.
+    const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
+      connection,
+      "SELECT wallet_id FROM wallet_beneficiaries WHERE id = ? AND recipient_user_id = ? LIMIT 1",
+      [requestId, recipientUserId],
+    ))[0];
+    if (!candidate) throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
+
+    const account = (await rows<AccountRow>(
+      connection,
+      "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+      [candidate.wallet_id],
+    ))[0];
+    if (!account) throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
+
+    const owner = (await rows<RowDataPacket & { user_id: number }>(
+      connection,
+      "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+      [candidate.wallet_id],
+    ))[0];
+    if (!owner || Number(owner.user_id) !== recipientUserId) {
+      throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
+    }
+
     const request = (await rows<RowDataPacket & {
       id: number;
       wallet_id: string;
@@ -296,14 +322,7 @@ async function respondToBeneficiaryRequest(
       "SELECT id, wallet_id, recipient_user_id, status FROM wallet_beneficiaries WHERE id = ? AND recipient_user_id = ? LIMIT 1 FOR UPDATE",
       [requestId, recipientUserId],
     ))[0];
-    if (!request) throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
-
-    const owner = (await rows<RowDataPacket & { user_id: number }>(
-      connection,
-      "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
-      [request.wallet_id],
-    ))[0];
-    if (!owner || Number(owner.user_id) !== recipientUserId) {
+    if (!request || request.wallet_id !== candidate.wallet_id) {
       throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
     }
 
@@ -315,15 +334,8 @@ async function respondToBeneficiaryRequest(
       throw new LedgerError("CONFLICT", "Beneficiary request is no longer pending");
     }
 
-    if (nextStatus === "ACTIVE") {
-      const account = (await rows<AccountRow>(
-        connection,
-        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
-        [request.wallet_id],
-      ))[0];
-      if (!account || account.status !== "ACTIVE") {
-        throw new LedgerError("INVALID_STATE", "The wallet must be active to approve a beneficiary request");
-      }
+    if (nextStatus === "ACTIVE" && account.status !== "ACTIVE") {
+      throw new LedgerError("INVALID_STATE", "The wallet must be active to approve a beneficiary request");
     }
 
     await execute(
@@ -494,13 +506,15 @@ export const persistentLedger = {
       const existing = (await rows<RowDataPacket & {
         id: number;
         alias: string;
+        recipient_user_id: number | null;
         status: "PENDING" | "ACTIVE" | "REJECTED";
       }>(
         connection,
-        "SELECT id, alias, status FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT id, alias, recipient_user_id, status FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ? LIMIT 1 FOR UPDATE",
         [userId, walletId],
       ))[0];
-      if (existing?.status === "ACTIVE") {
+      const sameRecipient = existing && Number(existing.recipient_user_id) === Number(recipient.user_id);
+      if (sameRecipient && existing.status === "ACTIVE") {
         await connection.commit();
         return {
           userId,
@@ -511,7 +525,7 @@ export const persistentLedger = {
           alreadyPending: false,
         };
       }
-      if (existing?.status === "PENDING") {
+      if (sameRecipient && existing.status === "PENDING") {
         await connection.commit();
         return {
           userId,
@@ -523,6 +537,8 @@ export const persistentLedger = {
         };
       }
 
+      // A different current owner invalidates every prior consent state. Bind
+      // the fresh request to the current owner and require a new decision.
       if (existing) {
         await execute(
           connection,
