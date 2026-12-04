@@ -124,6 +124,34 @@ export const paymentService = {
     }
   },
 
+  async listPaymentIntentsAdmin(limit = 100) {
+    requireDatabase();
+    const pool = await getSqlPool();
+    if (!pool) throw new Error("Database is not available");
+    const connection = await pool.getConnection();
+    try {
+      const found = await query<PaymentIntentRow>(connection,
+        "SELECT id, reference, user_id, wallet_id, provider, provider_payment_id, amount, currency, status, request_hash, idempotency_key, ledger_transaction_id, created_at, completed_at FROM payment_intents ORDER BY created_at DESC, id DESC LIMIT ?",
+        [Math.max(1, Math.min(200, Math.floor(limit)))]);
+      return found.map((row) => {
+        const item = mapPaymentIntent(row);
+        return {
+          reference: item.reference,
+          walletId: item.walletId,
+          provider: item.provider,
+          providerPaymentId: item.providerPaymentId,
+          amount: item.amount,
+          currency: item.currency,
+          status: item.status,
+          createdAt: item.createdAt,
+          completedAt: item.completedAt,
+        };
+      });
+    } finally {
+      connection.release();
+    }
+  },
+
   async listPaymentIntents(userId: number, walletId: string) {
     requireDatabase();
     await persistentLedger.getWalletBalanceForUser(userId, walletId);
