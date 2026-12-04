@@ -30,6 +30,9 @@ services:
       # Shares the DB network namespace and connects as localhost root. Only
       # this one-shot service gets DDL/trigger privileges; the app stays limited.
       DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@127.0.0.1:3306/${MYSQL_DATABASE:-fincore}
+      FINCORE_RUNTIME_DB_USER: ${MYSQL_USER:-fincore}
+      FINCORE_RUNTIME_DB_HOST: "%"
+      FINCORE_RUNTIME_DB_NAME: ${MYSQL_DATABASE:-fincore}
     depends_on:
       db:
         condition: service_healthy
