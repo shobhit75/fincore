@@ -23,6 +23,7 @@ import {
   CustomerStatementsPage,
   CustomerPaymentsPage,
   CustomerDisputesPage,
+  CustomerSecurityPage,
 } from '@/components/customer-pages';
 import {
   Activity,
@@ -119,7 +120,7 @@ const pageTitles: Record<string, { title: string; eyebrow: string; description: 
   '/statements': { title: 'Statements', eyebrow: 'Monthly records', description: 'Choose a period, review the summary, and download a clean statement.' },
   '/disputes': { title: 'Disputes', eyebrow: 'Customer support', description: 'Raise a question about a transaction and follow its progress here.' },
   '/profile': { title: 'Profile', eyebrow: 'Account settings', description: 'Keep your customer details current for a smoother support experience.' },
-  '/security': { title: 'Security', eyebrow: 'Account protection', description: 'Review sessions, MFA settings, and the devices that have access.' },
+  '/security': { title: 'Security & sessions', eyebrow: 'Account protection', description: 'Review active sign-ins and revoke sessions you no longer recognize.' },
   '/operations': { title: 'Operations overview', eyebrow: 'Operations console', description: 'A single queue for risk, disputes, and provider exceptions.' },
   '/operations/customers': { title: 'Customers', eyebrow: 'Operations console', description: 'Search customer context before you make a decision.' },
   '/operations/transactions': { title: 'Investigate a transaction', eyebrow: 'Operations console', description: 'See the complete event timeline and the signals behind the status.' },
@@ -194,8 +195,8 @@ function Sidebar({
       </div>
 
       <div className="mt-auto border-t border-[#2b4055] pt-4">
-        <Link href="/profile" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
-          <Settings2 size={16} /><span>Profile & security</span>
+        <Link href="/security" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
+          <Settings2 size={16} /><span>Security & sessions</span>
         </Link>
         <button onClick={onSignOut} className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
           <LogOut size={16} /><span>Sign out</span>
@@ -264,7 +265,10 @@ function MobileMenu({
           ))}
         </nav>
         <div className="mt-auto border-t border-[#2b4055] pt-4">
-          <button onClick={onSignOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
+          <Link href="/security" onClick={() => setOpen(false)} className="mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
+            <LockKeyhole size={16} /><span>Security & sessions</span>
+          </Link>
+          <button onClick={onSignOut> className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
             <LogOut size={16} /><span>Sign out</span>
           </button>
           <p className="mt-4 px-3 font-mono-ui text-[9px] leading-4 text-[#687d8f]">Educational simulation. No real money is handled.</p>
@@ -538,7 +542,7 @@ export function PortalApp({ initialPath }: { initialPath: string }) {
     : pathname === "/statements" ? <CustomerStatementsPage />
     : pathname === "/disputes" ? <CustomerDisputesPage />
     : pathname === "/profile" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} />
-    : pathname === "/security" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} security />
+    : pathname === "/security" ? <CustomerSecurityPage />
     : <CustomerDashboard />;
 
   return (
@@ -571,7 +575,7 @@ export function PortalApp({ initialPath }: { initialPath: string }) {
         </header>
         <main className="mx-auto max-w-[1430px] p-4 sm:p-6 lg:p-9">
           {content}
-          {(pathname === "/disputes" || pathname === "/profile" || pathname === "/security") && (
+          {(pathname === "/disputes" || pathname === "/profile") && (
             <div className="mt-6 rounded-xl border border-[#eadcb9] bg-[#fff9e8] p-3 text-xs leading-5 text-[#77613b]">
               <strong className="text-[#4f4027]">Prototype screen:</strong> this workflow is not connected to the customer API yet. The content is sample interface data, not your account record.
             </div>
