@@ -169,9 +169,10 @@ async function acquirePool(): Promise<Pool | null> {
 }
 
 /**
- * Must be called inside the caller's transaction. FOR UPDATE makes wallet
- * reassignment serialize with customer reads and transfers. Return the same
- * not-found result for unknown and non-owned wallet IDs to avoid enumeration.
+ * Must be called inside the caller's transaction. Ownership is write-once in
+ * the application: there is deliberately no customer-facing reassignment or
+ * delete operation. The lookup is parameterized and returns the same not-found
+ * result for unknown and non-owned wallet IDs to avoid wallet enumeration.
  */
 export async function assertWalletOwnership(
   connection: PoolConnection,
@@ -180,7 +181,7 @@ export async function assertWalletOwnership(
 ): Promise<void> {
   const owner = await rows<RowDataPacket & { id: number }>(
     connection,
-    "SELECT id FROM wallet_owners WHERE user_id = ? AND wallet_id = ? LIMIT 1 FOR UPDATE",
+    "SELECT id FROM wallet_owners WHERE user_id = ? AND wallet_id = ? LIMIT 1",
     [userId, walletId],
   );
   if (!owner[0]) throw new LedgerError("NOT_FOUND", "Wallet not found");
