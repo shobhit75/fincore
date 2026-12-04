@@ -46,7 +46,7 @@ it("rejects customer and anonymous callers before reading or retrying webhook de
   })).rejects.toMatchObject({ code: "FORBIDDEN" });
 
   const anonymous = appRouter.createCaller(context(null));
-  await expect(anonymous.operations.outboundWebhookDeliveries()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  await expect(anonymous.operations.outboundWebhookDeliveries()).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(listMock).not.toHaveBeenCalled();
   expect(retryMock).not.toHaveBeenCalled();
 });
