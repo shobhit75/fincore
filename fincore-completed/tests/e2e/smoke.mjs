@@ -19,7 +19,13 @@ try {
   const healthBody = await health.json();
   assert.equal(healthBody.status, "ok", "Health response should report ok");
 
-  console.log("Playwright smoke passed: dashboard rendered and API liveness is healthy.");
+  const readiness = await page.request.get(`${baseUrl}/api/ready`);
+  assert.equal(readiness.status(), 200, "Readiness endpoint should return HTTP 200");
+  const readinessBody = await readiness.json();
+  assert.equal(readinessBody.ready, true, "Application should be database/migration ready");
+  assert.equal(readinessBody.components?.outboxWorker, "RUNNING", "Outbox worker should have a fresh heartbeat");
+
+  console.log("Playwright smoke passed: dashboard, liveness, database readiness and outbox worker are healthy.");
 } finally {
   await browser.close();
 }
