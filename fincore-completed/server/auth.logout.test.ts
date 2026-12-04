@@ -1,4 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { revokeRequestSessionMock } = vi.hoisted(() => ({
+  revokeRequestSessionMock: vi.fn(),
+}));
+vi.mock("./_core/sdk", () => ({
+  sdk: { revokeRequestSession: revokeRequestSessionMock },
+}));
 import { appRouter } from "./routers";
 import { COOKIE_NAME } from "../shared/const";
 import type { TrpcContext } from "./_core/context";
@@ -42,13 +49,19 @@ function createAuthContext(): { ctx: TrpcContext; clearedCookies: CookieCall[] }
 }
 
 describe("auth.logout", () => {
-  it("clears the session cookie and reports success", async () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    revokeRequestSessionMock.mockResolvedValue(true);
+  });
+
+  it("revokes the authenticated user's current session before clearing its cookie", async () => {
     const { ctx, clearedCookies } = createAuthContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.auth.logout();
 
-    expect(result).toEqual({ success: true, revoked: false });
+    expect(revokeRequestSessionMock).toHaveBeenCalledWith(ctx.req, ctx.user?.id);
+    expect(result).toEqual({ success: true, revoked: true });
     expect(clearedCookies).toHaveLength(1);
     expect(clearedCookies[0]?.name).toBe(COOKIE_NAME);
     expect(clearedCookies[0]?.options).toMatchObject({
