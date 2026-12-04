@@ -16,7 +16,7 @@ describe("application readiness", () => {
   it("requires database connectivity and the latest migration, and reports worker/backlog state", async () => {
     queryMock
       .mockResolvedValueOnce([[{ ok: 1 }], []])
-      .mockResolvedValueOnce([[{ latest_migration: 1796391802000 }], []])
+      .mockResolvedValueOnce([[{ latest_migration: 1796414400000 }], []])
       .mockResolvedValueOnce([[{ pending: 4, dead_letter: 1 }], []])
       .mockResolvedValueOnce([[{ last_seen: new Date() }], []]);
 
@@ -33,7 +33,7 @@ describe("application readiness", () => {
   it("returns not ready when migrations are behind", async () => {
     queryMock
       .mockResolvedValueOnce([[{ ok: 1 }], []])
-      .mockResolvedValueOnce([[{ latest_migration: 1796391801000 }], []])
+      .mockResolvedValueOnce([[{ latest_migration: 1796414399000 }], []])
       .mockResolvedValueOnce([[{ pending: 0, dead_letter: 0 }], []])
       .mockResolvedValueOnce([[{ last_seen: null }], []]);
     const result = await getReadiness();
