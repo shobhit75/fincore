@@ -1803,6 +1803,25 @@
           }
         }
       }
+    },
+    "/v1/operations/payment-intents": {
+      "get": {
+        "tags": [
+          "Payment Operations"
+        ],
+        "summary": "List safe payment intent inventory for administrator operations",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
