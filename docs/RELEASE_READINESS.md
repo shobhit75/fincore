@@ -87,4 +87,5 @@ Migration `0009_auth_sessions.sql` adds a persistent session registry without re
 - [x] Add SKIP LOCKED claim, lease-token guarded success/failure, capped retry backoff, final-attempt crash recovery and permanent-failure dead letter handling.
 - [x] Add administrator-only metadata listing and audited dead-letter requeue; requeue state change and operations audit event commit atomically.
 - [x] Add configuration/signature/HTTP behavior tests, MySQL claim/retry/stale-lease/crash tests, dual-projection tests and audited recovery coverage.
-- [ ] Independently implement and security-test a receiver that verifies timestamp/HMAC and durably deduplicates event IDs before enabling any production endpoint.
+- [x] Add a test-only loopback HTTP receiver backed by a disposable MySQL idempotency table; integration tests cover HMAC verification, replay-window rejection, tampered bodies, duplicate delivery, conflicting event-ID reuse and retry after receiver HTTP 503.
+- [ ] Implement, deploy and independently security-review a real receiver that verifies timestamp/HMAC and durably deduplicates event IDs before enabling any production endpoint. The test fixture is not a production receiver.

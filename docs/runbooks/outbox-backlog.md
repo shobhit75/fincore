@@ -42,6 +42,19 @@ The worker signs the exact string `timestamp.eventId.eventType.rawPayload` with 
 
 Delivery is at-least-once, not exactly-once. The receiver must verify the HMAC using a constant-time comparison, reject timestamps outside its replay window, deduplicate the stable event ID durably before applying side effects, and return 2xx only after acceptance is durable. The same event may be delivered again after a worker crash or lost acknowledgement.
 
+## Test-only receiver integration fixture
+
+The canonical app does not currently ship a production receiver. The isolated fixture at `fincore-completed/server/test-support/signed-webhook-receiver.ts` exists only to verify the outbound contract in automated tests; it is not imported by the API or worker and must not be deployed or used as a live endpoint.
+
+Run it from the repository root after applying the normal test migrations:
+
+```sh
+cd fincore-completed
+pnpm test -- server/outbox-webhook.receiver.integration.test.ts
+```
+
+The integration suite creates a uniquely named disposable InnoDB receiver table and removes it in teardown. It covers valid HMAC acceptance, replay-window rejection, altered payloads, same-ID duplicate delivery, conflicting reuse of an event ID, and sender retry after receiver HTTP 503. The passing test demonstrates the sender/receiver contract in this controlled fixture; it does not certify a third-party receiver or replace a production receiver's security review.
+
 ## Recovery rules
 
 - Preserve event IDs, aggregate IDs and raw payload bytes.
