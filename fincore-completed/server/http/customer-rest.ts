@@ -108,8 +108,11 @@ customerRestRouter.get("/customer/me", endpoint(async (_request, response) => {
 // This clears the browser cookie. The current signed JWT is stateless and is not
 // server-revoked; server-side session revocation remains a separate security task.
 customerRestRouter.post("/customer/logout", endpoint(async (request, response) => {
+  // Clear the browser cookie even when the revocation store is unavailable;
+  // the failed response still tells the client to re-authenticate.
   response.clearCookie(COOKIE_NAME, getSessionCookieOptions(request));
-  return { signedOut: true };
+  await sdk.revokeSession(request);
+  return { signedOut: true, revoked: true };
 }));
 
 customerRestRouter.get("/customer/wallets", endpoint(async (_request, response) => {
