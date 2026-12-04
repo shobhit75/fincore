@@ -42,10 +42,13 @@ async function createUser(openId: string, name: string, role: "admin" | "user", 
   return userId;
 }
 
+let activeSeedPool: Awaited<ReturnType<typeof getSqlPool>> = null;
+
 async function main(): Promise<void> {
   requireE2eDatabase();
   const pool = await getSqlPool();
   if (!pool) throw new Error("DATABASE_URL did not create a MySQL pool");
+  activeSeedPool = pool;
   console.log("[e2e-seed] Runtime MySQL pool created.");
 
   // Initialize the canonical system/demo ledger accounts before provisioning
@@ -157,7 +160,17 @@ async function main(): Promise<void> {
   console.log("Seeded disposable MySQL users, audited wallets, balanced opening funds and persistent browser sessions.");
 }
 
-main().catch((error) => {
-  console.error("Failed to seed authenticated browser fixtures:", error instanceof Error ? error.message : "unknown error");
-  process.exitCode = 1;
-});
+main()
+  .catch((error) => {
+    console.error("Failed to seed authenticated browser fixtures:", error instanceof Error ? error.message : "unknown error");
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    // mysql2 pools keep Node's event loop alive even after the fixture file is
+    // written. Close the same pool on both success and failure so CI proceeds.
+    if (activeSeedPool) {
+      await activeSeedPool.end();
+      activeSeedPool = null;
+      console.log("[e2e-seed] MySQL pool closed.");
+    }
+  });
