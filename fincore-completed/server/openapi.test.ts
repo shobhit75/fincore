@@ -10,6 +10,7 @@ describe("API documentation artifacts", () => {
     expect(spec.paths["/v1/ledger/transfers"].post).toBeDefined();
     expect(spec.paths["/v1/risk/assessments"].get).toBeDefined();
     expect(spec.paths["/v1/operations/snapshot"].get).toBeDefined();
+    expect(spec.paths["/v1/operations/payment-intents"].get).toBeDefined();
     expect(spec.paths["/v1/customer/payment-intents/{reference}/refunds"].post).toBeDefined();
     expect(spec.paths["/v1/customer/payment-intents/{reference}/disputes"].post).toBeDefined();
     expect(spec.paths["/v1/operations/reconciliation"].post).toBeDefined();
