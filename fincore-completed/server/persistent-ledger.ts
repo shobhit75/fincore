@@ -745,15 +745,6 @@ export const persistentLedger = {
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
-      if (input.ownerUserId !== undefined) {
-        await assertWalletOwnership(connection, input.ownerUserId, input.sourceWalletId);
-        const beneficiary = (await rows<RowDataPacket & { id: number }>(
-          connection,
-          "SELECT beneficiary.id FROM wallet_beneficiaries beneficiary JOIN wallet_owners recipient ON recipient.wallet_id = beneficiary.wallet_id AND recipient.user_id = beneficiary.recipient_user_id WHERE beneficiary.user_id = ? AND beneficiary.wallet_id = ? AND beneficiary.status = 'ACTIVE' LIMIT 1",
-          [input.ownerUserId, input.destinationWalletId],
-        ))[0];
-        if (!beneficiary) throw new LedgerError("NOT_FOUND", "Beneficiary not found");
-      }
       await execute(connection,
         "INSERT INTO idempotency_records (principal_id, `key`, request_hash, status, response, expires_at, created_at) VALUES (?, ?, ?, 'IN_PROGRESS', NULL, DATE_ADD(NOW(), INTERVAL 1 DAY), NOW()) ON DUPLICATE KEY UPDATE id = id",
         [input.principalId, input.idempotencyKey, requestHash]);
@@ -774,6 +765,23 @@ export const persistentLedger = {
       const destination = accounts.find((account) => account.wallet_id === input.destinationWalletId);
       if (!source || !destination) throw new LedgerError("NOT_FOUND", "Source or destination wallet was not found");
       if (source.status !== "ACTIVE" || destination.status !== "ACTIVE") throw new LedgerError("INVALID_STATE", "Both wallet accounts must be active");
+      if (input.ownerUserId !== undefined) {
+        // Revalidate customer authorization after locking both wallet rows.
+        // This makes authorization a current read and serializes it with any
+        // administrator-controlled ownership recovery/reassignment.
+        const sourceOwner = (await rows<RowDataPacket & { id: number }>(
+          connection,
+          "SELECT id FROM wallet_owners WHERE user_id = ? AND wallet_id = ? LIMIT 1 FOR UPDATE",
+          [input.ownerUserId, input.sourceWalletId],
+        ))[0];
+        if (!sourceOwner) throw new LedgerError("NOT_FOUND", "Wallet not found");
+        const beneficiary = (await rows<RowDataPacket & { id: number }>(
+          connection,
+          "SELECT beneficiary.id FROM wallet_beneficiaries beneficiary JOIN wallet_owners recipient ON recipient.wallet_id = beneficiary.wallet_id AND recipient.user_id = beneficiary.recipient_user_id WHERE beneficiary.user_id = ? AND beneficiary.wallet_id = ? AND beneficiary.status = 'ACTIVE' LIMIT 1 FOR UPDATE",
+          [input.ownerUserId, input.destinationWalletId],
+        ))[0];
+        if (!beneficiary) throw new LedgerError("NOT_FOUND", "Beneficiary not found");
+      }
       const sourceBalance = await balanceAndHolds(connection, source.id);
       if (sourceBalance.ledger - sourceBalance.held < amount) throw new LedgerError("INSUFFICIENT_FUNDS", "Insufficient available balance");
 
