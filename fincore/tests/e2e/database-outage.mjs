@@ -10,12 +10,12 @@ const state = JSON.parse(await readFile(process.env.FINCORE_E2E_STATE_FILE, "utf
 const evidence = JSON.parse(await readFile(process.env.FINCORE_E2E_EVIDENCE_FILE ?? "/tmp/fincore-e2e-evidence.json", "utf8"));
 if (!mysqlContainerId) throw new Error("MYSQL_CONTAINER_ID must identify the disposable MySQL service container");
 
-async function getStatus(url: string): Promise<number> {
+async function getStatus(url) {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(5_000) });
   return response.status;
 }
 
-async function waitForStatus(url: string, expected: number, timeoutMs = 45_000): Promise<void> {
+async function waitForStatus(url, expected, timeoutMs = 45_000) {
   const deadline = Date.now() + timeoutMs;
   let lastStatus = -1;
   while (Date.now() < deadline) {
@@ -65,7 +65,7 @@ const recovered = await fetch(`${apiUrl}/api/v1/customer/wallets`, {
 });
 assert.equal(recovered.status, 200, "The persistent session and customer API must recover after MySQL restarts");
 const recoveredBody = await recovered.json();
-const sourceWallet = recoveredBody.data.find((wallet: { walletId: string }) => wallet.walletId === evidence.sourceWalletId);
+const sourceWallet = recoveredBody.data.find((wallet) => wallet.walletId === evidence.sourceWalletId);
 assert.ok(sourceWallet, "Wallet ownership must remain after database restart");
 assert.equal(sourceWallet.ledger, evidence.expectedEndingBalance, "Posted balance must remain after database restart");
 
