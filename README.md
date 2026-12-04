@@ -6,6 +6,8 @@ FinCore is a multi-project engineering portfolio covering customer wallet journe
 
 The current integration work is centered on `fincore-completed/` because it contains the most developed operator console, tRPC API, MySQL/Drizzle schema, ledger engine and tests.
 
+See [the assessment completion plan](docs/ASSESSMENT_COMPLETION_PLAN.md) for the 15-assessment delivery matrix, architecture decisions, dependencies, exit gates, invariants and cross-session handoff checkpoint.
+
 ```text
 fincore/
 ├── fincore/             Project 1 — customer + operations portal prototype
