@@ -69,6 +69,7 @@ export async function claimDueOutboxEvents(options: {
 
     // If a process crashed after consuming its final permitted attempt,
     // mark the unlocked lease as dead-lettered before selecting new work.
+    const idFilter = onlyIds ? ` AND id IN (${onlyIds.map(() => "?").join(",")})` : "";
     await connection.execute(
       `UPDATE outbox_events
           SET dead_lettered_at = ?,
@@ -78,11 +79,10 @@ export async function claimDueOutboxEvents(options: {
         WHERE published_at IS NULL
           AND dead_lettered_at IS NULL
           AND attempt_count >= ?
-          AND (locked_until IS NULL OR locked_until <= ?)`,
-      [now, maxAttempts, now],
+          AND (locked_until IS NULL OR locked_until <= ?)${idFilter}`,
+      [now, maxAttempts, now, ...(onlyIds ?? [])],
     );
 
-    const idFilter = onlyIds ? ` AND id IN (${onlyIds.map(() => "?").join(",")})` : "";
     const due = await selectRows<OutboxRow>(
       connection,
       `SELECT id, type, aggregate_id, payload, attempt_count
