@@ -90,7 +90,7 @@ export function loadOutboxWebhookConfig(env: Environment = process.env): OutboxW
 
 /** Signature covers the timestamp, stable event ID/type and exact persisted payload bytes. */
 export function signOutboxWebhookEvent(
-  event: Pick<ClaimedOutboxWebhookDelivery, "id" | "type" | "payload">,
+  event: Pick<ClaimedOutboxWebhookDelivery, "outboxEventId" | "type" | "payload">,
   signingSecret: string,
   timestampSeconds: number,
 ): string {
