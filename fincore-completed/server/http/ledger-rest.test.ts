@@ -28,8 +28,10 @@ vi.mock("../payment-operations", () => ({
     getReconciliationRun: vi.fn(),
     simulateSandboxPaymentEvent: vi.fn(),
     listOutboxDeliveries: vi.fn(),
+    listOutboundWebhookDeliveries: vi.fn(),
     listAuditEvents: vi.fn(),
     retryDeadLetter: vi.fn(),
+    retryOutboundWebhookDeadLetter: vi.fn(),
   },
 }));
 
@@ -93,6 +95,8 @@ describe("canonical REST facade", () => {
     vi.mocked(paymentOperations.listOutboxDeliveries).mockResolvedValue([] as never);
     vi.mocked(paymentOperations.listAuditEvents).mockResolvedValue([] as never);
     vi.mocked(paymentOperations.retryDeadLetter).mockResolvedValue({ id: "9", status: "PENDING" } as never);
+    vi.mocked(paymentOperations.listOutboundWebhookDeliveries).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.retryOutboundWebhookDeadLetter).mockResolvedValue({ id: "12", status: "PENDING" } as never);
   });
 
   afterAll(async () => {
@@ -210,6 +214,28 @@ describe("canonical REST facade", () => {
     expect(paymentOperations.retryDeadLetter).toHaveBeenCalledWith(
       42, "9", "Downstream service recovered; retrying delivery",
     );
+
+    const webhookDeliveries = await fetch(`${baseUrl}/api/v1/operations/outbox/webhook-deliveries`);
+    expect(webhookDeliveries.status).toBe(200);
+    expect(paymentOperations.listOutboundWebhookDeliveries).toHaveBeenCalledWith(100);
+
+    const retryWebhook = await fetch(`${baseUrl}/api/v1/operations/outbox/webhook-deliveries/12/retry`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: "Receiver recovered; signed endpoint verified" }),
+    });
+    expect(retryWebhook.status).toBe(200);
+    expect(paymentOperations.retryOutboundWebhookDeadLetter).toHaveBeenCalledWith(
+      42, "12", "Receiver recovered; signed endpoint verified",
+    );
+
+    const invalidWebhookRetry = await fetch(`${baseUrl}/api/v1/operations/outbox/webhook-deliveries/12/retry`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: " " }),
+    });
+    expect(invalidWebhookRetry.status).toBe(400);
+    expect(paymentOperations.retryOutboundWebhookDeadLetter).toHaveBeenCalledTimes(1);
   });
 
   it("blocks all payment operations for non-administrators", async () => {
@@ -219,6 +245,17 @@ describe("canonical REST facade", () => {
     });
     expect(response.status).toBe(403);
     expect(paymentOperations.listReconciliationRuns).not.toHaveBeenCalled();
+
+    const webhookList = await fetch(`${baseUrl}/api/v1/operations/outbox/webhook-deliveries`);
+    expect(webhookList.status).toBe(403);
+    const webhookRetry = await fetch(`${baseUrl}/api/v1/operations/outbox/webhook-deliveries/12/retry`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: "Should not be able to requeue" }),
+    });
+    expect(webhookRetry.status).toBe(403);
+    expect(paymentOperations.listOutboundWebhookDeliveries).not.toHaveBeenCalled();
+    expect(paymentOperations.retryOutboundWebhookDeadLetter).not.toHaveBeenCalled();
   });
 
   it("requires an idempotency header and derives its principal from the authenticated user", async () => {
