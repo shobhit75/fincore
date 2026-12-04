@@ -10,7 +10,7 @@ LEFT JOIN wallet_owners owner ON owner.wallet_id = beneficiary.wallet_id
 SET
   beneficiary.recipient_user_id = owner.user_id,
   beneficiary.status = CASE
-    WHEN owner.user_id IS NULL THEN 'REJECTED'
+    WHEN owner.user_id IS NULL OR owner.user_id = beneficiary.user_id THEN 'REJECTED'
     ELSE 'PENDING'
   END;
 --> statement-breakpoint
