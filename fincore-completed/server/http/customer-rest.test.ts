@@ -5,6 +5,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 vi.mock("../_core/sdk", () => ({
   sdk: { authenticateRequest: vi.fn() },
 }));
+vi.mock("../payment-service", () => ({
+  paymentService: {
+    createPaymentIntent: vi.fn(),
+    listPaymentIntents: vi.fn(),
+  },
+}));
+
 vi.mock("../persistent-ledger", () => ({
   persistentLedger: {
     listWalletsForUser: vi.fn(),
@@ -20,6 +27,7 @@ vi.mock("../persistent-ledger", () => ({
 
 import { sdk } from "../_core/sdk";
 import { persistentLedger } from "../persistent-ledger";
+import { paymentService } from "../payment-service";
 import { customerRestRouter } from "./customer-rest";
 import { ledgerRestRouter } from "./ledger-rest";
 
@@ -83,6 +91,13 @@ describe("customer REST API", () => {
     vi.mocked(persistentLedger.getWalletBalance).mockResolvedValue({
       walletId: "wlt_anna", ledger: "100.00", held: "0.00", available: "100.00", currency: "INR",
     } as never);
+    vi.mocked(paymentService.listPaymentIntents).mockResolvedValue([] as never);
+    vi.mocked(paymentService.createPaymentIntent).mockResolvedValue({
+      id: "91", reference: "pay_customer_91", walletId: "wlt_customer_1", provider: "sandbox",
+      providerPaymentId: "sbx_test_91", checkoutReference: "sandbox://checkout/sbx_test_91",
+      amount: "10", currency: "INR", status: "CREATED", ledgerTransactionId: null,
+      createdAt: "2026-12-04T09:30:00.000Z", completedAt: null,
+    } as never);
     vi.mocked(persistentLedger.createTransfer).mockResolvedValue({
       id: "1",
       reference: "trf_customer_1",
@@ -144,6 +159,37 @@ describe("customer REST API", () => {
     const statement = await fetch(`${baseUrl}/api/v1/customer/wallets/wlt_customer_1/statement`);
     expect(statement.status).toBe(200);
     expect(persistentLedger.getStatementForUser).toHaveBeenCalledWith(41, "wlt_customer_1");
+  });
+
+  it("creates and lists payment intents using the authenticated customer and owned wallet", async () => {
+    const invalidExtraIdentity = await fetch(`${baseUrl}/api/v1/customer/wallets/wlt_customer_1/payment-intents`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "topup-identity-1" },
+      body: JSON.stringify({ amount: "10.00", userId: 999 }),
+    });
+    expect(invalidExtraIdentity.status).toBe(400);
+    expect(paymentService.createPaymentIntent).not.toHaveBeenCalled();
+
+    const created = await fetch(`${baseUrl}/api/v1/customer/wallets/wlt_customer_1/payment-intents`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "topup-1" },
+      body: JSON.stringify({ amount: "10.00" }),
+    });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({
+      data: {
+        reference: "pay_customer_91",
+        provider: "sandbox",
+        amount: "10",
+        status: "CREATED",
+      },
+    });
+    expect(paymentService.createPaymentIntent).toHaveBeenCalledWith(41, "wlt_customer_1", "10.00", "topup-1");
+    expect(JSON.stringify(await created.json())).not.toContain("ledgerTransactionId");
+
+    const listed = await fetch(`${baseUrl}/api/v1/customer/wallets/wlt_customer_1/payment-intents`);
+    expect(listed.status).toBe(200);
+    expect(paymentService.listPaymentIntents).toHaveBeenCalledWith(41, "wlt_customer_1");
   });
 
   it("lists only transfers associated with the authenticated customer's owned wallets", async () => {
