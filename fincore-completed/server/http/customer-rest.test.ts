@@ -182,6 +182,9 @@ describe("customer REST API", () => {
       body: JSON.stringify(body),
     });
     expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({
+      data: { id: "1", reference: "trf_customer_1", amount: "5.00", status: "COMPLETED" },
+    });
     expect(persistentLedger.createTransfer).toHaveBeenCalledWith({
       sourceWalletId: "wlt_customer_1",
       destinationWalletId: "wlt_recipient_1",
