@@ -755,6 +755,33 @@ export const paymentOperations = {
     return { id: notificationId, read: true };
   },
 
+  async listAuditEvents(limit = 100) {
+    requireDatabase();
+    const pool = await getSqlPool();
+    if (!pool) throw new Error("Database is not available");
+    const connection = await pool.getConnection();
+    try {
+      const found = await query<RowDataPacket & {
+        id: number; actor_user_id: number; action: string; target_type: string;
+        target_reference: string; note: string | null; details: string; created_at: Date | string;
+      }>(connection,
+        "SELECT id, actor_user_id, action, target_type, target_reference, note, details, created_at FROM operations_audit_events ORDER BY created_at DESC, id DESC LIMIT ?",
+        [Math.max(1, Math.min(200, Math.floor(limit)))]);
+      return found.map((row) => ({
+        id: String(row.id),
+        actorUserId: String(row.actor_user_id),
+        action: row.action,
+        targetType: row.target_type,
+        targetReference: row.target_reference,
+        note: row.note,
+        details: row.details,
+        createdAt: asIso(row.created_at),
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
   async listOutboxDeliveries(limit = 100) {
     requireDatabase();
     const pool = await getSqlPool();
