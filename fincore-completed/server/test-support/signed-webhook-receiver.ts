@@ -1,11 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   createServer,
-  type AddressInfo,
   type IncomingMessage,
   type Server,
   type ServerResponse,
 } from "node:http";
+import type { AddressInfo } from "node:net";
 
 export type PersistedTestWebhookEvent = {
   eventId: string;
