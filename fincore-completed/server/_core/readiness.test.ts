@@ -15,7 +15,7 @@ describe("runtime readiness", () => {
     const pool = poolWithResults([
       mysqlRows([{ healthy: 1 }]),
       mysqlRows([{ latest_migration: String(REQUIRED_MIGRATION_CREATED_AT) }]),
-      mysqlRows([{ has_pending: 1 }]),
+      mysqlRows([{ has_pending: 1, has_dead_lettered: 0 }]),
     ]);
 
     await expect(inspectReadiness(pool)).resolves.toEqual({
@@ -32,7 +32,7 @@ describe("runtime readiness", () => {
     const pool = poolWithResults([
       mysqlRows([{ healthy: 1 }]),
       mysqlRows([{ latest_migration: REQUIRED_MIGRATION_CREATED_AT - 1 }]),
-      mysqlRows([{ has_pending: 0 }]),
+      mysqlRows([{ has_pending: 0, has_dead_lettered: 0 }]),
     ]);
 
     await expect(inspectReadiness(pool)).resolves.toMatchObject({
@@ -58,6 +58,19 @@ describe("runtime readiness", () => {
       },
     });
     expect(JSON.stringify(result)).not.toContain("private database error");
+  });
+
+  it("reports dead-lettered outbox state without treating it as a readiness outage", async () => {
+    const pool = poolWithResults([
+      mysqlRows([{ healthy: 1 }]),
+      mysqlRows([{ latest_migration: REQUIRED_MIGRATION_CREATED_AT }]),
+      mysqlRows([{ has_pending: 1, has_dead_lettered: 1 }]),
+    ]);
+
+    await expect(inspectReadiness(pool)).resolves.toMatchObject({
+      status: "ready",
+      checks: { database: "ok", migrations: "current", outbox: "pending_and_dead_lettered" },
+    });
   });
 
   it("reports not ready when the outbox table cannot be inspected", async () => {
