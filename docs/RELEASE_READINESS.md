@@ -76,3 +76,15 @@ The canonical educational application now has persistent customer/operations wor
 ## Phase 10 persistent customer session registry
 
 Migration `0009_auth_sessions.sql` adds a persistent session registry without reusing the main branch's existing payment and operations migration numbers. Interactive OAuth login now stores a SHA-256 hash of the exact signed JWT, the owning user, JTI, issue time and expiry before setting the cookie. The API rejects browser sessions absent from this registry. Customers can list their own active sessions, revoke one other session, or revoke all other sessions while preserving the current request session. The registry intentionally does not infer device, IP or location identity.
+
+
+## Phase 11 signed outbound webhook projection
+
+- [x] Preserve the canonical `outbox_deliveries` customer notification path and add a separate `outbox_webhook_deliveries` projection from the same source event.
+- [x] Process both projections in the existing worker; no second dispatcher process or shared queue-state mutation.
+- [x] Keep outbound HTTP disabled by default; validate operator target, production HTTPS, signing-secret length, bounded concurrency/timeout and lease-window compatibility.
+- [x] Add timestamped HMAC-SHA256 signatures over the stable event ID, event type and exact stored payload; do not follow redirects or persist remote response text.
+- [x] Add SKIP LOCKED claim, lease-token guarded success/failure, capped retry backoff, final-attempt crash recovery and permanent-failure dead letter handling.
+- [x] Add administrator-only metadata listing and audited dead-letter requeue; requeue state change and operations audit event commit atomically.
+- [x] Add configuration/signature/HTTP behavior tests, MySQL claim/retry/stale-lease/crash tests, dual-projection tests and audited recovery coverage.
+- [ ] Independently implement and security-test a receiver that verifies timestamp/HMAC and durably deduplicates event IDs before enabling any production endpoint.
