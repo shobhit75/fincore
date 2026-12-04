@@ -36,6 +36,13 @@ flowchart LR
 4. MySQL row locks are acquired in ascending ledger-account ID order for two-wallet operations. The process-local in-memory adapter is retained for non-production tests only.
 5. MySQL migrations and the first CI/container scaffolding are registered under `fincore-completed/`.
 
+## Risk and Payment Operations now surfaced in the canonical app
+
+- The Risk page queries `risk.assessments` and calculates explainable, read-only heuristic scores from persisted transfer history; it does not mutate the ledger or automatically block transfers.
+- The Payment Operations page queries `operations.snapshot` and shows internal transfer records, reversal states, active holds, ledger integrity and transactional outbox events.
+- The dashboard distinguishes an event written to the transactional outbox from actual webhook delivery. There is no dispatcher/provider adapter yet.
+- The old `fincore (3)` and `fincoreops` screens are preserved as design/prototype sources; their synthetic fixtures are not presented as live operational facts.
+
 ## Deliberately not claimed as complete
 
 - Project 1 customer UI is not yet using Project 2 identity plus the canonical ledger API.
