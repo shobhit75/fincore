@@ -73,7 +73,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Add MySQL-backed replay-after-logout and expired-session integration coverage.
 - [x] Add owner-scoped active-session inventory, individual other-session revocation and revoke-other-sessions while preserving the current session.
 - [x] Connect the customer security screen to the canonical active-session API; do not imply device/IP/location identification without collected telemetry.
-- [ ] Complete wallet reassignment/recovery, beneficiary verification and customer transfer concurrency test coverage.
+- [ ] Complete CI verification for wallet release/recovery, maker-checker approval, recipient confirmation, consent invalidation and immutable audit triggers.\n- [ ] Add independent identity evidence capture, customer notifications, recovery rate limits and enhanced recovery monitoring.\n- [ ] Complete external-recipient verification, removal/change audit and customer transfer concurrency test coverage.
 - [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
 - [ ] Add payment-provider adapters, verified inbound provider webhooks, settlement/reconciliation, and external refund/dispute lifecycle.
 
