@@ -32,6 +32,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Read-only risk assessments are derived from persisted transfer history with an explicit demo rule version and visible telemetry limitations.
 - [x] Payment Operations snapshot joins internal transfers, reversals, holds, integrity and outbox metadata.
 - [ ] Persist risk assessment decisions/alerts with human-review workflow before any operational action.
+- [x] Add opt-in generic signed transactional outbox delivery with leases, bounded concurrency, exponential retry and dead-letter handling.
 - [ ] Add payment-provider adapters and inbound provider-webhook verification, settlement reconciliation and external refund/dispute lifecycle.
 
 ## API documentation
@@ -90,9 +91,9 @@ The canonical customer portal now provides an active-session inventory, single o
 
 ## Phase 7 runtime readiness notes
 
-The canonical API now has separate liveness and readiness probes. Readiness confirms a live MySQL query, migration history through the persistent-session schema and outbox observability. Pending outbox events remain an informational state; no dispatcher or external-delivery guarantee is implied. Fresh post-merge CI and deployment-specific probe configuration are still required.
+The canonical API has separate liveness and readiness probes. Readiness confirms a live MySQL query, migration history through migration 0007 and visibility into pending/dead-lettered outbox states. The public probe does not expose payloads or counts.
 
 
 ## Phase 8 transactional outbox delivery notes
 
-The generic outbound dispatcher is implemented but remains disabled by default until the operator configures an HTTPS target and signing secret. CI must verify migration 0007, lease/claim concurrency, retry/dead-letter behavior, HMAC request signing, typecheck, build and container build. Receiver-side signature verification and event-ID deduplication are required before enabling delivery to a real endpoint. This does not implement provider rails, inbound webhook verification, settlement, reconciliation, refunds or disputes.
+The generic outbound dispatcher is implemented behind an explicit opt-in flag and remains disabled until a trusted HTTPS receiver and signing secret are configured. Receivers must verify the timestamped HMAC-SHA256 signature and deduplicate by stable event ID because delivery is at-least-once. Migration 0007 persists leases, attempts, retry scheduling and dead-letter state. Provider rails, inbound provider-webhook verification, settlement, reconciliation, refunds and disputes remain release blockers.
