@@ -52,22 +52,30 @@ Status refers to source inspected on the integration branch. A checked item mean
 
 ## Functional integration
 - [x] Canonical operator UI calls ledger procedures for financial reads and mutations.
-- [ ] Connect Project 1 customer portal to Project 2 identity and canonical ledger under ownership checks.
+- [x] Connect the Next.js customer portal to the canonical customer REST API through the allowlisted same-origin BFF and wallet ownership checks.
 - [ ] Move Project 2 identities, sessions, roles and audit trail to persistent storage.
 - [x] Add the persistent one-owner-per-wallet schema and migration.
 - [x] Add explicit administrator-only wallet ownership provisioning.
 - [x] Add authenticated customer tRPC wallet list, balance and statement procedures with owner checks.
 - [x] Add per-user beneficiary registry and require destination registration for customer tRPC transfers.
 - [x] Add customer-scoped REST v1 routes, OpenAPI contract and Postman examples.
-- [ ] Connect Project 1 customer frontend to the customer REST API using the canonical signed-session flow and a same-origin or explicitly trusted deployment topology.
+- [x] Persist canonical API sessions, enforce revocation/expiry on authenticated requests, and revoke the current session on customer logout.
+- [x] Connect the customer frontend to the customer REST API using the canonical signed-session flow and same-origin BFF topology.
 - [x] Separate customer Express REST middleware from administrator-only ledger REST middleware.
 - [x] Reject administrator and cron identities from customer REST and customer tRPC routes.
 - [x] Execute and retain GitHub Actions evidence for the Phase 2 MySQL migration, authorization integration tests, typecheck, production build and container build.
 - [x] Serialize canonical ledger seed initialization across independent DB clients with a MySQL advisory lock after CI exposed a real multi-worker race.
-- [ ] Complete stale-session, wallet reassignment/recovery, beneficiary verification and customer transfer concurrency test coverage.
+- [x] Persist canonical OAuth sessions in MySQL and reject revoked, expired, mismatched and legacy stateless browser JWTs.
+- [x] Add MySQL-backed replay-after-logout and expired-session integration coverage.
+- [ ] Complete wallet reassignment/recovery, beneficiary verification and customer transfer concurrency test coverage.
 - [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
 - [ ] Add payment provider adapters, verified inbound webhooks and a transactional outbox dispatcher.
 
 ## Release gate
 
 FinCore remains an educational prototype until every uncompleted item affecting authorization, durable financial state, provider settlement, observability, recovery and data protection is closed and independently tested. Do not process real money.
+
+
+## Phase 5 session-revocation notes
+
+The canonical OAuth/API session lifecycle now has a persistent MySQL registry and current-session logout revocation. This does not complete the separate legacy identity project's persistence, account-wide logout, device/session management, secret rotation, or operational retention policy. Keep the release gate closed until all other financial, security, recovery and deployment controls are independently verified.
