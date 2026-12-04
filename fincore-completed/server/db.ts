@@ -45,10 +45,12 @@ function createDb(uri: string) {
     Object.assign(pool, { [method]: runWithRetry });
   }
 
+  _pool = pool;
   return drizzle(pool);
 }
 
 let _db: ReturnType<typeof createDb> | null = null;
+let _pool: mysql.Pool | null = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
@@ -134,3 +136,9 @@ export async function getUserByOpenId(openId: string) {
 }
 
 // TODO: add feature queries here as your schema grows.
+
+/** Raw pool access for explicit, multi-statement ledger transactions. */
+export async function getSqlPool(): Promise<mysql.Pool | null> {
+  if (!_pool && process.env.DATABASE_URL) await getDb();
+  return _pool;
+}
