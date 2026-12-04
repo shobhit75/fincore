@@ -9,6 +9,11 @@ vi.mock("../persistent-ledger", () => ({
   persistentLedger: {
     getWalletBalance: vi.fn(),
     createTransfer: vi.fn(),
+    listWalletOwnershipRecoveryRequestsForAdmins: vi.fn(),
+    requestWalletOwnershipRecovery: vi.fn(),
+    approveWalletOwnershipRecovery: vi.fn(),
+    rejectWalletOwnershipRecovery: vi.fn(),
+    listWalletOwnershipEventsForAdmins: vi.fn(),
   },
 }));
 
@@ -49,6 +54,40 @@ describe("canonical REST facade", () => {
       amount: "1.00",
       status: "COMPLETED",
     } as never);
+    vi.mocked(persistentLedger.listWalletOwnershipRecoveryRequestsForAdmins).mockResolvedValue([{
+      requestId: "91",
+      walletId: "wlt_recovery",
+      previousOwnerUserId: 7,
+      previousOwnerName: "Previous owner",
+      targetUserId: 44,
+      targetUserName: "New owner",
+      currentOwnerUserId: 7,
+      currentOwnerName: "Previous owner",
+      requestedByAdminId: 42,
+      requestedByAdminName: "Operations admin",
+      approvedByAdminId: null,
+      approvedByAdminName: null,
+      status: "PENDING_APPROVAL",
+      reason: "Verified account recovery",
+      rejectionReason: null,
+      createdAt: "2026-12-04T09:00:00.000Z",
+      approvedAt: null,
+    }] as never);
+    vi.mocked(persistentLedger.requestWalletOwnershipRecovery).mockResolvedValue({
+      requestId: "92", walletId: "wlt_recovery", previousOwnerUserId: 7, targetUserId: 44, status: "PENDING_APPROVAL",
+    } as never);
+    vi.mocked(persistentLedger.approveWalletOwnershipRecovery).mockResolvedValue({
+      requestId: "91", walletId: "wlt_recovery", status: "PENDING_RECIPIENT_CONFIRMATION",
+    } as never);
+    vi.mocked(persistentLedger.rejectWalletOwnershipRecovery).mockResolvedValue({
+      requestId: "93", walletId: "wlt_recovery", status: "REJECTED",
+    } as never);
+    vi.mocked(persistentLedger.listWalletOwnershipEventsForAdmins).mockResolvedValue([{
+      eventId: "94", walletId: "wlt_recovery", previousOwnerUserId: 7, previousOwnerName: "Previous owner",
+      newOwnerUserId: 44, newOwnerName: "New owner", actorUserId: 42, actorName: "Operations admin",
+      eventType: "RECOVERY_REQUESTED", recoveryRequestId: "92", reason: "Verified account recovery",
+      createdAt: "2026-12-04T09:00:00.000Z",
+    }] as never);
   });
 
   afterAll(async () => {
@@ -62,6 +101,51 @@ describe("canonical REST facade", () => {
     expect(await response.json()).toMatchObject({ data: { walletId: "wlt_anna", available: "90.00" } });
     expect(sdk.authenticateRequest).toHaveBeenCalledTimes(1);
     expect(persistentLedger.getWalletBalance).toHaveBeenCalledWith("wlt_anna");
+  });
+
+  it("derives wallet recovery actors from the signed administrator session", async () => {
+    const queue = await fetch(`${baseUrl}/api/v1/ledger/wallet-ownership/recovery-requests`);
+    expect(queue.status).toBe(200);
+    expect(await queue.json()).toMatchObject({ data: [{ requestId: "91", status: "PENDING_APPROVAL" }] });
+    expect(persistentLedger.listWalletOwnershipRecoveryRequestsForAdmins).toHaveBeenCalledWith();
+
+    const requested = await fetch(`${baseUrl}/api/v1/ledger/wallet-ownership/recovery-requests`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        walletId: "wlt_recovery", targetUserId: 44, reason: "Verified account recovery",
+        actorUserId: 999, requestedByAdminId: 999,
+      }),
+    });
+    expect(requested.status).toBe(201);
+    expect(persistentLedger.requestWalletOwnershipRecovery)
+      .toHaveBeenCalledWith(42, "wlt_recovery", 44, "Verified account recovery");
+
+    const approved = await fetch(`${baseUrl}/api/v1/ledger/wallet-ownership/recovery-requests/91/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ actorUserId: 999 }),
+    });
+    expect(approved.status).toBe(200);
+    expect(persistentLedger.approveWalletOwnershipRecovery).toHaveBeenCalledWith(42, 91);
+
+    const rejected = await fetch(`${baseUrl}/api/v1/ledger/wallet-ownership/recovery-requests/93/reject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "Insufficient supporting evidence", actorUserId: 999 }),
+    });
+    expect(rejected.status).toBe(200);
+    expect(persistentLedger.rejectWalletOwnershipRecovery)
+      .toHaveBeenCalledWith(42, 93, "Insufficient supporting evidence");
+
+    const audit = await fetch(`${baseUrl}/api/v1/ledger/wallet-ownership/events?walletId=wlt_recovery&limit=50`);
+    expect(audit.status).toBe(200);
+    expect(await audit.json()).toMatchObject({ data: [{ eventId: "94", actorUserId: 42 }] });
+    expect(persistentLedger.listWalletOwnershipEventsForAdmins).toHaveBeenCalledWith("wlt_recovery", 50);
+
+    const malformed = await fetch(`${baseUrl}/api/v1/ledger/wallet-ownership/recovery-requests/not-a-number/approve`, { method: "POST" });
+    expect(malformed.status).toBe(400);
+    expect(persistentLedger.approveWalletOwnershipRecovery).toHaveBeenCalledTimes(1);
   });
 
   it("rejects non-administrator users before invoking ledger services", async () => {

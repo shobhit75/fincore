@@ -56,7 +56,38 @@ export type CustomerBeneficiary = {
   walletId: string;
   alias: string;
   currency: string;
-  status: string;
+  status: "PENDING" | "ACTIVE" | "REJECTED";
+  createdAt: string;
+  verifiedAt: string | null;
+};
+
+export type CustomerBeneficiaryRequest = {
+  requestId: string;
+  walletId: string;
+  alias: string;
+  currency: string;
+  requesterName: string;
+  createdAt: string;
+};
+
+export type CustomerOwnershipRecoveryRequest = {
+  requestId: string;
+  walletId: string;
+  previousOwnerUserId: number | null;
+  previousOwnerName: string;
+  requestedByAdminName: string;
+  reason: string;
+  createdAt: string;
+  approvedAt: string | null;
+};
+
+export type CustomerOwnershipEvent = {
+  eventId: string;
+  walletId: string;
+  previousOwnerUserId: number | null;
+  newOwnerUserId: number | null;
+  eventType: string;
+  reason: string;
   createdAt: string;
 };
 
@@ -167,9 +198,62 @@ export function getCustomerBeneficiaries() {
 }
 
 export function addCustomerBeneficiary(input: { walletId: string; alias: string }) {
-  return request<{ walletId: string; alias: string; alreadyAdded: boolean }>(
+  return request<{
+    walletId: string;
+    alias: string;
+    status: "PENDING" | "ACTIVE";
+    alreadyAdded: boolean;
+    alreadyPending: boolean;
+  }>(
     "/api/v1/customer/beneficiaries",
     { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function getCustomerBeneficiaryRequests() {
+  return request<CustomerBeneficiaryRequest[]>("/api/v1/customer/beneficiary-requests");
+}
+
+export function approveCustomerBeneficiaryRequest(requestId: string) {
+  return request<{ requestId: string; walletId: string; status: "ACTIVE"; alreadyProcessed: boolean }>(
+    `/api/v1/customer/beneficiary-requests/${encodeURIComponent(requestId)}/approve`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+}
+
+export function rejectCustomerBeneficiaryRequest(requestId: string) {
+  return request<{ requestId: string; walletId: string; status: "REJECTED"; alreadyProcessed: boolean }>(
+    `/api/v1/customer/beneficiary-requests/${encodeURIComponent(requestId)}/reject`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+}
+
+export function getCustomerOwnershipRecoveryRequests() {
+  return request<CustomerOwnershipRecoveryRequest[]>("/api/v1/customer/wallet-ownership/recovery-requests");
+}
+
+export function getCustomerOwnershipHistory() {
+  return request<CustomerOwnershipEvent[]>("/api/v1/customer/wallet-ownership/history");
+}
+
+export function confirmCustomerOwnershipRecovery(requestId: string) {
+  return request<{ requestId: string; walletId: string; userId: number; completed: boolean }>(
+    `/api/v1/customer/wallet-ownership/recovery-requests/${encodeURIComponent(requestId)}/confirm`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+}
+
+export function declineCustomerOwnershipRecovery(requestId: string, reason: string) {
+  return request<{ requestId: string; walletId: string; status: "REJECTED" }>(
+    `/api/v1/customer/wallet-ownership/recovery-requests/${encodeURIComponent(requestId)}/decline`,
+    { method: "POST", body: JSON.stringify({ reason }) },
+  );
+}
+
+export function releaseCustomerWalletOwnership(walletId: string, reason: string) {
+  return request<{ walletId: string; released: boolean; previousOwnerUserId: number }>(
+    `/api/v1/customer/wallets/${encodeURIComponent(walletId)}/release`,
+    { method: "POST", body: JSON.stringify({ reason }) },
   );
 }
 

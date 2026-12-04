@@ -64,6 +64,20 @@
       "when": 1796410800000,
       "tag": "0008_outbox_recovery_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1796414400000,
+      "tag": "0009_beneficiary_recipient_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1796418000000,
+      "tag": "0010_wallet_ownership_recovery_audit",
+      "breakpoints": true
     }
   ]
 }

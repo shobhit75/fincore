@@ -39,9 +39,10 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
+import WalletOwnershipRecovery from "@/pages/WalletOwnershipRecovery";
 
 type TransferStatus = "completed" | "processing" | "pending" | "cancelled" | "reversed" | "reversal_pending";
-type Section = "overview" | "transfers" | "ledger" | "controls" | "risk" | "operations";
+type Section = "overview" | "transfers" | "ledger" | "controls" | "risk" | "operations" | "ownership";
 
 type Wallet = {
   id: string;
@@ -366,6 +367,7 @@ export default function Home() {
     { id: "controls", label: "Controls", icon: SlidersHorizontal },
     { id: "risk", label: "Risk & analytics", icon: Gauge },
     { id: "operations", label: "Payment operations", icon: CreditCard },
+    ...(currentUserQuery.data?.role === "admin" ? [{ id: "ownership" as const, label: "Wallet recovery", icon: History }] : []),
   ];
 
   return (
@@ -494,6 +496,8 @@ export default function Home() {
               </article>
             </section>
           )}
+
+          {activeSection === "ownership" && <WalletOwnershipRecovery />}
 
           {activeSection === "operations" && (
             <section className="section-page">
