@@ -86,4 +86,38 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
     expect((await persistentLedger.listHolds()).find((item) => item.id === hold.id)?.status).toBe("RELEASED");
   });
 
+  it("derives a read-only risk assessment and payment-operations snapshot from ledger records", async () => {
+    const input = {
+      principalId: `risk-ops-test-${randomUUID()}`,
+      idempotencyKey: `idem-${randomUUID()}`,
+      sourceWalletId: "wlt_anna",
+      destinationWalletId: "wlt_ishaan",
+      amount: "0.0100",
+      reason: "risk and operations integration test",
+    };
+    const transfer = await persistentLedger.createTransfer(input);
+    const beforeIntegrity = await persistentLedger.integrity();
+
+    const assessments = await persistentLedger.listRiskAssessments(100);
+    const assessment = assessments.find((item) => item.transferId === transfer.id);
+    expect(assessment).toBeDefined();
+    expect(assessment?.reference).toBe(transfer.reference);
+    expect(assessment?.ruleVersion).toBe("RV-2026.12-demo");
+    expect(assessment?.score).toBeGreaterThanOrEqual(0);
+    expect(assessment?.score).toBeLessThanOrEqual(1);
+    expect(["LOW", "MEDIUM", "HIGH"]).toContain(assessment?.band);
+    expect(assessment?.limitations.length).toBeGreaterThan(0);
+
+    const snapshot = await persistentLedger.getOperationsSnapshot();
+    expect(snapshot.paymentIntents).toBeGreaterThan(0);
+    expect(snapshot.transfers.some((item) => item.id === transfer.id)).toBe(true);
+    expect(snapshot.recentOutbox.some((event) => event.aggregateId === transfer.id)).toBe(true);
+    expect(snapshot.providerRails).toBe("NOT_CONNECTED");
+    expect(snapshot.webhookDispatcher).toBe("NOT_IMPLEMENTED");
+    expect((await persistentLedger.integrity()).balancedTransactions).toBe(beforeIntegrity.balancedTransactions);
+
+    await persistentLedger.reverseTransfer(transfer.id, "risk and operations test compensation");
+    expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
+  });
+
 });
