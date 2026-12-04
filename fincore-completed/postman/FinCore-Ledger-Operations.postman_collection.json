@@ -131,6 +131,10 @@
     {
       "key": "customerSessionId",
       "value": "replace-with-a-session-id-from-the-list-response"
+    },
+    {
+      "key": "outboxWebhookDeliveryId",
+      "value": ""
     }
   ],
   "item": [
@@ -895,6 +899,36 @@
               }
             ],
             "url": "{{baseUrl}}/api/v1/operations/outbox/deliveries/{{outboxDeliveryId}}/retry",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"{{deadLetterRetryNote}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List signed webhook deliveries",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/outbox/webhook-deliveries"
+          }
+        },
+        {
+          "name": "Retry dead-letter signed webhook delivery",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/outbox/webhook-deliveries/{{outboxWebhookDeliveryId}}/retry",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"note\": \"{{deadLetterRetryNote}}\"\n}",
