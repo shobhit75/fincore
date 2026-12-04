@@ -100,7 +100,7 @@ function mapTransfer(row: TransferRow) {
   };
 }
 
-function requireDb(pool: Pool | null): asserts pool is Pool {
+function requireDb(pool: Pool | null): void {
   if (!pool && process.env.NODE_ENV === "production") {
     throw new Error("DATABASE_URL is required for the production ledger; refusing to use volatile in-memory balances.");
   }
