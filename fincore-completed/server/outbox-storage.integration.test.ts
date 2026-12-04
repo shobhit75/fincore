@@ -96,11 +96,18 @@ describe("transactional outbox storage", () => {
     expect(firstState.dead_lettered_at).toBeNull();
     expect(firstState.next_attempt_at.getTime()).toBeGreaterThan(now.getTime());
 
+    // MySQL TIMESTAMP values have second precision in this schema. Put the
+    // retry time a full second before the simulated claim clock, not 1 ms
+    // before it, so the due check is deterministic across SQL modes/timezones.
     const dueAgain = new Date(now.getTime() + 60_000);
     await getTestPool().execute(
-      "UPDATE outbox_events SET next_attempt_at = ?, locked_until = NULL WHERE id = ?",
-      [new Date(dueAgain.getTime() - 1), id],
+      "UPDATE outbox_events SET next_attempt_at = DATE_SUB(?, INTERVAL 1 SECOND), locked_until = NULL WHERE id = ?",
+      [dueAgain, id],
     );
+    const dueState = await readEvent(id);
+    expect(dueState.attempt_count).toBe(1);
+    expect(dueState.next_attempt_at.getTime()).toBeLessThanOrEqual(dueAgain.getTime());
+
     const secondClaim = (await claimDueOutboxEvents({
       limit: 10,
       leaseMs: 30_000,
