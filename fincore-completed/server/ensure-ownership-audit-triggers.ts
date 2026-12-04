@@ -1,4 +1,4 @@
-import type { RowDataPacket } from "mysql2/promise";
+import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { getSqlPool } from "./db";
 
 const requiredTriggers = [
@@ -39,7 +39,7 @@ function quoteMysqlSchema(value: string): string {
 }
 
 async function restrictRuntimeDatabasePrincipal(
-  connection: Awaited<ReturnType<NonNullable<Awaited<ReturnType<typeof getSqlPool>>>["getConnection"]>>,
+  connection: PoolConnection,
 ): Promise<void> {
   const username = process.env.FINCORE_RUNTIME_DB_USER;
   const host = process.env.FINCORE_RUNTIME_DB_HOST ?? "%";
