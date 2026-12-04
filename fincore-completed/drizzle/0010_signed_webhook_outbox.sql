@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS `outbox_webhook_deliveries` (
+  `id` bigint AUTO_INCREMENT NOT NULL,
+  `outbox_event_id` bigint NOT NULL,
+  `event_type` varchar(96) NOT NULL,
+  `aggregate_id` varchar(96) NOT NULL,
+  `payload` text NOT NULL,
+  `status` enum('PENDING','PROCESSING','SUCCEEDED','DEAD_LETTER') NOT NULL DEFAULT 'PENDING',
+  `attempt_count` int NOT NULL DEFAULT 0,
+  `next_attempt_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `locked_until` timestamp NULL,
+  `lease_token` varchar(64) NULL,
+  `last_error` varchar(64) NULL,
+  `created_at` timestamp NOT NULL DEFAULT (now()),
+  `delivered_at` timestamp NULL,
+  CONSTRAINT `outbox_webhook_deliveries_id` PRIMARY KEY(`id`),
+  CONSTRAINT `outbox_webhook_event_unique` UNIQUE(`outbox_event_id`),
+  INDEX `outbox_webhook_due_idx` (`status`, `next_attempt_at`, `locked_until`, `id`),
+  CONSTRAINT `outbox_webhook_event_fk` FOREIGN KEY (`outbox_event_id`) REFERENCES `outbox_events`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `outbox_webhook_attempts_nonnegative` CHECK (`attempt_count` >= 0)
+);
