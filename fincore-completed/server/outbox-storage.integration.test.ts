@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { getSqlPool } from "./db";
+import { getSqlPool, getUserByOpenId, upsertUser } from "./db";
 import {
   claimDueOutboxEvents,
   markOutboxEventFailed,
   markOutboxEventPublished,
+  requeueDeadLetterOutboxEvent,
 } from "./outbox-storage";
 
 const prefix = `phase8-outbox-test:${randomUUID()}`;
 let pool: Pool | null = null;
+let actorUserId = 0;
+const actorOpenId = `phase9-outbox-admin:${randomUUID()}`;
 
 function getTestPool(): Pool {
   if (!pool) throw new Error("Test MySQL pool is not available");
@@ -44,11 +47,20 @@ describe("transactional outbox storage", () => {
     const configuredPool = await getSqlPool();
     if (!configuredPool) throw new Error("DATABASE_URL is required for outbox integration tests");
     pool = configuredPool;
+    await upsertUser({ openId: actorOpenId, name: "Outbox Recovery Admin", role: "admin" });
+    const actor = await getUserByOpenId(actorOpenId);
+    if (!actor) throw new Error("Outbox recovery actor was not persisted");
+    actorUserId = actor.id;
   });
 
   afterAll(async () => {
     if (!pool) return;
+    await getTestPool().execute(
+      "DELETE FROM outbox_delivery_actions WHERE actor_user_id = ? OR outbox_event_id IN (SELECT id FROM outbox_events WHERE aggregate_id LIKE ?)",
+      [actorUserId, `${prefix}%`],
+    );
     await getTestPool().execute("DELETE FROM outbox_events WHERE aggregate_id LIKE ?", [`${prefix}%`]);
+    if (actorUserId) await getTestPool().execute("DELETE FROM users WHERE id = ?", [actorUserId]);
   });
 
   it("uses SKIP LOCKED and unique lease tokens when two workers race for one row", async () => {
@@ -168,6 +180,68 @@ describe("transactional outbox storage", () => {
     const state = await readEvent(id);
     expect(state.dead_lettered_at).not.toBeNull();
     expect(state.last_error).toBe("MAX_ATTEMPTS_EXHAUSTED");
+  });
+
+  it("requeues a dead-letter event and appends an immutable administrator action", async () => {
+    const id = await insertEvent("manual-recovery");
+    const now = new Date();
+    const claimed = (await claimDueOutboxEvents({
+      limit: 10,
+      leaseMs: 30_000,
+      maxAttempts: 1,
+      now,
+      onlyIds: [id],
+    })).find((event) => event.id === id);
+    expect(claimed).toBeDefined();
+
+    await expect(markOutboxEventFailed(claimed!, {
+      errorCode: "HTTP_503",
+      retryable: true,
+      maxAttempts: 1,
+      now,
+    })).resolves.toBe("dead_lettered");
+
+    const reason = "Receiver was restored and verified for replay";
+    await expect(requeueDeadLetterOutboxEvent(id, actorUserId, reason, new Date(now.getTime() + 1_000)))
+      .resolves.toMatchObject({
+        eventId: id,
+        requeued: true,
+        previousAttemptCount: 1,
+        previousLastError: "HTTP_503",
+      });
+
+    const recovered = await readEvent(id);
+    expect(recovered.dead_lettered_at).toBeNull();
+    expect(recovered.attempt_count).toBe(0);
+    expect(recovered.last_error).toBeNull();
+    expect(recovered.lease_token).toBeNull();
+
+    const [actions] = await getTestPool().query<(RowDataPacket & {
+      action: string;
+      actor_user_id: number;
+      reason: string;
+      previous_attempt_count: number;
+      previous_last_error: string | null;
+    })[]>(
+      "SELECT action, actor_user_id, reason, previous_attempt_count, previous_last_error FROM outbox_delivery_actions WHERE outbox_event_id = ?",
+      [id],
+    );
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({
+      action: "REQUEUED",
+      actor_user_id: actorUserId,
+      reason,
+      previous_attempt_count: 1,
+      previous_last_error: "HTTP_503",
+    });
+
+    await expect(requeueDeadLetterOutboxEvent(id, actorUserId, reason))
+      .rejects.toThrow("Only dead-lettered unpublished events can be requeued");
+    const [actionCount] = await getTestPool().query<(RowDataPacket & { total: number })[]>(
+      "SELECT COUNT(*) AS total FROM outbox_delivery_actions WHERE outbox_event_id = ?",
+      [id],
+    );
+    expect(Number(actionCount[0].total)).toBe(1);
   });
 
   it("dead-letters permanent delivery errors immediately", async () => {
