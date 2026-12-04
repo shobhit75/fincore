@@ -8,7 +8,7 @@ Status reflects the consolidated canonical implementation. A checked item means 
 - [x] Migrations run as a one-shot container before app startup.
 - [x] Run a disposable MySQL backup/restore drill in CI and compare restored user and ledger transaction counts; fresh-host restart persistence still requires the target deployment environment.
 - [x] Run the application container as a non-root user.
-- [ ] Add container image scanning and immutable image promotion.
+- [x] Add Trivy HIGH/CRITICAL vulnerability scans to canonical app and Python risk-service container CI builds; the tag workflow publishes both versioned images. Immutable promotion still depends on release tagging and GHCR policy.
 
 ## Git and CI/CD
 - [x] Work on a dedicated integration branch; preserve main.
@@ -17,7 +17,7 @@ Status reflects the consolidated canonical implementation. A checked item means 
 - [x] k6 public health smoke workflow.
 - [ ] Configure branch protection: PR required, CI required, one approval, stale review dismissal, no force pushes, no direct main pushes.
 - [ ] Add deployment workflow with staging approval, rollback and immutable image tags.
-- [ ] Add dependency update automation and signed release tags.
+- [x] Add Dependabot weekly update coverage for canonical Node app, customer portal, legacy identity API, Python risk service and GitHub Actions. Signed release tags remain a repository-owner policy.
 
 ## Testing
 - [x] Ledger unit tests for balancing, idempotency, holds, reversals and serialized in-memory concurrency.
@@ -44,7 +44,7 @@ Status reflects the consolidated canonical implementation. A checked item means 
 - [x] Add customer REST tests for identity, idempotency, payment, refund, dispute, notification, webhook and admin operations behavior; OpenAPI paths and Postman collection/environment cover the public REST facade.
 
 ## Deployment and incident response
-- [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending and outbox backlog.
+- [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending, outbox backlog, sandbox webhook replay, refunds/disputes, reconciliation exceptions, session revocation and backup/restore.
 - [x] Add `/api/ready` database/migration readiness endpoint and worker/backlog diagnostics.
 - [x] Add request correlation IDs, structured request logs, worker heartbeats, encrypted MySQL backup/restore scripts and a disposable CI restore drill. Alert thresholds, remote retention and external monitoring still require deployment configuration.
 - [x] Exercise encrypted MySQL backup/restore in a disposable CI database and compare critical row counts; formal RPO/RTO targets and off-site retention remain deployment-specific.
