@@ -212,3 +212,28 @@ td strong { display: block; color: var(--ink); font-size: 10px; font-weight: 700
 }
 .posting-credit { background: #c6f36b; }
 .posting-debit { background: #98aeea; }
+
+/* Wallet-hold manager */
+.drawer-section-title {
+  margin: 22px 0 10px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border, rgba(255,255,255,.12));
+  color: var(--foreground, #f4f5f8);
+  font-size: 13px;
+  font-weight: 700;
+}
+.hold-list { display: grid; gap: 10px; }
+.hold-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--border, rgba(255,255,255,.12));
+  border-radius: 12px;
+}
+.hold-row > div { display: grid; min-width: 0; gap: 4px; }
+.hold-row > div strong { color: var(--foreground, #f4f5f8); font-size: 13px; }
+.hold-row > div span { overflow-wrap: anywhere; color: var(--muted, #8b91a3); font-size: 11px; }
+.hold-row > strong { color: var(--foreground, #f4f5f8); font-size: 13px; white-space: nowrap; }
+.hold-row > button { grid-column: 1 / -1; justify-self: start; }
