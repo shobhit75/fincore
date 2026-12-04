@@ -37,6 +37,22 @@ try {
   const recipient = await addSession(state.recipientSessionToken);
   const otherSession = await addSession(state.customerOtherSessionToken);
 
+  // Verify the token itself, the browser cookie jar and the same-origin BFF
+  // separately. This pinpoints auth failures without logging bearer material.
+  const directApiSession = await fetch("http://localhost:3001/api/v1/customer/me", {
+    headers: { Cookie: `webdev_app_session=${state.customerSessionToken}`, Accept: "application/json" },
+    cache: "no-store",
+  });
+  assert.equal(directApiSession.status, 200, "The seeded signed session must authenticate directly against the canonical customer API");
+
+  const storedCustomerCookie = (await customer.context.cookies(portalUrl))
+    .find((cookie) => cookie.name === "webdev_app_session" && cookie.value === state.customerSessionToken);
+  assert.ok(storedCustomerCookie, "Chromium must retain the seeded HttpOnly customer session cookie");
+
+  const bffSession = await customer.page.request.get(`${portalUrl}/api/v1/customer/me`, { cache: "no-store" });
+  assert.equal(bffSession.status(), 200, "The same-origin BFF must forward the browser's HttpOnly customer cookie");
+  console.log("[e2e] Direct API session and browser BFF session both returned HTTP 200.");
+
   await customer.page.goto(`${portalUrl}/dashboard`, { waitUntil: "domcontentloaded" });
   await customer.page.getByRole("heading", { name: "Your wallet, in plain sight." }).waitFor({ timeout: 20_000 });
   await customer.page.getByText(state.customerName, { exact: true }).waitFor();
