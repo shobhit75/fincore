@@ -1201,20 +1201,53 @@ export const persistentLedger = {
     const completed = transfers.filter((transfer) => transfer.status === "COMPLETED");
     const inFlight = transfers.filter((transfer) => ["PENDING", "PROCESSING"].includes(transfer.status));
     const reversed = transfers.filter((transfer) => ["REVERSED", "REVERSAL_PENDING"].includes(transfer.status));
+    let paymentIntentCount = transfers.length;
+    let deliveryPending = outbox.filter((event) => event.status === "PENDING").length;
+    let deliveryDeadLetter = 0;
+    let deliverySucceeded = 0;
+    let workerLastSeenAt: string | null = null;
+    const pool = await acquirePool();
+    if (pool) {
+      const connection = await pool.getConnection();
+      try {
+        const paymentCounts = await rows<RowDataPacket & { total: number }>(
+          connection,
+          "SELECT COUNT(*) AS total FROM payment_intents",
+        );
+        paymentIntentCount = Number(paymentCounts[0]?.total ?? 0);
+        const deliveryCounts = await rows<RowDataPacket & { pending: number; dead_letter: number; succeeded: number }>(
+          connection,
+          "SELECT SUM(status IN ('PENDING','PROCESSING')) AS pending, SUM(status = 'DEAD_LETTER') AS dead_letter, SUM(status = 'SUCCEEDED') AS succeeded FROM outbox_deliveries",
+        );
+        deliveryPending += Number(deliveryCounts[0]?.pending ?? 0);
+        deliveryDeadLetter = Number(deliveryCounts[0]?.dead_letter ?? 0);
+        deliverySucceeded = Number(deliveryCounts[0]?.succeeded ?? 0);
+        const heartbeat = await rows<RowDataPacket & { last_seen: Date | string | null }>(
+          connection,
+          "SELECT MAX(last_seen_at) AS last_seen FROM worker_heartbeats WHERE worker_name LIKE 'fincore-%'",
+        );
+        if (heartbeat[0]?.last_seen) workerLastSeenAt = asIso(heartbeat[0].last_seen);
+      } finally {
+        connection.release();
+      }
+    }
     return {
       asOf: new Date().toISOString(),
-      paymentIntents: transfers.length,
+      paymentIntents: paymentIntentCount,
       completedTransfers: completed.length,
       inFlightTransfers: inFlight.length,
       reversedTransfers: reversed.length,
       completedAmount: formatMoney(completed.reduce((sum, transfer) => sum + parseMoney(transfer.amount), 0n)),
       activeHolds: holds.filter((hold) => hold.status === "ACTIVE").length,
-      outboxPending: outbox.filter((event) => event.status === "PENDING").length,
+      outboxPending: deliveryPending,
+      outboxDeadLetter: deliveryDeadLetter,
+      outboxSucceeded: deliverySucceeded,
+      workerLastSeenAt,
       balancedTransactions: integrity.balancedTransactions,
       postedTransactions: integrity.postedTransactions,
-      providerRails: "NOT_CONNECTED" as const,
-      webhookDispatcher: "NOT_IMPLEMENTED" as const,
-      settlementProcessor: "NOT_CONNECTED" as const,
+      providerRails: "SANDBOX_ONLY" as const,
+      webhookDispatcher: "DURABLE_OUTBOX_WORKER" as const,
+      settlementProcessor: "SANDBOX_RECONCILIATION" as const,
       transfers: transfers.slice(0, 20),
       recentOutbox: outbox.slice(0, 20),
       reversals: reversed.slice(0, 20),
