@@ -182,6 +182,7 @@ export function startOutboxDispatcher(env: Environment = process.env): () => voi
       const events = await claimDueOutboxEvents({
         limit: config.batchSize,
         leaseMs: config.leaseMs,
+        maxAttempts: config.maxAttempts,
       });
       for (const event of events) {
         try {
