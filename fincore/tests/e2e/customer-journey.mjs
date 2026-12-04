@@ -59,7 +59,7 @@ try {
 
   await customer.page.goto(`${portalUrl}/dashboard`, { waitUntil: "domcontentloaded" });
   await customer.page.getByRole("heading", { name: "Your wallet, in plain sight." }).waitFor({ timeout: 20_000 });
-  await customer.page.getByText(state.customerName, { exact: true }).waitFor();
+  await customer.page.getByText(state.customerName, { exact: true }).first().waitFor();
   await customer.page.getByText(state.sourceWalletId, { exact: false }).first().waitFor();
   
   // A distinct browser session for the same customer is independently valid
