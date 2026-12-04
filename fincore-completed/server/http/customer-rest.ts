@@ -22,6 +22,8 @@ const transferSchema = z.object({
 type CustomerPrincipal = {
   id: number;
   role: "user";
+  name?: string | null;
+  email?: string | null;
 };
 
 function respondWithError(response: Response, error: unknown): void {
@@ -82,6 +84,17 @@ customerRestRouter.use((request, response, next) => {
       });
     });
 });
+
+customerRestRouter.get("/customer/me", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  // Expose only the fields needed by the portal; never expose openId or session claims.
+  return {
+    id: String(user.id),
+    displayName: user.name?.trim() || user.email?.split("@")[0] || "Customer",
+    email: user.email ?? null,
+    role: "customer" as const,
+  };
+}));
 
 customerRestRouter.get("/customer/wallets", endpoint(async (_request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
