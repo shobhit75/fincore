@@ -169,7 +169,7 @@ customerRestRouter.get("/customer/beneficiary-requests", endpoint(async (_reques
   return persistentLedger.listBeneficiaryRequestsForUser(user.id);
 }));
 
-const beneficiaryRequestIdSchema = z.string().regex(/^[1-9]\\d*$/).transform(Number)
+const beneficiaryRequestIdSchema = z.string().regex(/^[1-9][0-9]*$/).transform(Number)
   .refine(Number.isSafeInteger, "Beneficiary request ID must be a safe integer");
 
 customerRestRouter.post("/customer/beneficiary-requests/:requestId/approve", endpoint(async (request, response) => {
