@@ -9,6 +9,9 @@ vi.mock("../persistent-ledger", () => ({
   persistentLedger: {
     getWalletBalance: vi.fn(),
     createTransfer: vi.fn(),
+    listRiskAssessments: vi.fn(),
+    assessTransferRisk: vi.fn(),
+    reviewRiskAssessment: vi.fn(),
   },
 }));
 
@@ -41,6 +44,15 @@ describe("canonical REST facade", () => {
       available: "90.00",
       currency: "INR",
     } as never);
+    vi.mocked(persistentLedger.listRiskAssessments).mockResolvedValue([] as never);
+    vi.mocked(persistentLedger.assessTransferRisk).mockResolvedValue({
+      id: "7", transferId: "1", transferReference: "trf_test_1",
+      assessmentStatus: "SUCCEEDED", decision: "REVIEW", score: 40,
+      reviewStatus: "PENDING_REVIEW", isAdvisory: true,
+    } as never);
+    vi.mocked(persistentLedger.reviewRiskAssessment).mockResolvedValue({
+      id: "7", reviewStatus: "APPROVED", reviewedBy: "42", isAdvisory: true,
+    } as never);
     vi.mocked(persistentLedger.createTransfer).mockResolvedValue({
       id: "1",
       reference: "trf_test_1",
@@ -62,6 +74,41 @@ describe("canonical REST facade", () => {
     expect(await response.json()).toMatchObject({ data: { walletId: "wlt_anna", available: "90.00" } });
     expect(sdk.authenticateRequest).toHaveBeenCalledTimes(1);
     expect(persistentLedger.getWalletBalance).toHaveBeenCalledWith("wlt_anna");
+  });
+
+  it("lists persisted risk assessments using administrator authentication", async () => {
+    vi.mocked(persistentLedger.listRiskAssessments).mockResolvedValue([{ id: "7", score: 40 }] as never);
+    const response = await fetch(`${baseUrl}/api/v1/risk/assessments`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: [{ id: "7", score: 40 }] });
+    expect(persistentLedger.listRiskAssessments).toHaveBeenCalledWith(100);
+  });
+
+  it("requires an idempotency key to assess a persisted transfer", async () => {
+    const missing = await fetch(`${baseUrl}/api/v1/ledger/transfers/1/risk-assessments`, { method: "POST" });
+    expect(missing.status).toBe(400);
+    expect(persistentLedger.assessTransferRisk).not.toHaveBeenCalled();
+
+    const response = await fetch(`${baseUrl}/api/v1/ledger/transfers/1/risk-assessments`, {
+      method: "POST",
+      headers: { "Idempotency-Key": "assessment-request-1" },
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ data: { score: 40, decision: "REVIEW", reviewStatus: "PENDING_REVIEW" } });
+    expect(persistentLedger.assessTransferRisk).toHaveBeenCalledWith("1", "assessment-request-1");
+  });
+
+  it("allows an administrator to record an explicit review decision", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/risk/assessments/7/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision: "APPROVED", note: "Reviewed synthetic activity signals" }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { id: "7", reviewStatus: "APPROVED" } });
+    expect(persistentLedger.reviewRiskAssessment).toHaveBeenCalledWith(
+      "7", 42, "APPROVED", "Reviewed synthetic activity signals",
+    );
   });
 
   it("rejects non-administrator users before invoking ledger services", async () => {
