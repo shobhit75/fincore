@@ -62,9 +62,11 @@ The following endpoints are served by a separate router from the administrator l
 | GET | `/api/v1/customer/wallets/{walletId}/statement` | Requires a matching persistent wallet owner record |
 | GET | `/api/v1/customer/beneficiaries` | Lists only the signed-in customer's beneficiaries |
 | POST | `/api/v1/customer/beneficiaries` | Registers an active internal wallet; cannot register one's own wallet |
-| POST | `/api/v1/customer/transfers` | Requires source ownership, destination beneficiary registration, and `Idempotency-Key` |
+| POST | `/api/v1/customer/transfers` | Requires source ownership, destination beneficiary registration, and `Idempotency-Key`; responds only with transfer ID, reference, amount and status |
 
 The `/customer/me` endpoint returns only a minimal profile projection. The `/customer/logout` endpoint clears the browser cookie, but the canonical session is currently a stateless signed JWT: clearing the browser cookie does not invalidate a copied token before its expiry. Server-side revocation/session denylisting remains pending.
+
+The customer transfer-create response is also privacy-limited: it does not return source/destination wallet IDs, ledger transaction IDs, idempotency keys or the free-form reason.
 
 The customer router rejects anonymous sessions, cron identities and administrator identities before calling wallet services. It does not accept `userId`, `principalId` or `ownerUserId` from request bodies. Customer transfer identity is constructed from the authenticated database user returned by the canonical session validator. Unknown and non-owned wallet reads use the same 404 response.
 
