@@ -2,7 +2,7 @@ import { AXIOS_TIMEOUT_MS, COOKIE_NAME, ONE_YEAR_MS, decodeOAuthState } from "@s
 import { ForbiddenError } from "@shared/_core/errors";
 import axios, { type AxiosInstance } from "axios";
 import type { RowDataPacket } from "mysql2/promise";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
@@ -24,7 +24,11 @@ export type SessionPayload = {
   openId: string;
   appId: string;
   name: string;
+  jti?: string;
 };
+
+const hashSessionToken = (token: string): string =>
+  createHash("sha256").update(token, "utf8").digest("hex");
 
 const EXCHANGE_TOKEN_PATH = `/webdev.v1.WebDevAuthPublicService/ExchangeToken`;
 const GET_USER_INFO_PATH = `/webdev.v1.WebDevAuthPublicService/GetUserInfo`;
@@ -180,25 +184,60 @@ class SDKServer {
     );
   }
 
+  async createPersistentSessionToken(
+    openId: string,
+    userId: number,
+    options: { expiresInMs?: number; name?: string } = {},
+  ): Promise<string> {
+    if (!isNonEmptyString(openId)) throw new Error("A valid OAuth subject is required");
+    if (!Number.isSafeInteger(userId) || userId < 1) throw new Error("A valid database user is required");
+
+    const issuedAtSeconds = Math.floor(Date.now() / 1000);
+    const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
+    if (!Number.isSafeInteger(expiresInMs) || expiresInMs <= 0) {
+      throw new Error("Session lifetime must be a positive integer number of milliseconds");
+    }
+    const expirationSeconds = Math.floor((issuedAtSeconds * 1000 + expiresInMs) / 1000);
+    if (expirationSeconds <= issuedAtSeconds) throw new Error("Session lifetime must be at least one second");
+
+    const jti = randomUUID();
+    const token = await this.signSession(
+      { openId, appId: ENV.appId, name: options.name || "", jti },
+      { expiresInMs, issuedAtSeconds, expirationSeconds },
+    );
+
+    // Do not return a browser token until its exact hash and owner are durable.
+    await db.createAuthSession({
+      sessionId: jti,
+      userId,
+      tokenHash: hashSessionToken(token),
+      issuedAt: new Date(issuedAtSeconds * 1000),
+      expiresAt: new Date(expirationSeconds * 1000),
+    });
+    return token;
+  }
+
   async signSession(
     payload: SessionPayload,
-    options: { expiresInMs?: number } = {}
+    options: { expiresInMs?: number; issuedAtSeconds?: number; expirationSeconds?: number } = {}
   ): Promise<string> {
-    const issuedAt = Date.now();
+    const issuedAtSeconds = options.issuedAtSeconds ?? Math.floor(Date.now() / 1000);
     const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
-    const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
+    const expirationSeconds = options.expirationSeconds
+      ?? Math.floor((issuedAtSeconds * 1000 + expiresInMs) / 1000);
     const secretKey = this.getSessionSecret();
 
-    return new SignJWT({
+    const jwt = new SignJWT({
       openId: payload.openId,
       appId: payload.appId,
       name: payload.name,
     })
-      .setJti(randomUUID())
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
-      .setIssuedAt(Math.floor(issuedAt / 1000))
-      .setExpirationTime(expirationSeconds)
-      .sign(secretKey);
+      .setIssuedAt(issuedAtSeconds)
+      .setExpirationTime(expirationSeconds);
+    if (payload.jti) jwt.setJti(payload.jti);
+    else jwt.setJti(randomUUID());
+    return jwt.sign(secretKey);
   }
 
   async verifySession(
@@ -275,26 +314,64 @@ class SDKServer {
     return found.length > 0;
   }
 
-  /** Persistently revoke the current app-issued session before clearing its cookie. */
-  async revokeSession(req: Request): Promise<boolean> {
+  private getRequestToken(req: Request): string | undefined {
     const cookies = this.parseCookies(req.headers.cookie);
-    let token = cookies.get(COOKIE_NAME);
-    if (!token) {
-      const authorization = req.headers.authorization;
-      if (typeof authorization === "string" && authorization.startsWith("Bearer ")) {
-        token = authorization.slice(7);
-      }
-    }
-    if (!token) return false;
+    const cookieToken = cookies.get(COOKIE_NAME);
+    if (cookieToken) return cookieToken;
+    const authorization = req.headers.authorization;
+    return typeof authorization === "string" && authorization.startsWith("Bearer ")
+      ? authorization.slice(7)
+      : undefined;
+  }
+
+  /** Resolve and validate the caller's exact persistent session, without exposing its token. */
+  async getRequestSessionId(req: Request, userId: number): Promise<string> {
+    const token = this.getRequestToken(req);
     const session = await this.verifySession(token);
-    if (!session?.jti || !session.expiresAt) return false;
-    const pool = await db.getSqlPool();
-    if (!pool) throw new Error("Session revocation store is unavailable");
-    await pool.execute(
-      "INSERT INTO session_revocations (jti, open_id, expires_at, revoked_at) VALUES (?, ?, FROM_UNIXTIME(?), NOW()) ON DUPLICATE KEY UPDATE jti = VALUES(jti)",
-      [session.jti, session.openId, session.expiresAt],
-    );
-    return true;
+    if (!token || !session?.jti) throw ForbiddenError("Session is not registered for management");
+    const active = await db.isAuthSessionActive(session.jti, userId, hashSessionToken(token));
+    if (!active) throw ForbiddenError("Session has expired or been revoked");
+    return session.jti;
+  }
+
+  /** List the authenticated customer's own active sessions and mark the current one. */
+  async listRequestSessions(req: Request, userId: number) {
+    const currentSessionId = await this.getRequestSessionId(req, userId);
+    const sessions = await db.listActiveAuthSessionsForUser(userId);
+    return sessions.map((session) => ({
+      ...session,
+      isCurrent: session.sessionId === currentSessionId,
+    }));
+  }
+
+  /** Revoke one other session; the current caller session is deliberately protected. */
+  async revokeOtherRequestSession(
+    req: Request,
+    userId: number,
+    targetSessionId: string,
+  ): Promise<boolean> {
+    const currentSessionId = await this.getRequestSessionId(req, userId);
+    if (targetSessionId === currentSessionId) return false;
+    return db.revokeAuthSessionForUser(userId, targetSessionId);
+  }
+
+  /** Revoke all other sessions while keeping this request's current session active. */
+  async revokeAllOtherRequestSessions(req: Request, userId: number): Promise<number> {
+    const currentSessionId = await this.getRequestSessionId(req, userId);
+    return db.revokeOtherAuthSessionsForUser(userId, currentSessionId);
+  }
+
+  /** Revoke the exact session that authenticated this customer logout request. */
+  async revokeRequestSession(req: Request, userId: number): Promise<boolean> {
+    const token = this.getRequestToken(req);
+    const session = await this.verifySession(token);
+    if (!token || !session?.jti) throw ForbiddenError("Session is not registered for revocation");
+    return db.revokeAuthSession({
+      sessionId: session.jti,
+      userId,
+      tokenHash: hashSessionToken(token),
+      revokedAt: new Date(),
+    });
   }
 
   async authenticateRequest(req: Request): Promise<AuthenticatedUser> {
@@ -360,6 +437,19 @@ class SDKServer {
 
     if (!user) {
       throw ForbiddenError("User not found");
+    }
+
+    if (!session.jti || !sessionToken) {
+      throw ForbiddenError("Session is not registered for revocation");
+    }
+    const activeSession = await db.isAuthSessionActive(
+      session.jti,
+      user.id,
+      hashSessionToken(sessionToken),
+      signedInAt,
+    );
+    if (!activeSession) {
+      throw ForbiddenError("Session has expired or been revoked");
     }
 
     await db.upsertUser({
