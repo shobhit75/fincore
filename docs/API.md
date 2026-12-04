@@ -200,7 +200,7 @@ Administrator-only operations endpoints include:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/v1/operations/refunds` | List persisted refund outcomes |
+| GET | `/api/v1/operations/payment-intents` | List safe payment intent inventory for operations |\n| GET | `/api/v1/operations/refunds` | List persisted refund outcomes |
 | GET | `/api/v1/operations/disputes` | List all dispute cases |
 | GET | `/api/v1/operations/disputes/{id}/events` | Read immutable dispute history |
 | POST | `/api/v1/operations/disputes/{id}/review` | Record an administrator state transition and required note |
