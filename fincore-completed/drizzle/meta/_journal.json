@@ -8,6 +8,20 @@
       "when": 1788785580464,
       "tag": "0000_initial_users",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1796342400000,
+      "tag": "0001_ledger_transfer_engine",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1796342401000,
+      "tag": "0002_ledger_indexes_and_idempotency",
+      "breakpoints": true
     }
   ]
 }
