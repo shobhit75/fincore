@@ -22,8 +22,7 @@ timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 final_file="$BACKUP_DIR/${MYSQL_DATABASE}_${timestamp}.sql.enc"
 temporary_file="$(mktemp "$BACKUP_DIR/.fincore-backup.XXXXXX")"
 checksum_file="${final_file}.sha256"
-temporary_checksum="${temporary_file}.sha256"
-trap 'rm -f "$temporary_file" "$temporary_checksum"' EXIT
+trap 'rm -f "$temporary_file"' EXIT
 
 export MYSQL_PWD="$MYSQL_PASSWORD"
 mysqldump \
@@ -33,9 +32,11 @@ mysqldump \
   | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -md sha256 \
       -pass env:BACKUP_PASSPHRASE -out "$temporary_file"
 
-sha256sum "$temporary_file" > "$temporary_checksum"
 mv "$temporary_file" "$final_file"
-mv "$temporary_checksum" "$checksum_file"
+(
+  cd "$BACKUP_DIR"
+  sha256sum "$(basename "$final_file")" > "$(basename "$checksum_file")"
+)
 chmod 600 "$final_file" "$checksum_file"
 trap - EXIT
 
