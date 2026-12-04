@@ -10,7 +10,6 @@ const databaseUrl = process.env.DATABASE_URL;
 const mysqlContainerId = process.env.MYSQL_CONTAINER_ID;
 const port = Number(process.env.FINCORE_RELIABILITY_PORT ?? "3210");
 const baseUrl = `http://127.0.0.1:${port}`;
-const probeTable = "fincore_reliability_probes";
 const runId = randomUUID();
 const committedId = `${runId}:committed`;
 const uncommittedId = `${runId}:uncommitted`;
@@ -118,10 +117,10 @@ async function verifyProbeRows(expectCommitted, expectUncommitted) {
   const connection = await connectToDatabase();
   try {
     const [rows] = await connection.execute(
-      `SELECT probe_id FROM ${probeTable} WHERE probe_id IN (?, ?)`,
+      "SELECT openId FROM users WHERE openId IN (?, ?)",
       [committedId, uncommittedId],
     );
-    const found = new Set(rows.map((row) => row.probe_id));
+    const found = new Set(rows.map((row) => row.openId));
     assert.equal(found.has(committedId), expectCommitted, "committed probe row must survive database restart");
     assert.equal(found.has(uncommittedId), expectUncommitted, "interrupted transaction must not leave a partial row");
   } finally {
@@ -133,16 +132,9 @@ async function main() {
   console.log("[reliability] Preparing isolated InnoDB restart probes");
   const setup = await connectToDatabase();
   try {
-    await setup.query(
-      `CREATE TABLE IF NOT EXISTS ${probeTable} (
-        probe_id VARCHAR(80) NOT NULL PRIMARY KEY,
-        payload VARCHAR(120) NOT NULL,
-        created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
-      ) ENGINE=InnoDB`,
-    );
     await setup.execute(
-      `INSERT INTO ${probeTable} (probe_id, payload) VALUES (?, ?)`,
-      [committedId, "must survive mysql restart and app restart"],
+      "INSERT INTO users (openId, name) VALUES (?, ?)",
+      [committedId, "FinCore reliability committed probe"],
     );
   } finally {
     await setup.end();
@@ -160,8 +152,8 @@ async function main() {
   });
   await transactionConnection.beginTransaction();
   await transactionConnection.execute(
-    `INSERT INTO ${probeTable} (probe_id, payload) VALUES (?, ?)`,
-    [uncommittedId, "must be rolled back after mysql restart"],
+    "INSERT INTO users (openId, name) VALUES (?, ?)",
+    [uncommittedId, "FinCore reliability uncommitted probe"],
   );
 
   console.log("[reliability] Restarting MySQL while the transaction is uncommitted");
@@ -217,7 +209,7 @@ try {
     const cleanup = await connectToDatabase();
     try {
       await cleanup.execute(
-        `DELETE FROM ${probeTable} WHERE probe_id IN (?, ?)`,
+        "DELETE FROM users WHERE openId IN (?, ?)",
         [committedId, uncommittedId],
       );
     } finally {
