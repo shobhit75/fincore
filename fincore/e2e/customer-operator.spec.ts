@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { createTRPCProxyClient, httpBatchLink } from "@trpc/client";
-import superjson from "superjson";
+import { expect, test, type BrowserContext, type Page } from "playwright/test";
 
 const PORTAL_ORIGIN = "http://localhost:3000";
 const API_ORIGIN = "http://localhost:3001";
@@ -40,7 +38,6 @@ async function loginOperatorDirectly(context: BrowserContext): Promise<Page> {
     name: "__Host-oauth_state",
     value: nonce,
     url: API_ORIGIN,
-    path: "/",
     secure: true,
     sameSite: "None",
     httpOnly: false,
@@ -73,21 +70,31 @@ async function getCustomerId(context: BrowserContext): Promise<number> {
   return userId;
 }
 
-function getTrpcClient(context: BrowserContext) {
-  return createTRPCProxyClient<any>({
-    links: [
-      httpBatchLink({
-        url: `${API_ORIGIN}/api/trpc`,
-        transformer: superjson,
-        headers: async () => {
-          const cookies = await context.cookies();
-          return {
-            cookie: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; "),
-          };
-        },
-      }),
-    ],
-  });
+async function trpcCall(
+  context: BrowserContext,
+  procedure: string,
+  input: unknown,
+  kind: "query" | "mutation",
+): Promise<any> {
+  const cookies = await context.cookies(API_ORIGIN);
+  const cookie = cookies.map((item) => `${item.name}=${item.value}`).join("; ");
+  const headers = { cookie, accept: "application/json", "content-type": "application/json" };
+  const batchInput = JSON.stringify({ "0": { json: input ?? null } });
+  const url = new URL(`/api/trpc/${procedure}`, API_ORIGIN);
+  url.searchParams.set("batch", "1");
+
+  const response = kind === "mutation"
+    ? await context.request.post(url.toString(), { headers, data: batchInput })
+    : await context.request.get(`${url.toString()}&input=${encodeURIComponent(batchInput)}`, { headers });
+  const payload = await response.json() as Array<any>;
+  const first = payload?.[0];
+  if (!response.ok() || first?.error) {
+    const message = first?.error?.json?.message
+      ?? first?.error?.message
+      ?? `tRPC ${procedure} failed with HTTP ${response.status()}`;
+    throw new Error(message);
+  }
+  return first?.result?.data?.json;
 }
 
 test("customer login, recipient-approved transfer, statement and operator reversal", async ({ browser }) => {
@@ -112,21 +119,20 @@ test("customer login, recipient-approved transfer, statement and operator revers
       getCustomerId(customerContext),
       getCustomerId(recipientContext),
     ]);
-    const operatorTrpc = getTrpcClient(operatorContext);
-    await operatorTrpc.administration.walletOwnership.assign.mutate({
+    await trpcCall(operatorContext, "administration.walletOwnership.assign", {
       userId: customerId,
       walletId: "wlt_anna",
       reason: "Playwright E2E customer wallet provisioning",
-    });
-    await operatorTrpc.administration.walletOwnership.assign.mutate({
+    }, "mutation");
+    await trpcCall(operatorContext, "administration.walletOwnership.assign", {
       userId: recipientId,
       walletId: "wlt_rohan",
       reason: "Playwright E2E recipient wallet provisioning",
-    });
+    }, "mutation");
 
     // A valid customer session must not be accepted by administrator procedures.
-    const customerTrpc = getTrpcClient(customerContext);
-    await expect(customerTrpc.operations.snapshot.query()).rejects.toThrow(/required permission/i);
+    await expect(trpcCall(customerContext, "operations.snapshot", null, "query"))
+      .rejects.toThrow(/required permission/i);
 
     await customerPage.goto("/beneficiaries");
     await customerPage.getByLabel("Internal wallet ID").fill("wlt_rohan");
