@@ -189,8 +189,79 @@
       ]
     },
     {
+      "name": "Wallet Ownership Recovery",
+      "description": "Administrator-only maker-checker recovery and immutable ownership audit. The requester must use one administrator session; approve or reject with a different administrator session. After approval, switch to the target customer's customerSessionToken and confirm or decline.",
+      "item": [
+        {
+          "name": "List ownership recovery requests",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/wallet-ownership/recovery-requests"
+          }
+        },
+        {
+          "name": "Request wallet ownership recovery",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"walletId\": \"{{walletId}}\",\n  \"targetUserId\": 44,\n  \"reason\": \"Verified account recovery\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/ledger/wallet-ownership/recovery-requests"
+          }
+        },
+        {
+          "name": "Approve wallet ownership recovery (different admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": "{{baseUrl}}/api/v1/ledger/wallet-ownership/recovery-requests/{{walletOwnershipRecoveryRequestId}}/approve"
+          }
+        },
+        {
+          "name": "Reject wallet ownership recovery (different admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Supporting evidence is incomplete\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/ledger/wallet-ownership/recovery-requests/{{walletOwnershipRecoveryRequestId}}/reject"
+          }
+        },
+        {
+          "name": "List immutable wallet ownership audit events",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/wallet-ownership/events?walletId={{walletId}}&limit=100"
+          }
+        }
+      ]
+    },
+    {
       "name": "Customer Wallet API",
-      "description": "Use a real customer session token in customerSessionToken. The API derives the customer ID from the signed session; do not send a user ID in request bodies. Add a beneficiary request; the destination wallet's authenticated current owner must approve it before a transfer can use that destination. Recipient approval confirms control of the internal FinCore wallet, not real-world identity or bank-account ownership. All operations remain simulated internal-wallet operations.",
+      "description": "Use a real customer session token in customerSessionToken. The API derives the customer ID from the signed session; do not send a user ID in request bodies. Add a beneficiary request; the destination wallet's authenticated current owner must approve it before a transfer can use that destination. Recipient approval confirms control of the internal FinCore wallet, not real-world identity or bank-account ownership. All operations remain simulated internal-wallet operations. Customers can confirm or decline only recovery requests approved for their own account. Voluntary release is restricted to zero-balance wallets with no active holds or in-flight transfers.",
       "auth": {
         "type": "bearer",
         "bearer": [
@@ -322,6 +393,71 @@
             "url": "{{baseUrl}}/api/v1/customer/transfers"
           },
           "description": "The destination must have an ACTIVE beneficiary consent request. First register the destination, then have its authenticated owner approve the pending request."
+        },
+        {
+          "name": "List wallet recovery offers for me",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/wallet-ownership/recovery-requests"
+          }
+        },
+        {
+          "name": "Confirm wallet ownership recovery",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": "{{baseUrl}}/api/v1/customer/wallet-ownership/recovery-requests/{{walletOwnershipRecoveryRequestId}}/confirm"
+          }
+        },
+        {
+          "name": "Decline wallet ownership recovery",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"I did not request this wallet\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/customer/wallet-ownership/recovery-requests/{{walletOwnershipRecoveryRequestId}}/decline"
+          }
+        },
+        {
+          "name": "List my ownership history",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/wallet-ownership/history"
+          }
+        },
+        {
+          "name": "Release an empty wallet",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Closing an empty wallet\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/customer/wallets/{{customerWalletId}}/release"
+          }
         },
         {
           "name": "List my active sessions",
