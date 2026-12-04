@@ -46,7 +46,7 @@ jobs:
       DATABASE_URL: mysql://fincore:fincore_test@127.0.0.1:3306/fincore_test
       NODE_ENV: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with:
           version: 10.34.5
@@ -173,7 +173,7 @@ jobs:
       APP_SECRET: fincore-ci-secret-that-is-longer-than-thirty-two-bytes
       CORS_ORIGINS: http://localhost:3000
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
