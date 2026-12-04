@@ -14,15 +14,22 @@ if [[ ! "$RESTORE_DATABASE" =~ ^[A-Za-z0-9_]+$ ]]; then
   echo "RESTORE_DATABASE may contain only letters, digits and underscores." >&2
   exit 2
 fi
+if [[ "$RESTORE_DATABASE" == "$MYSQL_DATABASE" ]]; then
+  echo "RESTORE_DATABASE must differ from MYSQL_DATABASE." >&2
+  exit 2
+fi
 
 export MYSQL_PWD="$MYSQL_PASSWORD"
 mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" \
-  -e "CREATE DATABASE IF NOT EXISTS `$RESTORE_DATABASE` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
+  -e "CREATE DATABASE IF NOT EXISTS $RESTORE_DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
 
-BACKUP_DIR="${BACKUP_DIR:-$(mktemp -d)}"
 created_temp_dir=0
-if [[ ! -d "$BACKUP_DIR" ]]; then mkdir -p "$BACKUP_DIR"; fi
-if [[ -z "${BACKUP_DIR:-}" ]]; then created_temp_dir=1; fi
+if [[ -z "${BACKUP_DIR:-}" ]]; then
+  BACKUP_DIR="$(mktemp -d)"
+  created_temp_dir=1
+else
+  mkdir -p "$BACKUP_DIR"
+fi
 trap 'if [[ "$created_temp_dir" == "1" ]]; then rm -rf "$BACKUP_DIR"; fi' EXIT
 
 before_users="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM users")"
