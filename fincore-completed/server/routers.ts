@@ -57,6 +57,7 @@ export const appRouter = router({
     hold: adminProcedure.input(z.object({ walletId: z.string().min(1), amount: z.union([z.string(), z.number()]), reason: z.string().max(255).optional() })).mutation(async ({ input }) => {
       try { return await persistentLedger.createHold(input.walletId, input.amount, input.reason); } catch (error) { return domainError(error); }
     }),
+    holds: adminProcedure.query(async () => persistentLedger.listHolds()),
     releaseHold: adminProcedure.input(z.object({ id: z.string().min(1) })).mutation(async ({ input }) => {
       try { return await persistentLedger.releaseHold(input.id); } catch (error) { return domainError(error); }
     }),
