@@ -1,6 +1,6 @@
 # ADR 0002: Customer wallet authorization and internal beneficiaries
 
-- Status: Recipient-consent flow implemented on `work/beneficiary-recipient-consent`; CI verification pending
+- Status: Implemented and CI-verified on PR #41; integration merge and review pending
 - Date: 2026-12-04
 - Scope: Customer-facing wallet reads and internal transfers in `fincore-completed/`
 
@@ -32,7 +32,7 @@ Beneficiary registration is a request initiated by the sender. The current recip
 - MySQL integration tests create isolated users and wallets; exercise competing ownership assignment, owner/non-owner reads, self-beneficiary rejection, pending beneficiary request, rejection, resubmission, recipient-only approval, beneficiary-required transfer, a successful transfer, reversal and ledger integrity.\n- REST and tRPC tests verify beneficiary-request review is scoped to the authenticated recipient owner; OpenAPI and Postman document the approval workflow.
 - CI now includes `integration/**` as pull-request base branches, so the existing assurance PR targeting the integration branch is eligible for the CI workflow.
 
-These tests and migrations have been added to the repository, but have not yet been executed in this environment. A green CI run and disposable MySQL migration run remain merge gates.
+GitHub Actions run [47377708834](https://github.com/shobhit75/fincore/actions/runs/47377708834) passed migration, typecheck, full Vitest/MySQL integration suite, production build, Docker Compose validation and container build. The identity API security suite and separate customer portal typecheck/production build also passed. Review and integration merge remain pending.
 
 ## Consequences and open work
 
