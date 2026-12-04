@@ -12,7 +12,7 @@ services:
     ports:
       - "127.0.0.1:${MYSQL_EXPOSED_PORT:-3306}:3306"
     healthcheck:
-      test: ["CMD-SHELL", "mysql --protocol=TCP -h 127.0.0.1 -uroot -p$MYSQL_ROOT_PASSWORD -e 'SELECT 1' --silent >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "mysql --protocol=TCP -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" -e 'SELECT 1' --silent >/dev/null 2>&1"]
       interval: 5s
       timeout: 5s
       retries: 30
