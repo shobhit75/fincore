@@ -32,7 +32,10 @@ export const appRouter = router({
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
     logout: publicProcedure.mutation(async ({ ctx }) => {
-      const revoked = await sdk.revokeSession(ctx.req);
+      if (!ctx.user || !Number.isSafeInteger(ctx.user.id) || ctx.user.id < 1) {
+        throw new TRPCError({ code: "UNAUTHORIZED", message: "A valid signed-in session is required" });
+      }
+      const revoked = await sdk.revokeRequestSession(ctx.req, ctx.user.id);
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       return { success: true, revoked } as const;
