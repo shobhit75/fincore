@@ -14,7 +14,7 @@ export type PersistedTestWebhookEvent = {
   receivedAt: Date;
 };
 
-export type TestWebhookPersistResult = "inserted" | "duplicate";
+export type TestWebhookPersistResult = "inserted" | "duplicate" | "conflict";
 
 export type SignedWebhookTestReceiver = {
   url: string;
@@ -183,7 +183,8 @@ export async function startSignedWebhookTestReceiver(options: {
       }
 
       if (result === "inserted") respond(response, 202, { accepted: true });
-      else respond(response, 200, { accepted: true, duplicate: true });
+      else if (result === "duplicate") respond(response, 200, { accepted: true, duplicate: true });
+      else respond(response, 409, { error: "IDEMPOTENCY_CONFLICT" });
     })().catch(() => {
       if (response.headersSent) response.destroy();
       else respond(response, 400, { error: "INVALID_REQUEST" });
