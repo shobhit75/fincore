@@ -61,7 +61,7 @@ describe("API documentation artifacts", () => {
       expect(operation.responses["401"], `Missing unauthenticated response: ${method} ${path}`).toBeDefined();
       expect(operation.responses["403"], `Missing forbidden response: ${method} ${path}`).toBeDefined();
 
-      const pathParameters = [...path.matchAll(/\\{([^}]+)\\}/g)].map((match) => match[1]);
+      const pathParameters = [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]);
       const documentedPathParameters = (operation.parameters ?? [])
         .filter((parameter: { in?: string }) => parameter.in === "path")
         .map((parameter: { name: string }) => parameter.name);
