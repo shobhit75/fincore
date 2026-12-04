@@ -7,6 +7,7 @@ services:
       MYSQL_USER: ${MYSQL_USER:-fincore}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_ROOT_HOST: "%"
     volumes:
       - fincore_mysql:/var/lib/mysql
     ports:
@@ -26,7 +27,8 @@ services:
     command: ["pnpm", "db:migrate"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: mysql://${MYSQL_USER:-fincore}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
+      # Only this one-shot service receives DDL/trigger-creation privileges.
+      DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
     depends_on:
       db:
         condition: service_healthy
