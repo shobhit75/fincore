@@ -68,7 +68,11 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership recovery and immutab
         "SELECT id FROM ledger_accounts WHERE wallet_id = ? LIMIT 1",
         [sourceWalletId],
       );
-      if (!cashRows[0] || !sourceRows[0]) throw new Error("Test recovery ledger accounts were not created");
+      const [forcedRows] = await connection.query<(RowDataPacket & { id: number })[]>(
+        "SELECT id FROM ledger_accounts WHERE wallet_id = ? LIMIT 1",
+        [forcedWalletId],
+      );
+      if (!cashRows[0] || !sourceRows[0] || !forcedRows[0]) throw new Error("Test recovery ledger accounts were not created");
       const seedReference = `recovery_seed_${suffix}`;
       const [seed] = await connection.execute<ResultSetHeader>(
         "INSERT INTO ledger_transactions (reference, transaction_type, status, currency, created_at, posted_at) VALUES (?, 'SEED', 'POSTED', 'INR', NOW(), NOW())",
@@ -77,6 +81,15 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership recovery and immutab
       await connection.execute(
         "INSERT INTO ledger_entries (transaction_id, account_id, entry_type, amount, created_at) VALUES (?, ?, 'DEBIT', '20.0000', NOW()), (?, ?, 'CREDIT', '20.0000', NOW())",
         [seed.insertId, cashRows[0].id, seed.insertId, sourceRows[0].id],
+      );
+      const forcedSeedReference = `recovery_forced_seed_${suffix}`;
+      const [forcedSeed] = await connection.execute<ResultSetHeader>(
+        "INSERT INTO ledger_transactions (reference, transaction_type, status, currency, created_at, posted_at) VALUES (?, 'SEED', 'POSTED', 'INR', NOW(), NOW())",
+        [forcedSeedReference],
+      );
+      await connection.execute(
+        "INSERT INTO ledger_entries (transaction_id, account_id, entry_type, amount, created_at) VALUES (?, ?, 'DEBIT', '5.0000', NOW()), (?, ?, 'CREDIT', '5.0000', NOW())",
+        [forcedSeed.insertId, cashRows[0].id, forcedSeed.insertId, forcedRows[0].id],
       );
       await connection.commit();
     } catch (error) {
@@ -160,10 +173,14 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership recovery and immutab
     // A separate wallet exercises administrator-authorized recovery while the
     // previous owner is still recorded. No old-owner release is required, but
     // maker-checker review and target confirmation are still mandatory.
+    const forcedHold = await persistentLedger.createHold(forcedWalletId, "1.00", "Recovery must wait for active holds");
     const forcedRequest = await persistentLedger.requestWalletOwnershipRecovery(
       adminMakerId, forcedWalletId, forcedNewOwnerId, "Previous owner cannot complete recovery",
     );
     await persistentLedger.approveWalletOwnershipRecovery(adminCheckerId, Number(forcedRequest.requestId));
+    await expect(persistentLedger.confirmWalletOwnershipRecoveryForUser(forcedNewOwnerId, Number(forcedRequest.requestId)))
+      .rejects.toMatchObject({ code: "CONFLICT", message: "Wallet ownership cannot change while active funds holds remain" });
+    await persistentLedger.releaseHold(forcedHold.id);
     await persistentLedger.confirmWalletOwnershipRecoveryForUser(forcedNewOwnerId, Number(forcedRequest.requestId));
     await expect(persistentLedger.getWalletBalanceForUser(oldOwnerId, forcedWalletId))
       .rejects.toMatchObject({ code: "NOT_FOUND" });
