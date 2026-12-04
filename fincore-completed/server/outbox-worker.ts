@@ -85,7 +85,7 @@ async function recipientsForDelivery(connection: PoolConnection, type: string, a
   if (type === "transfer.completed") {
     await addOwners(asString(payload.sourceWalletId));
     await addOwners(asString(payload.destinationWalletId));
-  } else if (type === "wallet.deposit.completed" || type === "refund.completed") {
+  } else if (type === "wallet.deposit.completed" || type === "wallet.deposit.failed" || type === "refund.completed") {
     const userId = asString(payload.userId);
     if (userId && Number.isInteger(Number(userId)) && Number(userId) > 0) userIds.add(Number(userId));
     else await addOwners(asString(payload.walletId));
@@ -120,6 +120,7 @@ function notificationFor(type: string, payload: Record<string, unknown>, aggrega
   const amount = asString(payload.amount);
   if (type === "transfer.completed") return { title: "Transfer completed", body: `Transfer ${reference}${amount ? ` for INR ${amount}` : ""} has been posted to the ledger.` };
   if (type === "wallet.deposit.completed") return { title: "Wallet funded", body: `Sandbox payment ${reference}${amount ? ` for INR ${amount}` : ""} has been credited to your wallet.` };
+  if (type === "wallet.deposit.failed") return { title: "Top-up not completed", body: `Sandbox payment ${reference}${amount ? ` for INR ${amount}` : ""} was not completed. No wallet credit was posted.` };
   if (type === "refund.completed") return { title: "Refund completed", body: `Wallet refund ${reference}${amount ? ` for INR ${amount}` : ""} has been posted.` };
   if (type === "dispute.opened") return { title: "Dispute received", body: `Your dispute ${reference} has been recorded for administrator review.` };
   if (type === "dispute.resolved" || type === "dispute.rejected") return { title: "Dispute updated", body: `Dispute ${reference} status: ${String(payload.status ?? type.slice("dispute.".length)).toUpperCase()}.` };
@@ -131,10 +132,10 @@ function notificationFor(type: string, payload: Record<string, unknown>, aggrega
 }
 
 async function consumeDelivery(pool: Pool, delivery: DeliveryRow, workerId: string): Promise<void> {
-  const payload = safeJson(delivery.payload);
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    const payload = safeJson(delivery.payload);
     const users = await recipientsForDelivery(connection, delivery.event_type, delivery.aggregate_id, payload);
     const message = notificationFor(delivery.event_type, payload, delivery.aggregate_id);
     for (const userId of users) {
