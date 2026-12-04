@@ -54,7 +54,6 @@ export type CustomerBeneficiary = {
 };
 
 export type CustomerPaymentIntent = {
-  id: string;
   reference: string;
   walletId: string;
   provider: "sandbox";
