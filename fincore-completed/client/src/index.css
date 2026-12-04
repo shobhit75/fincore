@@ -237,3 +237,44 @@ td strong { display: block; color: var(--ink); font-size: 10px; font-weight: 700
 .hold-row > div span { overflow-wrap: anywhere; color: var(--muted, #8b91a3); font-size: 11px; }
 .hold-row > strong { color: var(--foreground, #f4f5f8); font-size: 13px; white-space: nowrap; }
 .hold-row > button { grid-column: 1 / -1; justify-self: start; }
+
+
+/* Persisted risk assessment review controls. */
+.risk-review-actions {
+  display: grid;
+  min-width: 190px;
+  gap: 7px;
+}
+.risk-review-actions input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 10px;
+}
+.risk-review-actions input:focus {
+  outline: 2px solid rgba(145, 181, 92, .28);
+  border-color: #9ab86c;
+}
+.risk-review-buttons {
+  display: flex;
+  gap: 6px;
+}
+.risk-review-buttons .button {
+  min-height: 30px;
+  padding: 6px 9px;
+  font-size: 9px;
+}
+.risk-review-actions .button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.risk-status-detail {
+  display: block;
+  margin-top: 4px;
+  color: #9aa4a8;
+  font-size: 9px;
+}
