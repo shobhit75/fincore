@@ -35,7 +35,10 @@ flowchart LR
 3. The SQL ledger service commits the ledger transaction, debit/credit entries, transfer, idempotency response and outbox event in the same SQL transaction.
 4. MySQL row locks are acquired in ascending ledger-account ID order for two-wallet operations. The process-local in-memory adapter is retained for non-production tests only.
 5. MySQL migrations and the first CI/container scaffolding are registered under `fincore-completed/`.
-6. Migration `0004_wallet_ownership.sql` and the Drizzle `walletOwners` model now provide a persistent, one-owner-per-wallet relation. No demo wallet is auto-assigned; customer routes remain disabled until ownership-aware service checks and provisioning are implemented.
+6. Migration `0004_wallet_ownership.sql` and the Drizzle `walletOwners` model provide a persistent, one-owner-per-wallet relation. No demo wallet is auto-assigned.
+7. Customer tRPC procedures now list only the authenticated user's wallets and enforce source-wallet ownership for balance, statement and transfer operations. Ownership failures return a non-enumerating not-found result.
+8. Administrator-only `administration.walletOwnership.assign` provisions explicit wallet ownership; competing assignments serialize on the wallet account row and cannot silently transfer ownership.
+9. Migration `0005_wallet_beneficiaries.sql` adds a per-user internal recipient registry. Customer transfers are rejected unless the destination was registered as a beneficiary by that same user.
 
 ## Risk and Payment Operations now surfaced in the canonical app
 
@@ -51,11 +54,19 @@ flowchart LR
 - This is only the persistence foundation. It does not yet provide customer access or replace the administrator-only route guards.
 - See [ADR 0001](decisions/0001-wallet-ownership.md) for the security rules and rollout gate.
 
+## Customer authorization added in Phase 2
+
+- The canonical tRPC API exposes `wallet.list`, `wallet.balance`, `wallet.statement`, `wallet.beneficiaries`, `wallet.addBeneficiary` and `wallet.transfer` to authenticated customers.
+- User IDs come from the verified session context. A caller cannot choose the owner ID in request input.
+- Balance and statement queries require a persistent owner mapping. Transfers require both source-wallet ownership and an explicit beneficiary record for the destination, with financial writes remaining in the SQL transaction.
+- Beneficiary and ownership provisioning fail closed when `DATABASE_URL` is unavailable; customer routes do not fall back to the volatile demo ledger.
+- MySQL integration tests were added for competing ownership assignments, cross-user denial, beneficiary registration, customer transfer, compensating reversal and ledger balance. These tests have not yet been executed in this environment.
+
 ## Deliberately not claimed as complete
 
 - Project 1 customer UI is not yet using Project 2 identity plus the canonical ledger API.
 - Project 2 identity sessions are not yet shared with the canonical platform OAuth/tRPC service. Project 2's user, role, wallet and audit data remain process-local.
-- Ledger endpoints are currently administrator-only. Customer ownership-based access must be implemented before customer transfers are enabled.
+- Customer ownership-based access now exists on tRPC, but Project 1 customer portal wiring and customer REST v1 routes are pending.
 - Risk/Analytics and Payment Operations are not yet reading shared ledger, payment-intent, webhook, settlement, dispute and reconciliation tables.
 - There is no real payment-provider adapter, webhook signature verification flow, settlement worker, refund/dispute processing service or outbox dispatcher in the canonical app.
 - A production database permission model that prevents direct mutation/deletion of posted ledger entries still needs deployment-specific configuration and verification.
