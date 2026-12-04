@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { persistentLedger } from "./persistent-ledger";
 
 const databaseAvailable = Boolean(process.env.DATABASE_URL);
@@ -86,7 +86,7 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
     expect((await persistentLedger.listHolds()).find((item) => item.id === hold.id)?.status).toBe("RELEASED");
   });
 
-  it("derives a read-only risk assessment and payment-operations snapshot from ledger records", async () => {
+  it("persists advisory risk assessments idempotently without changing ledger balances and records a human review", async () => {
     const input = {
       principalId: `risk-ops-test-${randomUUID()}`,
       idempotencyKey: `idem-${randomUUID()}`,
@@ -97,27 +97,115 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
     };
     const transfer = await persistentLedger.createTransfer(input);
     const beforeIntegrity = await persistentLedger.integrity();
+    const beforeSource = await persistentLedger.getWalletBalance(input.sourceWalletId);
+    const beforeDestination = await persistentLedger.getWalletBalance(input.destinationWalletId);
 
-    const assessments = await persistentLedger.listRiskAssessments(100);
-    const assessment = assessments.find((item) => item.transferId === transfer.id);
-    expect(assessment).toBeDefined();
-    expect(assessment?.reference).toBe(transfer.reference);
-    expect(assessment?.ruleVersion).toBe("RV-2026.12-demo");
-    expect(assessment?.score).toBeGreaterThanOrEqual(0);
-    expect(assessment?.score).toBeLessThanOrEqual(1);
-    expect(["LOW", "MEDIUM", "HIGH"]).toContain(assessment?.band);
-    expect(assessment?.limitations.length).toBeGreaterThan(0);
+    const originalUrl = process.env.RISK_SERVICE_URL;
+    const originalKey = process.env.RISK_SERVICE_API_KEY;
+    process.env.RISK_SERVICE_URL = "http://risk.test";
+    process.env.RISK_SERVICE_API_KEY = "risk-integration-test-key";
+    const fetchMock = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({
+        customer_reference: request.customer_reference,
+        transfer_reference: request.transfer_reference,
+        amount: request.amount,
+        currency: "INR",
+        score: 40,
+        decision: "REVIEW",
+        reasons: [{ code: "HIGH_TRANSACTION_VELOCITY", description: "Integration test signal", points: 40 }],
+        ruleset_version: "integration-test-v1",
+        is_advisory: true,
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
 
-    const snapshot = await persistentLedger.getOperationsSnapshot();
-    expect(snapshot.paymentIntents).toBeGreaterThan(0);
-    expect(snapshot.transfers.some((item) => item.id === transfer.id)).toBe(true);
-    expect(snapshot.recentOutbox.some((event) => event.aggregateId === transfer.id)).toBe(true);
-    expect(snapshot.providerRails).toBe("NOT_CONNECTED");
-    expect(snapshot.webhookDispatcher).toBe("NOT_IMPLEMENTED");
-    expect((await persistentLedger.integrity()).balancedTransactions).toBe(beforeIntegrity.balancedTransactions);
+    try {
+      const assessment = await persistentLedger.assessTransferRisk(transfer.id, `risk-request-${randomUUID()}`);
+      expect(assessment).toMatchObject({
+        transferId: transfer.id,
+        transferReference: transfer.reference,
+        amount: "0.01",
+        score: 40,
+        decision: "REVIEW",
+        assessmentStatus: "SUCCEEDED",
+        reviewStatus: "PENDING_REVIEW",
+        rulesetVersion: "integration-test-v1",
+        isAdvisory: true,
+      });
+      expect(assessment.customerReference).toMatch(/^customer_\\d+$/);
+      expect(assessment.reasons).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      const assessments = await persistentLedger.listRiskAssessments(100);
+      expect(assessments.find((item) => item.id === assessment.id)).toMatchObject({
+        transferId: transfer.id,
+        assessmentStatus: "SUCCEEDED",
+        reviewStatus: "PENDING_REVIEW",
+      });
+
+      const reviewed = await persistentLedger.reviewRiskAssessment(
+        assessment.id, 1, "APPROVED", "Reviewed synthetic risk indicators",
+      );
+      expect(reviewed.reviewStatus).toBe("APPROVED");
+      expect(reviewed.reviewedBy).toBe("1");
+      expect(reviewed.reviewNote).toBe("Reviewed synthetic risk indicators");
+
+      const snapshot = await persistentLedger.getOperationsSnapshot();
+      expect(snapshot.paymentIntents).toBeGreaterThan(0);
+      expect(snapshot.transfers.some((item) => item.id === transfer.id)).toBe(true);
+      expect(snapshot.recentOutbox.some((event) => event.aggregateId === transfer.id)).toBe(true);
+      expect(snapshot.providerRails).toBe("NOT_CONNECTED");
+      expect(snapshot.webhookDispatcher).toBe("NOT_IMPLEMENTED");
+      expect((await persistentLedger.integrity()).balancedTransactions).toBe(beforeIntegrity.balancedTransactions);
+      expect((await persistentLedger.getWalletBalance(input.sourceWalletId)).ledger).toBe(beforeSource.ledger);
+      expect((await persistentLedger.getWalletBalance(input.destinationWalletId)).ledger).toBe(beforeDestination.ledger);
+    } finally {
+      vi.unstubAllGlobals();
+      if (originalUrl === undefined) delete process.env.RISK_SERVICE_URL;
+      else process.env.RISK_SERVICE_URL = originalUrl;
+      if (originalKey === undefined) delete process.env.RISK_SERVICE_API_KEY;
+      else process.env.RISK_SERVICE_API_KEY = originalKey;
+    }
 
     await persistentLedger.reverseTransfer(transfer.id, "risk and operations test compensation");
     expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
+  });
+
+  it("persists a visible failure record when FastAPI is unavailable instead of affecting the transfer", async () => {
+    const transfer = await persistentLedger.createTransfer({
+      principalId: `risk-failure-test-${randomUUID()}`,
+      idempotencyKey: `idem-${randomUUID()}`,
+      sourceWalletId: "wlt_anna",
+      destinationWalletId: "wlt_rohan",
+      amount: "0.0100",
+    });
+    const originalUrl = process.env.RISK_SERVICE_URL;
+    const originalKey = process.env.RISK_SERVICE_API_KEY;
+    process.env.RISK_SERVICE_URL = "http://risk.test";
+    process.env.RISK_SERVICE_API_KEY = "risk-integration-test-key";
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network unavailable")));
+    try {
+      const before = await persistentLedger.integrity();
+      const failed = await persistentLedger.assessTransferRisk(transfer.id, `risk-failure-${randomUUID()}`);
+      expect(failed).toMatchObject({
+        transferId: transfer.id,
+        assessmentStatus: "FAILED",
+        score: null,
+        decision: null,
+        reviewStatus: "REQUIRES_RETRY",
+        errorCode: "RISK_SERVICE_UNAVAILABLE",
+      });
+      expect((await persistentLedger.getTransfer(transfer.id)).status).toBe("COMPLETED");
+      expect((await persistentLedger.integrity()).balancedTransactions).toBe(before.balancedTransactions);
+    } finally {
+      vi.unstubAllGlobals();
+      if (originalUrl === undefined) delete process.env.RISK_SERVICE_URL;
+      else process.env.RISK_SERVICE_URL = originalUrl;
+      if (originalKey === undefined) delete process.env.RISK_SERVICE_API_KEY;
+      else process.env.RISK_SERVICE_API_KEY = originalKey;
+    }
+    await persistentLedger.reverseTransfer(transfer.id, "risk failure integration compensation");
   });
 
 });
