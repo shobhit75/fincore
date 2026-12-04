@@ -5,10 +5,14 @@ import { persistentLedger } from "../persistent-ledger";
 import { sdk } from "../_core/sdk";
 import { getSessionCookieOptions } from "../_core/cookies";
 import { COOKIE_NAME } from "../../shared/const";
+import { paymentService } from "../payment-service";
 
 export const customerRestRouter = Router();
 
 const walletIdSchema = z.string().trim().min(1).max(64);
+const paymentIntentSchema = z.object({
+  amount: z.string().trim().min(1).max(32),
+}).strict();
 const beneficiarySchema = z.object({
   walletId: walletIdSchema,
   alias: z.string().trim().min(1).max(80),
@@ -124,6 +128,27 @@ customerRestRouter.get("/customer/wallets/:walletId/statement", endpoint(async (
   const walletId = walletIdSchema.parse(request.params.walletId);
   return persistentLedger.getStatementForUser(user.id, walletId);
 }));
+
+customerRestRouter.get("/customer/wallets/:walletId/payment-intents", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const walletId = walletIdSchema.parse(request.params.walletId);
+  const items = await paymentService.listPaymentIntents(user.id, walletId);
+  // A customer may see their provider reference, but never the internal SQL ledger transaction ID.
+  return items.map(({ ledgerTransactionId: _ledgerTransactionId, ...item }) => item);
+}));
+
+customerRestRouter.post("/customer/wallets/:walletId/payment-intents", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const walletId = walletIdSchema.parse(request.params.walletId);
+  const body = paymentIntentSchema.parse(request.body);
+  const idempotencyKey = request.header("Idempotency-Key")?.trim();
+  if (!idempotencyKey || idempotencyKey.length > 255) {
+    throw new LedgerError("VALIDATION", "A valid Idempotency-Key header is required");
+  }
+  const created = await paymentService.createPaymentIntent(user.id, walletId, body.amount, idempotencyKey);
+  const { ledgerTransactionId: _ledgerTransactionId, ...customerView } = created;
+  return customerView;
+}, 201));
 
 customerRestRouter.get("/customer/transfers", endpoint(async (_request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
