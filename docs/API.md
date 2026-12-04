@@ -145,3 +145,26 @@ Payment Operations maps only the internal wallet ledger. Outbox rows are durable
 
 - `GET /api/health` — liveness response. It does not currently prove database readiness.
 - The app's health endpoint is not a readiness or settlement guarantee.
+
+
+## Sandbox wallet funding
+
+Create a customer-owned sandbox payment intent with:
+
+`POST /api/v1/customer/wallets/{walletId}/payment-intents`
+
+The signed customer session determines the owner. The JSON body contains an INR decimal **string** (`{"amount":"25.00"}`) and the request must include an `Idempotency-Key` header. Reusing the key with a different wallet or amount returns a conflict. The response contains a sandbox checkout reference only; it cannot collect real funds.
+
+List the current customer's payment intents for an owned wallet with:
+
+`GET /api/v1/customer/wallets/{walletId}/payment-intents`
+
+The sandbox provider callback is:
+
+`POST /api/v1/webhooks/sandbox`
+
+It is intentionally unauthenticated by the FinCore session cookie and instead requires the raw request body plus `X-Sandbox-Timestamp` (Unix seconds) and `X-Sandbox-Signature` (`v1=<hex HMAC-SHA256>`). The signed message is `<timestamp>.<raw-body>`. Timestamps outside a five-minute window are rejected. Configure a random `SANDBOX_WEBHOOK_SECRET` on the application server and never expose it to the browser.
+
+A `payment.succeeded` event is checked against the stored provider payment ID, payment reference, amount and currency. The event receipt, payment state, double-entry posting and transactional outbox record commit together. Duplicate event IDs are acknowledged without a second ledger credit. A mismatch is recorded as a failed inbox event and does not credit the wallet.
+
+**Scope:** this adapter is a local educational simulator. It is not connected to a real provider, does not create a real checkout session, and is not production payment infrastructure.
