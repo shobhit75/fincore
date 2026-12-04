@@ -5,11 +5,13 @@ on:
     branches: [main, "integration/**", "work/**"]
     paths:
       - "fincore/**"
+      - "fincore-completed/**"
       - ".github/workflows/customer-portal.yml"
   push:
     branches: [main, "integration/**", "work/**"]
     paths:
       - "fincore/**"
+      - "fincore-completed/**"
       - ".github/workflows/customer-portal.yml"
   workflow_dispatch:
 
@@ -39,3 +41,164 @@ jobs:
         run: pnpm exec tsc --noEmit
       - name: Build portal
         run: pnpm build
+
+  authenticated-browser-and-recovery:
+    name: Authenticated browser journey and database recovery
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: fincore_root_test
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: fincore_e2e_test
+          MYSQL_USER: fincore
+          MYSQL_PASSWORD: fincore_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfincore_root_test --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      DATABASE_URL: mysql://fincore:fincore_test@127.0.0.1:3306/fincore_e2e_test
+      MANUS_PROJECT_ID: fincore-authenticated-e2e
+      MANUS_JWT_SECRET: fincore-e2e-only-secret-never-use-outside-disposable-tests-2026
+      MANUS_OAUTH_API_URL: https://identity.invalid
+      NEXT_PUBLIC_MANUS_PROJECT_ID: fincore-authenticated-e2e
+      NEXT_PUBLIC_MANUS_OAUTH_PORTAL_URL: https://identity.invalid
+      FINCORE_API_ORIGIN: http://localhost:3001
+      FINCORE_PORTAL_URL: http://localhost:3000
+      FINCORE_E2E_STATE_FILE: /tmp/fincore-e2e-state.json
+      FINCORE_E2E_EVIDENCE_FILE: /tmp/fincore-e2e-evidence.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            fincore-completed/pnpm-lock.yaml
+            fincore/pnpm-lock.yaml
+
+      - name: Install canonical API dependencies
+        working-directory: fincore-completed
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply migrations and immutable audit triggers
+        working-directory: fincore-completed
+        run: pnpm db:migrate
+        env:
+          DATABASE_URL: mysql://root:fincore_root_test@127.0.0.1:3306/fincore_e2e_test
+          FINCORE_RUNTIME_DB_USER: fincore
+          FINCORE_RUNTIME_DB_HOST: "%"
+          FINCORE_RUNTIME_DB_NAME: fincore_e2e_test
+
+      - name: Typecheck and build canonical API
+        working-directory: fincore-completed
+        run: |
+          pnpm check
+          pnpm build
+
+      - name: Install and build customer portal
+        working-directory: fincore
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+
+      - name: Install Playwright and Chromium
+        working-directory: fincore
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Seed isolated customers, owned wallets and signed persistent sessions
+        working-directory: fincore-completed
+        run: pnpm exec tsx tests/e2e/seed-authenticated-customer.mts
+        env:
+          NODE_ENV: test
+
+      - name: Start canonical API
+        working-directory: fincore-completed
+        run: |
+          nohup env NODE_ENV=production PORT=3001 node dist/index.js >/tmp/fincore-api.log 2>&1 &
+          echo $! >/tmp/fincore-api.pid
+
+      - name: Start customer portal
+        working-directory: fincore
+        run: |
+          nohup env NODE_ENV=production ./node_modules/.bin/next start -p 3000 >/tmp/fincore-portal.log 2>&1 &
+          echo $! >/tmp/fincore-portal.pid
+
+      - name: Wait for API readiness and portal
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://localhost:3001/api/ready >/dev/null && curl --silent --fail http://localhost:3000/auth/login >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API or portal did not become ready"
+          cat /tmp/fincore-api.log || true
+          cat /tmp/fincore-portal.log || true
+          exit 1
+
+      - name: Run authenticated customer browser journey
+        working-directory: fincore
+        run: node tests/e2e/customer-journey.mjs
+
+      - name: Restart API process and verify persisted session, balance and transfer history
+        working-directory: fincore-completed
+        run: |
+          kill "$(cat /tmp/fincore-api.pid)"
+          for attempt in $(seq 1 20); do
+            if ! curl --silent --fail http://localhost:3001/api/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          nohup env NODE_ENV=production PORT=3001 node dist/index.js >/tmp/fincore-api.log 2>&1 &
+          echo $! >/tmp/fincore-api.pid
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://localhost:3001/api/ready >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/fincore-api.log || true
+          exit 1
+
+      - name: Verify authenticated customer data after API restart
+        working-directory: fincore
+        run: node tests/e2e/verify-after-api-restart.mjs
+
+      - name: Locate disposable MySQL service container
+        run: |
+          MYSQL_CONTAINER_ID="$(docker ps -q --filter ancestor=mysql:8.4 | head -n 1)"
+          test -n "$MYSQL_CONTAINER_ID"
+          echo "MYSQL_CONTAINER_ID=$MYSQL_CONTAINER_ID" >> "$GITHUB_ENV"
+
+      - name: Inject MySQL outage, verify fail-closed readiness, restore and revoke session
+        working-directory: fincore
+        run: node tests/e2e/database-outage.mjs
+
+      - name: Upload service logs if browser or recovery checks fail
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fincore-authenticated-e2e-logs
+          path: |
+            /tmp/fincore-api.log
+            /tmp/fincore-portal.log
+          if-no-files-found: ignore
+
+      - name: Stop local API and portal processes
+        if: always()
+        run: |
+          if test -f /tmp/fincore-api.pid; then kill "$(cat /tmp/fincore-api.pid)" 2>/dev/null || true; fi
+          if test -f /tmp/fincore-portal.pid; then kill "$(cat /tmp/fincore-portal.pid)" 2>/dev/null || true; fi
