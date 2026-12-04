@@ -841,5 +841,5 @@ export const paymentOperations = {
     } finally {
       connection.release();
     }
-  },,
+  },
 };
