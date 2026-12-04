@@ -75,7 +75,14 @@ it("binds customer wallet operations to the authenticated user, never a client-s
     amount: "1.00",
     reason: "test",
   });
+  await expect(caller.wallet.transfer({
+    idempotencyKey: "idem-numeric",
+    sourceWalletId: "wlt_customer_1",
+    destinationWalletId: "wlt_recipient",
+    amount: 1.25,
+  })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
+  expect(transferSpy).toHaveBeenCalledTimes(1);
   expect(beneficiariesSpy).toHaveBeenCalledWith(41);
   expect(addBeneficiarySpy).toHaveBeenCalledWith(41, "wlt_recipient", "Recipient");
   expect(listSpy).toHaveBeenCalledWith(41);
