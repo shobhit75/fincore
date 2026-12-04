@@ -48,6 +48,19 @@ pnpm dev
 
 The canonical ledger initializes four clearly identified demo wallets on first use. Set `DATABASE_URL` to a persistent MySQL database in production; the production ledger refuses to silently fall back to process memory.
 
+## Run the separate identity API prototype
+
+This service is intentionally isolated from the canonical ledger because its current user/session store is process-memory only. Run it only as a local assessment prototype:
+
+```bash
+cd "fincore (1)"
+cp .env.example .env
+npm install
+npm run dev
+```
+
+It listens on `http://localhost:3001`. The OpenAPI 3.1 file is served at `/openapi/openapi.yaml`; import it into Swagger UI / Swagger Editor. Import `postman/FinCore.postman_collection.json` into Postman to run its REST examples. Do not use this service in production until its identity, session, wallet and audit data are persisted and connected to the canonical ledger.
+
 ## Current integration state
 
 - The operator dashboard calls the ledger tRPC procedures for balances, statements, transfers, holds/reversals and integrity.
