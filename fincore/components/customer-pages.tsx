@@ -20,7 +20,7 @@ import type {
   CustomerTransfer,
   CustomerWallet,
 } from "@/lib/fincore-api";
-import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, MonitorSmartphone, Plus, Send, ShieldCheck, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, MonitorSmartphone, Plus, Send, ShieldCheck } from "lucide-react";
 import { Button, EmptyState, LoadingState, StatusBadge, SuccessNote } from "@/components/ui";
 
 function formatCustomerMoney(value: string, currency = "INR"): string {
