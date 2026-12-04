@@ -69,6 +69,15 @@ jobs:
         run: env MYSQL_PASSWORD=fincore_ci MYSQL_ROOT_PASSWORD=fincore_ci RISK_SERVICE_API_KEY=fincore_ci_risk_secret docker compose config --quiet
       - name: Build application container
         run: docker build --tag fincore:ci .
+      - name: Scan canonical application image (HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: fincore:ci
+          format: table
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          exit-code: "1"
       - name: Encrypted MySQL backup and restore drill
         env:
           MYSQL_HOST: 127.0.0.1
