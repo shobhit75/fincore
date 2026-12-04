@@ -128,23 +128,29 @@ customerRestRouter.post("/customer/payment-intents/:reference/refunds", endpoint
   if (!idempotencyKey || idempotencyKey.length > 255) {
     throw new LedgerError("VALIDATION", "A valid Idempotency-Key header is required");
   }
-  return paymentOperations.createRefund(user.id, request.params.reference, body.amount, body.reason, idempotencyKey);
+  const refund = await paymentOperations.createRefund(user.id, request.params.reference, body.amount, body.reason, idempotencyKey);
+  const { id: _id, paymentIntentId: _paymentIntentId, userId: _userId, ledgerTransactionId: _ledgerTransactionId, ...customerView } = refund;
+  return customerView;
 }, 201));
 
 customerRestRouter.post("/customer/payment-intents/:reference/disputes", endpoint(async (request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
   const body = disputeSchema.parse(request.body);
-  return paymentOperations.createDispute(user.id, request.params.reference, body.reason);
+  const dispute = await paymentOperations.createDispute(user.id, request.params.reference, body.reason);
+  const { id: _id, paymentIntentId: _paymentIntentId, userId: _userId, ...customerView } = dispute;
+  return customerView;
 }, 201));
 
 customerRestRouter.get("/customer/disputes", endpoint(async (_request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
-  return paymentOperations.listDisputes(user.id);
+  const disputes = await paymentOperations.listDisputes(user.id);
+  return disputes.map(({ id: _id, paymentIntentId: _paymentIntentId, userId: _userId, ...item }) => item);
 }));
 
 customerRestRouter.get("/customer/refunds", endpoint(async (_request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
-  return paymentOperations.listRefunds(user.id);
+  const refunds = await paymentOperations.listRefunds(user.id);
+  return refunds.map(({ id: _id, paymentIntentId: _paymentIntentId, userId: _userId, ledgerTransactionId: _ledgerTransactionId, ...item }) => item);
 }));
 
 customerRestRouter.get("/customer/notifications", endpoint(async (request, response) => {
