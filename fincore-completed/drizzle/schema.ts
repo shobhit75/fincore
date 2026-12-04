@@ -68,6 +68,7 @@ export const walletOwnershipRecoveryRequests = mysqlTable("wallet_ownership_reco
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
   walletId: varchar("wallet_id", { length: 64 }).notNull().references(() => ledgerAccounts.walletId, { onDelete: "restrict", onUpdate: "cascade" }),
   previousOwnerUserId: int("previous_owner_user_id").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  ownershipSnapshotEventId: bigint("ownership_snapshot_event_id", { mode: "number" }),
   targetUserId: int("target_user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
   requestedByAdminId: int("requested_by_admin_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
   approvedByAdminId: int("approved_by_admin_id").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
