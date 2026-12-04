@@ -137,7 +137,7 @@ test("customer login, recipient-approved transfer, statement and operator revers
     // Approval activates the destination on the sender's beneficiary list.
     await customerPage.goto("/beneficiaries");
     await expect(customerPage.getByText("E2E recipient", { exact: true })).toBeVisible();
-    await expect(customerPage.getByText("ACTIVE", { exact: true })).toBeVisible();
+    await expect(customerPage.getByText(/^active$/i)).toBeVisible();
 
     await customerPage.goto("/transfers/new");
     await expect(customerPage.getByRole("heading", { name: "New transfer" })).toBeVisible();
