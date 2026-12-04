@@ -238,6 +238,16 @@ export const paymentService = {
           "UPDATE payment_intents SET status = 'FAILED', updated_at = NOW(), completed_at = NOW() WHERE id = ? AND status = 'CREATED'",
           [payment.id]);
         await execute(connection,
+          "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('wallet.deposit.failed', ?, ?, NOW())",
+          [payment.reference, JSON.stringify({
+            paymentReference: payment.reference,
+            walletId: payment.wallet_id,
+            userId: String(payment.user_id),
+            amount: persistedAmount,
+            currency: "INR",
+            errorCode: "PROVIDER_PAYMENT_FAILED",
+          })]);
+        await execute(connection,
           "UPDATE provider_webhook_events SET processing_status = 'PROCESSED', processed_at = NOW() WHERE id = ?",
           [savedEvent.id]);
         await connection.commit();
@@ -275,6 +285,7 @@ export const paymentService = {
         [payment.reference, JSON.stringify({
           paymentReference: payment.reference,
           walletId: payment.wallet_id,
+          userId: String(payment.user_id),
           amount: persistedAmount,
           currency: "INR",
           ledgerTransactionId: String(ledgerTransactionId),
