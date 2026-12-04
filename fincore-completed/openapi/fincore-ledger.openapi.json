@@ -659,8 +659,8 @@
         "tags": [
           "Customer"
         ],
-        "summary": "Clear the browser customer session cookie",
-        "description": "Clears the HTTP-only browser cookie. The current stateless signed JWT is not server-revoked; a copied token remains usable until expiry.",
+        "summary": "Revoke the current customer session and clear its cookie",
+        "description": "Revokes the exact persistent session associated with the presented signed cookie or bearer token, then clears the HTTP-only browser cookie. Subsequent requests replaying that token are rejected. The session registry must be available; a database error does not report logout success.",
         "responses": {
           "200": {
             "description": "Successful operation; response data is in the data property.",
@@ -685,6 +685,9 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
             "$ref": "#/components/responses/Error"
           }
         }

@@ -55,7 +55,7 @@ The following endpoints are served by a separate router from the administrator l
 | Method | Path | Authorization and invariant |
 |---|---|---|
 | GET | `/api/v1/customer/me` | Returns the authenticated customer's ID, display name, email and customer role; does not expose OAuth subject/session claims |
-| POST | `/api/v1/customer/logout` | Clears the browser's HTTP-only session cookie; current stateless JWT is not server-revoked |
+| POST | `/api/v1/customer/logout` | Revokes the exact presented session in MySQL, then clears the HTTP-only cookie; replay of that token is rejected |
 | GET | `/api/v1/customer/wallets` | Lists wallets assigned to the signed-in customer |
 | GET | `/api/v1/customer/transfers` | Lists only a minimal transaction summary for transfers involving the signed-in customer's wallet; returns direction and the customer's own wallet handle, not the counterparty wallet ID, ledger transaction ID, free-form reason, or idempotency key |
 | GET | `/api/v1/customer/wallets/{walletId}/balance` | Requires a matching persistent wallet owner record |
@@ -64,7 +64,7 @@ The following endpoints are served by a separate router from the administrator l
 | POST | `/api/v1/customer/beneficiaries` | Registers an active internal wallet; cannot register one's own wallet |
 | POST | `/api/v1/customer/transfers` | Requires source ownership, destination beneficiary registration, and `Idempotency-Key`; responds only with transfer ID, reference, amount and status |
 
-The `/customer/me` endpoint returns only a minimal profile projection. The `/customer/logout` endpoint clears the browser cookie, but the canonical session is currently a stateless signed JWT: clearing the browser cookie does not invalidate a copied token before its expiry. Server-side revocation/session denylisting remains pending.
+The `/customer/me` endpoint returns only a minimal profile projection. OAuth login issues a signed JWT with a unique `jti` and persists its session ID, user ID, SHA-256 token hash, issue time and expiry in `auth_sessions` before setting the cookie. Authenticated non-cron requests require a matching, unrevoked and unexpired row; database failures fail closed. `POST /customer/logout` marks only the presented session revoked before reporting success and clears the browser cookie even if persistence fails. A copied token is rejected on its next request after logout. Legacy stateless browser JWTs without a persistent `jti` are rejected and require the user to sign in again after this migration is deployed.
 
 The customer transfer-create response is also privacy-limited: it does not return source/destination wallet IDs, ledger transaction IDs, idempotency keys or the free-form reason.
 
@@ -110,7 +110,7 @@ Wallet ownership is write-once in the application layer: there is no customer-fa
 
 The separate `administration.walletOwnership.assign` mutation requires the administrator role and explicitly assigns an existing wallet to an existing user. It never auto-assigns demo wallets. Operator-only ledger, risk and operations procedures remain administrator-only.
 
-**Frontend scope limitation:** customer-scoped tRPC and REST operations now exist on the canonical API. The separate Next.js customer portal is still a mock-data prototype and is not yet connected to these endpoints. Its current customer/operations persona switch is demo UI only, not an authentication or authorization control.
+**Frontend integration:** the separate Next.js customer portal now calls the customer REST API through an allowlisted same-origin BFF proxy. The client-side customer/operations persona switch and simulated sign-in were removed; the portal derives its customer profile from the canonical signed session.
 
 ## Risk model boundary
 
@@ -134,3 +134,14 @@ Payment Operations maps only the internal wallet ledger. Outbox rows are durable
 
 - `GET /api/health` — liveness response. It does not currently prove database readiness.
 - The app's health endpoint is not a readiness or settlement guarantee.
+
+
+## Persistent session lifecycle — Phase 5
+
+- Migration: `fincore-completed/drizzle/0006_auth_sessions.sql`.
+- Each interactive OAuth session has a random JWT `jti`; MySQL stores its owner, SHA-256 hash of the complete signed token, issue/expiry timestamps and optional revocation timestamp/reason.
+- The database row is inserted before the session cookie is issued. If persistence is unavailable, OAuth login fails rather than creating an untracked browser session.
+- Every authenticated non-cron request must match the JWT ID, authenticated database user and exact token hash, and the row must be unrevoked and unexpired.
+- Customer logout revokes only the current cookie/bearer session. It does not revoke other devices or sessions for the same user.
+- Existing browser JWTs without a persistent session record are intentionally rejected after rollout; users must complete OAuth login again.
+- This is session revocation for the canonical FinCore API. The separate legacy identity prototype still has its own outstanding persistence work.

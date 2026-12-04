@@ -3,7 +3,10 @@ import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../_core/sdk", () => ({
-  sdk: { authenticateRequest: vi.fn() },
+  sdk: {
+    authenticateRequest: vi.fn(),
+    revokeRequestSession: vi.fn().mockResolvedValue(undefined),
+  },
 }));
 vi.mock("../persistent-ledger", () => ({
   persistentLedger: {
@@ -97,6 +100,7 @@ describe("customer REST API", () => {
     expect(await response.json()).toEqual({ data: { signedOut: true } });
     expect(response.headers.get("set-cookie")).toContain("webdev_app_session=");
     expect(response.headers.get("set-cookie")).toContain("Expires=");
+    expect(sdk.revokeRequestSession).toHaveBeenCalledWith(expect.any(Object), 41);
   });
 
   it("returns a minimal customer session profile from the verified principal", async () => {
