@@ -40,6 +40,8 @@ type HoldRow = RowDataPacket & {
 
 export type LedgerTransferInput = {
   principalId: string;
+  /** Set only by authenticated customer procedures; never accept this from client input. */
+  ownerUserId?: number;
   idempotencyKey: string;
   sourceWalletId: string;
   destinationWalletId: string;
@@ -166,6 +168,24 @@ async function acquirePool(): Promise<Pool | null> {
   return pool;
 }
 
+/**
+ * Must be called inside the caller's transaction. FOR UPDATE makes wallet
+ * reassignment serialize with customer reads and transfers. Return the same
+ * not-found result for unknown and non-owned wallet IDs to avoid enumeration.
+ */
+export async function assertWalletOwnership(
+  connection: PoolConnection,
+  userId: number,
+  walletId: string,
+): Promise<void> {
+  const owner = await rows<RowDataPacket & { id: number }>(
+    connection,
+    "SELECT id FROM wallet_owners WHERE user_id = ? AND wallet_id = ? LIMIT 1 FOR UPDATE",
+    [userId, walletId],
+  );
+  if (!owner[0]) throw new LedgerError("NOT_FOUND", "Wallet not found");
+}
+
 async function accountRowsForWallets(connection: PoolConnection, walletIds: string[]): Promise<AccountRow[]> {
   const placeholders = walletIds.map(() => "?").join(",");
   return rows<AccountRow>(connection,
@@ -211,6 +231,156 @@ async function findTransfer(connection: PoolConnection, id: string): Promise<Tra
 }
 
 export const persistentLedger = {
+  async listWalletsForUser(userId: number) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer wallet access");
+    const connection = await pool.getConnection();
+    try {
+      const owned = await rows<RowDataPacket & { id: number; wallet_id: string; status: string; currency: string }>(
+        connection,
+        "SELECT account.id, account.wallet_id, account.status, account.currency FROM wallet_owners owner JOIN ledger_accounts account ON account.wallet_id = owner.wallet_id WHERE owner.user_id = ? ORDER BY owner.created_at DESC, owner.id DESC",
+        [userId],
+      );
+      const result = [];
+      for (const account of owned) {
+        const balance = await balanceAndHolds(connection, account.id);
+        result.push({
+          walletId: account.wallet_id,
+          status: account.status,
+          ledger: formatMoney(balance.ledger),
+          held: formatMoney(balance.held),
+          available: formatMoney(balance.ledger - balance.held),
+          currency: account.currency,
+        });
+      }
+      return result;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async getWalletBalanceForUser(userId: number, walletId: string) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer wallet access");
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await assertWalletOwnership(connection, userId, walletId);
+      const account = (await rows<AccountRow>(
+        connection,
+        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1",
+        [walletId],
+      ))[0];
+      if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
+      const balance = await balanceAndHolds(connection, account.id);
+      await connection.commit();
+      return {
+        walletId,
+        ledger: formatMoney(balance.ledger),
+        held: formatMoney(balance.held),
+        available: formatMoney(balance.ledger - balance.held),
+        currency: "INR" as const,
+      };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async getStatementForUser(userId: number, walletId: string) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer wallet access");
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await assertWalletOwnership(connection, userId, walletId);
+      const account = (await rows<AccountRow>(
+        connection,
+        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1",
+        [walletId],
+      ))[0];
+      if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
+      const balance = await balanceAndHolds(connection, account.id);
+      const entries = await rows<RowDataPacket & { reference: string; entry_type: string; amount: string | number; created_at: Date | string }>(
+        connection,
+        "SELECT txn.reference, entry.entry_type, entry.amount, entry.created_at FROM ledger_entries entry JOIN ledger_transactions txn ON txn.id = entry.transaction_id WHERE entry.account_id = ? AND txn.status = 'POSTED' ORDER BY entry.id ASC",
+        [account.id],
+      );
+      const statement = {
+        walletId,
+        currency: "INR",
+        openingBalance: "0",
+        closingBalance: formatMoney(balance.ledger),
+        availableBalance: formatMoney(balance.ledger - balance.held),
+        lines: entries.map((entry) => ({
+          reference: entry.reference,
+          amount: formatMoney(entry.entry_type === "CREDIT" ? asAmount(entry.amount) : -asAmount(entry.amount)),
+          createdAt: asIso(entry.created_at),
+        })),
+      };
+      await connection.commit();
+      return statement;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async assignWalletOwner(userId: number, walletId: string) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for wallet provisioning");
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const user = (await rows<RowDataPacket & { id: number }>(
+        connection,
+        "SELECT id FROM users WHERE id = ? FOR UPDATE",
+        [userId],
+      ))[0];
+      if (!user) throw new LedgerError("NOT_FOUND", "User not found");
+
+      const account = (await rows<AccountRow>(
+        connection,
+        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [walletId],
+      ))[0];
+      if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
+
+      const current = (await rows<RowDataPacket & { user_id: number }>(
+        connection,
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [walletId],
+      ))[0];
+      if (current) {
+        if (Number(current.user_id) !== userId) {
+          throw new LedgerError("CONFLICT", "Wallet is already assigned to another user");
+        }
+        await connection.commit();
+        return { userId, walletId, assigned: true, alreadyAssigned: true };
+      }
+
+      await execute(
+        connection,
+        "INSERT INTO wallet_owners (user_id, wallet_id, created_at) VALUES (?, ?, NOW())",
+        [userId, walletId],
+      );
+      await connection.commit();
+      return { userId, walletId, assigned: true, alreadyAssigned: false };
+    } catch (error) {
+      await connection.rollback();
+      if ((error as { code?: string })?.code === "ER_DUP_ENTRY") {
+        throw new LedgerError("CONFLICT", "Wallet ownership changed concurrently; retry the operation");
+      }
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
   async getWalletBalance(walletId: string) {
     const pool = await acquirePool();
     if (!pool) return demoLedger.getWalletBalance(walletId);
@@ -245,10 +415,18 @@ export const persistentLedger = {
     };
     const requestHash = createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
     const pool = await acquirePool();
-    if (!pool) return demoLedger.createTransfer(input);
+    if (!pool) {
+      if (input.ownerUserId !== undefined) {
+        throw new Error("DATABASE_URL is required for customer wallet transfers");
+      }
+      return demoLedger.createTransfer(input);
+    }
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
+      if (input.ownerUserId !== undefined) {
+        await assertWalletOwnership(connection, input.ownerUserId, input.sourceWalletId);
+      }
       await execute(connection,
         "INSERT INTO idempotency_records (principal_id, `key`, request_hash, status, response, expires_at, created_at) VALUES (?, ?, ?, 'IN_PROGRESS', NULL, DATE_ADD(NOW(), INTERVAL 1 DAY), NOW()) ON DUPLICATE KEY UPDATE id = id",
         [input.principalId, input.idempotencyKey, requestHash]);
