@@ -413,6 +413,15 @@ export const paymentOperations = {
       await execute(connection,
         "INSERT INTO dispute_events (dispute_id, actor_user_id, event_type, note, created_at) VALUES (?, ?, ?, ?, NOW())",
         [dispute.id, adminUserId, nextStatus, note]);
+      await recordAudit(
+        connection,
+        adminUserId,
+        "DISPUTE_" + nextStatus,
+        "DISPUTE",
+        dispute.reference,
+        { paymentReference: dispute.payment_reference, previousStatus: dispute.status, nextStatus },
+        note,
+      );
       await execute(connection,
         "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES (?, ?, ?, NOW())",
         [`dispute.${nextStatus.toLowerCase()}`, dispute.reference, JSON.stringify({
