@@ -135,8 +135,10 @@ Payment Operations maps only the internal wallet ledger. Outbox rows are durable
 
 ## Operational endpoints
 
-- `GET /api/health` — liveness response. It does not currently prove database readiness.
-- The app's health endpoint is not a readiness or settlement guarantee.
+- `GET /api/health` — liveness response; process health only, independent of database availability.
+- `GET /api/ready` — readiness response; returns HTTP 200 only when MySQL is reachable, the schema has reached migration 0006, and the outbox table can be inspected. Returns HTTP 503 for unavailable database/schema checks.
+- The readiness response reports outbox as `empty` or `pending`. Pending durable events are informational and do not make the service unready because delivery is handled by a separate dispatcher that is not yet implemented. Query failures are reported as `unavailable`.
+- Both probe endpoints set `Cache-Control: no-store`. Neither endpoint is a settlement guarantee.
 
 
 ## Persistent session lifecycle — Phase 5
@@ -158,3 +160,14 @@ Payment Operations maps only the internal wallet ledger. Outbox rows are durable
 - Unknown, expired, already-revoked and foreign session IDs do not reveal another customer's session state.
 - The security screen displays issue and expiry times only. Device fingerprints, IP addresses and location are not collected by this feature, so the UI does not pretend to identify a device or geographic location.
 - MySQL mutations are user-scoped and use parameterized SQL. Missing database access fails closed.
+
+
+## Runtime readiness probe
+
+`GET /api/ready` reports three checks without returning SQL errors, connection strings, table contents or internal event counts:
+
+- `database`: `ok` only after `SELECT 1` succeeds.
+- `migrations`: `current` only when the Drizzle migration ledger has reached the required Phase 5 session schema level; otherwise `behind` or `unavailable`.
+- `outbox`: `empty` or `pending` based on whether unpublished durable outbox events exist; `unavailable` if the query cannot be completed.
+
+The top-level status is `ready` (HTTP 200) only when database and migration checks pass and the outbox can be inspected; otherwise it is `not_ready` (HTTP 503). A pending outbox is not treated as a process readiness failure, but it is not a claim that external webhook delivery is happening.
