@@ -23,7 +23,7 @@ NEXT_PUBLIC_MANUS_PROJECT_ID=your-public-application-id
 NEXT_PUBLIC_MANUS_OAUTH_PORTAL_URL=https://your-identity-provider
 ```
 
-Run the canonical Express API on port 3001 and the Next.js portal on port 3000. The browser calls the portal's same-origin `/api/v1/customer/*` routes; a Next.js route handler forwards only allowlisted customer API paths and the OAuth callback to `FINCORE_API_ORIGIN`. Mutating browser requests must carry the portal's same-origin `Origin`. The API origin is server-only and must not be prefixed with `NEXT_PUBLIC_`.
+Run the canonical API on port 3001 and the Next.js portal on port 3000. From the repository root, start the backend in one terminal with `cd fincore-completed` then `PORT=3001 pnpm dev` (PowerShell: `$env:PORT=3001; pnpm dev`). Start the portal in another terminal with `cd fincore` then `pnpm dev`. The browser calls the portal's same-origin `/api/v1/customer/*` routes; a Next.js route handler forwards only allowlisted customer API paths and the OAuth callback to `FINCORE_API_ORIGIN`. Mutating browser requests must carry the portal's same-origin `Origin`. The API origin is server-only and must not be prefixed with `NEXT_PUBLIC_`.
 
 Sign-in reuses the canonical OAuth state/nonce and the API's HTTP-only `webdev_app_session` cookie. The portal does not store session bearer tokens in browser storage and does not allow a local Customer/Operations persona switch. The API's customer middleware remains the authority for wallet ownership.
 
