@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { getSqlPool } from "./db";
-import { assertWalletOwnership } from "./persistent-ledger";
-import { persistentLedger } from "./persistent-ledger";
+import { assertWalletOwnership, persistentLedger } from "./persistent-ledger";
 import { formatMoney, LedgerError, parseMoney } from "./ledger";
 import { SANDBOX_PROVIDER, createSandboxPaymentIntent } from "./sandbox-provider";
 
@@ -41,7 +40,7 @@ export type SandboxWebhookEvent = {
   };
 };
 
-async function execute(connection: PoolConnection, sql: string, values: unknown[] = []) {
+async function execute(connection: PoolConnection, sql: string, values: any[] = []) {
   const [result] = await connection.execute<ResultSetHeader>(sql, values);
   return result;
 }
