@@ -389,7 +389,7 @@ export function CustomerBeneficiariesPage() {
     setSubmitting(true);
     try {
       const result = await addCustomerBeneficiary({ walletId: walletId.trim(), alias: alias.trim() });
-      setSaved(true);
+      setSaved(!result.alreadyAdded);
       setWalletId("");
       setAlias("");
       await Promise.all([
