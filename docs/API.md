@@ -17,6 +17,19 @@ All `ledger.*` procedures require an authenticated administrator session. Unauth
 | `ledger.hold` | mutation | `{ walletId, amount, reason? }` | Places an available-balance hold |
 | `ledger.releaseHold` | mutation | `{ id }` | Releases an active hold |
 
+## Read-only Risk and Payment Operations procedures
+
+These procedures are available only to authenticated administrators:
+
+| Procedure | Type | Input | Purpose |
+|---|---|---|---|
+| `risk.assessments` | query | none | Returns up to 100 rule-versioned heuristic assessments derived from persisted internal transfers |
+| `operations.snapshot` | query | none | Returns internal transfer summary, reversals, active holds, integrity status and recent transactional outbox metadata |
+
+Risk score uses five explainable features: recent source-wallet velocity, amount relative to the source wallet's recent median, first-observed destination, recent cancelled/reversal activity, and UTC off-hours. Rule version is `RV-2026.12-demo`. A score is a review signal only; it does not authorize, block, or declare a transfer fraudulent. The current dataset does not contain customer identity, device/IP, external beneficiary, provider decline, or chargeback telemetry.
+
+Payment Operations maps only the internal wallet ledger. The outbox rows are durable events waiting for a dispatcher. They are not evidence of a webhook being delivered. Provider rails, signature verification, settlement and external refunds/disputes are not connected.
+
 ## Posting rules
 
 - Money is accepted as decimal text with at most four fractional digits; database storage is `DECIMAL(20,4)`.
