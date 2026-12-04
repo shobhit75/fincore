@@ -4,6 +4,7 @@ import { LedgerError } from "../ledger";
 import { persistentLedger } from "../persistent-ledger";
 import { sdk } from "../_core/sdk";
 import { paymentOperations } from "../payment-operations";
+import { paymentService } from "../payment-service";
 
 export const ledgerRestRouter = Router();
 
@@ -155,6 +156,10 @@ ledgerRestRouter.post("/risk/assessments/:id/review", endpoint(async (request, r
     body.note,
   );
 }));
+
+ledgerRestRouter.get("/operations/payment-intents", endpoint(async () =>
+  paymentService.listPaymentIntentsAdmin(100),
+));
 
 ledgerRestRouter.get("/operations/refunds", endpoint(async () =>
   paymentOperations.listRefunds(),
