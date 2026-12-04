@@ -103,10 +103,9 @@ describe.skipIf(!databaseAvailable)("MySQL payment operations integration", () =
           [customerId, adminId],
         );
       }
-      await connection.execute("DELETE FROM wallet_owners WHERE wallet_id = ?", [walletId]);
-      await connection.execute("DELETE FROM ledger_accounts WHERE wallet_id = ?", [walletId]);
-      if (customerId) await connection.execute("DELETE FROM users WHERE id = ?", [customerId]);
-      if (adminId) await connection.execute("DELETE FROM users WHERE id = ?", [adminId]);
+      // Ownership events are immutable and FK-bound to their wallet/account
+      // and actors. Keep this uniquely-named fixture as permanent audit evidence.
+
       await connection.commit();
     } catch (error) {
       await connection.rollback();
@@ -146,7 +145,7 @@ describe.skipIf(!databaseAvailable)("MySQL payment operations integration", () =
     }
 
     if (!customerId || !adminId) throw new Error("Test users not created");
-    await persistentLedger.assignWalletOwner(customerId, walletId);
+    await persistentLedger.assignWalletOwner(adminId, customerId, walletId, "Initial payment operations sandbox wallet assignment");
     const intent = await paymentService.createPaymentIntent(customerId, walletId, "20.00", `payment-ops-${suffix}`);
     paymentReference = intent.reference;
     const webhook: SandboxWebhookEvent = {
