@@ -8,8 +8,9 @@ Run drills only against disposable test data and non-production deployments. Cap
 | Duplicate transfer retry | Submit same principal/key/payload twice | One transfer and one ledger posting; retry returns original result | Same transfer ID/reference and one balanced posting |
 | Idempotency payload conflict | Reuse key with different amount or destination | Request returns conflict; no second posting | Conflict response and unchanged balances |
 | Insufficient funds | Transfer greater than available after holds | Transaction rolls back; no transfer or ledger entries | Unchanged balance and integrity check |
+| Concurrent customer debits | Submit two concurrent debits of INR 15 against INR 20 available | Wallet account locks serialize the writes; exactly one transfer posts and the other fails with `INSUFFICIENT_FUNDS` | One completed transfer, source INR 5, destination INR 15, balanced ledger; MySQL integration test in `customer-transfer-concurrency.integration.test.ts` |
 | Reversal pending | Spend/hold recipient funds before reversal | Transfer enters REVERSAL_PENDING; original posting remains; operator can review and resolve after funds are available | Transfer status, compensating posting after successful resolution |
-| Outbox backlog | Stop event dispatcher (not implemented in current app) | Alert on oldest unpublished event; resume dispatcher without duplicate side effects | Outbox age/count and consumer idempotency |
+| Outbox backlog | Disable or stop the opt-in dispatcher while test events are queued | Events remain durable and visible as pending in the Operations/readiness views; resume delivery with receiver-side event-ID deduplication. Alerting on oldest-event age is not yet configured | Pending event state, delivery attempts and receiver deduplication evidence |
 | Migration failure | Apply invalid migration to disposable database | Deployment stops before app rollout; roll back schema or restore snapshot | Migration logs and rollback record |
 
 ## Drill procedure
@@ -24,4 +25,4 @@ Run drills only against disposable test data and non-production deployments. Cap
 
 ## Current limitations
 
-The outbox writer exists, but a dispatcher/consumer is not implemented. The pending-reversal state can be set by the ledger service; operational queue resolution needs an explicit, audited workflow. Do not mark those drills passed until those components are implemented.
+The generic outbound dispatcher exists but is opt-in and disabled by default; it is not a payment-provider adapter. A receiver must independently verify the HMAC signature/timestamp and deduplicate by stable event ID. Metrics and alerting for outbox age/backlog are not yet configured. The pending-reversal state can be set by the ledger service; a dedicated audited case-management queue for resolving pending reversals remains incomplete. Do not mark these drills passed until operators have captured repeatable evidence.
