@@ -95,7 +95,7 @@ it("binds customer wallet operations to the authenticated user, never a client-s
 
 it("rejects anonymous customer wallet access and keeps provisioning admin-only", async () => {
   const anonymous = appRouter.createCaller(context(null));
-  await expect(anonymous.wallet.list()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  await expect(anonymous.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
 
   const customer = appRouter.createCaller(context({ id: 41, role: "user" }));
   const administrator = appRouter.createCaller(context({ id: 1, role: "admin" }));
