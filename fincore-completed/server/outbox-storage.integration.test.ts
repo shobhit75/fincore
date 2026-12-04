@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Pool, RowDataPacket } from "mysql2/promise";
+import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getSqlPool } from "./db";
 import {
@@ -9,18 +9,23 @@ import {
 } from "./outbox-storage";
 
 const prefix = `phase8-outbox-test:${randomUUID()}`;
-let pool: Pool;
+let pool: Pool | null = null;
+
+function getTestPool(): Pool {
+  if (!pool) throw new Error("Test MySQL pool is not available");
+  return pool;
+}
 
 async function insertEvent(suffix: string): Promise<number> {
-  const [result] = await pool.execute(
+  const [result] = await getTestPool().execute(
     "INSERT INTO outbox_events (type, aggregate_id, payload, created_at, next_attempt_at) VALUES (?, ?, ?, NOW(), DATE_SUB(NOW(), INTERVAL 1 SECOND))",
     ["test.outbox.delivery", `${prefix}:${suffix}`, JSON.stringify({ suffix })],
   );
-  return Number((result as { insertId: number }).insertId);
+  return Number((result as ResultSetHeader).insertId);
 }
 
 async function readEvent(id: number) {
-  const [rows] = await pool.query<(RowDataPacket & {
+  const [rows] = await getTestPool().query<(RowDataPacket & {
     published_at: Date | null;
     dead_lettered_at: Date | null;
     attempt_count: number;
@@ -43,7 +48,7 @@ describe("transactional outbox storage", () => {
 
   afterAll(async () => {
     if (!pool) return;
-    await pool.execute("DELETE FROM outbox_events WHERE aggregate_id LIKE ?", [`${prefix}%`]);
+    await getTestPool().execute("DELETE FROM outbox_events WHERE aggregate_id LIKE ?", [`${prefix}%`]);
   });
 
   it("uses SKIP LOCKED and unique lease tokens when two workers race for one row", async () => {
