@@ -75,14 +75,27 @@ export function loadOutboxDispatcherConfig(env: Environment = process.env): Outb
     throw new Error("Outbox webhook target must use HTTPS (HTTP is allowed only for loopback development/test)");
   }
 
+  const pollIntervalMs = readInteger(env, "FINCORE_OUTBOX_POLL_INTERVAL_MS", 5_000, 500, 60_000);
+  const batchSize = readInteger(env, "FINCORE_OUTBOX_BATCH_SIZE", 20, 1, 100);
+  const maxAttempts = readInteger(env, "FINCORE_OUTBOX_MAX_ATTEMPTS", 8, 1, 20);
+  const leaseMs = readInteger(env, "FINCORE_OUTBOX_LEASE_MS", 60_000, 1_000, 300_000);
+  const requestTimeoutMs = readInteger(env, "FINCORE_OUTBOX_REQUEST_TIMEOUT_MS", 10_000, 1_000, 60_000);
+  // Batches are delivered with a concurrency cap of five. Require enough lease
+  // time for every bounded wave plus state persistence, otherwise a second
+  // worker could reclaim an event while the first request is still in flight.
+  const requiredLeaseMs = Math.ceil(batchSize / 5) * requestTimeoutMs + 5_000;
+  if (leaseMs < requiredLeaseMs) {
+    throw new Error("FINCORE_OUTBOX_LEASE_MS must cover the configured batch processing window");
+  }
+
   return {
     targetUrl: target.toString(),
     signingSecret,
-    pollIntervalMs: readInteger(env, "FINCORE_OUTBOX_POLL_INTERVAL_MS", 5_000, 500, 60_000),
-    batchSize: readInteger(env, "FINCORE_OUTBOX_BATCH_SIZE", 20, 1, 100),
-    maxAttempts: readInteger(env, "FINCORE_OUTBOX_MAX_ATTEMPTS", 8, 1, 20),
-    leaseMs: readInteger(env, "FINCORE_OUTBOX_LEASE_MS", 30_000, 1_000, 300_000),
-    requestTimeoutMs: readInteger(env, "FINCORE_OUTBOX_REQUEST_TIMEOUT_MS", 10_000, 1_000, 60_000),
+    pollIntervalMs,
+    batchSize,
+    maxAttempts,
+    leaseMs,
+    requestTimeoutMs,
   };
 }
 
@@ -184,17 +197,21 @@ export function startOutboxDispatcher(env: Environment = process.env): () => voi
         leaseMs: config.leaseMs,
         maxAttempts: config.maxAttempts,
       });
-      for (const event of events) {
-        try {
-          const result = await deliverClaimedOutboxEvent(event, config);
-          if (result === "dead_lettered") {
-            console.warn("[Outbox] Event moved to dead letter", { eventId: event.id, errorCode: "DELIVERY_FAILED" });
+      const concurrency = 5;
+      for (let offset = 0; offset < events.length; offset += concurrency) {
+        const wave = events.slice(offset, offset + concurrency);
+        await Promise.all(wave.map(async (event) => {
+          try {
+            const result = await deliverClaimedOutboxEvent(event, config);
+            if (result === "dead_lettered") {
+              console.warn("[Outbox] Event moved to dead letter", { eventId: event.id, errorCode: "DELIVERY_FAILED" });
+            }
+          } catch {
+            // A failed DB state update leaves the lease to expire. Another worker
+            // can then safely retry; receiver-side event-ID deduplication is needed.
+            console.error("[Outbox] Delivery state update failed", { eventId: event.id });
           }
-        } catch {
-          // A failed DB state update leaves the lease to expire. Another worker
-          // can then safely retry; receiver-side event-ID deduplication is needed.
-          console.error("[Outbox] Delivery state update failed", { eventId: event.id });
-        }
+        }));
       }
     } catch {
       // Never log secrets, payloads, target URLs, or raw remote/database errors.
