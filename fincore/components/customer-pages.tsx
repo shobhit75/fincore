@@ -8,6 +8,7 @@ import {
   createCustomerTransfer,
   getCustomerBeneficiaries,
   getCustomerStatement,
+  getCustomerWalletBalance,
   getCustomerTransfers,
   getCustomerWallets,
 } from "@/lib/fincore-api";
@@ -176,12 +177,7 @@ export function CustomerWalletsPage() {
 export function CustomerWalletDetailPage({ walletId }: { walletId: string }) {
   const balanceQuery = useQuery({
     queryKey: ["fincore", "wallet-balance", walletId],
-    queryFn: async () => {
-      const response = await fetch("/api/v1/customer/wallets/" + encodeURIComponent(walletId) + "/balance", { credentials: "same-origin", cache: "no-store" });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body?.error?.message || "Wallet balance could not be loaded");
-      return body.data as { walletId: string; ledger: string; held: string; available: string; currency: string };
-    },
+    queryFn: () => getCustomerWalletBalance(walletId),
     retry: false,
   });
   const statementQuery = useQuery({
