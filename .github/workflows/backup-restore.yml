@@ -79,4 +79,4 @@ jobs:
           FINCORE_BACKUP_RESTORE_DRILL_CONFIRM: I_UNDERSTAND_THIS_DROPS_ONLY_FINCORE_BACKUP_DRILL
         run: |
           export BACKUP_ENCRYPTION_PASSPHRASE="$(openssl rand -hex 32)"
-          ./scripts/mysql-backup-restore-drill.sh
+          bash scripts/mysql-backup-restore-drill.sh
