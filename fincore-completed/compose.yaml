@@ -23,7 +23,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["pnpm", "db:migrate"]
+    command: ["node", "dist/migrate.js"]
     environment:
       NODE_ENV: production
       DATABASE_URL: mysql://${MYSQL_USER:-fincore}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
@@ -56,7 +56,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["pnpm", "worker"]
+    command: ["node", "dist/worker.js"]
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -74,7 +74,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["pnpm", "start"]
+    command: ["node", "dist/index.js"]
     restart: unless-stopped
     environment:
       NODE_ENV: production
