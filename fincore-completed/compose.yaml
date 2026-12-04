@@ -17,6 +17,7 @@ services:
     networks: [fincore]
 
   migrate:
+    image: ${FINCORE_IMAGE:-fincore:local}
     build:
       context: .
       dockerfile: Dockerfile
@@ -31,6 +32,7 @@ services:
     restart: "no"
 
   app:
+    image: ${FINCORE_IMAGE:-fincore:local}
     build:
       context: .
       dockerfile: Dockerfile
