@@ -17,8 +17,10 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
     const suffix = randomUUID().replaceAll("-", "");
     const sourceWalletId = `test_src_${suffix}`;
     const destinationWalletId = `test_dst_${suffix}`;
+    const raceWalletId = `test_race_${suffix}`;
     const sourceAccountCode = `wallet:${sourceWalletId}`;
     const destinationAccountCode = `wallet:${destinationWalletId}`;
+    const raceAccountCode = `wallet:${raceWalletId}`;
     const seedReference = `test_seed_${suffix}`;
     const openIdA = `wallet-owner-a-${suffix}`;
     const openIdB = `wallet-owner-b-${suffix}`;
@@ -41,8 +43,8 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
       userIds = [userAId, userBId];
 
       await connection.execute(
-        "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE')",
-        [sourceWalletId, sourceAccountCode, destinationWalletId, destinationAccountCode],
+        "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE')",
+        [sourceWalletId, sourceAccountCode, destinationWalletId, destinationAccountCode, raceWalletId, raceAccountCode],
       );
       const [cashRows] = await connection.query<(RowDataPacket & { id: number })[]>(
         "SELECT id FROM ledger_accounts WHERE account_code = 'system:platform-cash' LIMIT 1",
@@ -66,6 +68,18 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
       await persistentLedger.assignWalletOwner(userAId, sourceWalletId);
       await expect(persistentLedger.assignWalletOwner(userBId, sourceWalletId))
         .rejects.toMatchObject({ code: "CONFLICT" });
+
+      const competingAssignments = await Promise.allSettled([
+        persistentLedger.assignWalletOwner(userAId, raceWalletId),
+        persistentLedger.assignWalletOwner(userBId, raceWalletId),
+      ]);
+      expect(competingAssignments.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+      expect(competingAssignments.filter((result) => result.status === "rejected")).toHaveLength(1);
+      const [raceOwnerRows] = await connection.query<(RowDataPacket & { user_id: number })[]>(
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ?",
+        [raceWalletId],
+      );
+      expect([userAId, userBId]).toContain(Number(raceOwnerRows[0]?.user_id));
 
       expect((await persistentLedger.listWalletsForUser(userAId)).map((wallet) => wallet.walletId))
         .toContain(sourceWalletId);
@@ -116,7 +130,7 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
         // also makes cleanup safe when the test fails during fixture creation.
         await connection.rollback();
         await connection.beginTransaction();
-        const walletIds = [sourceWalletId, destinationWalletId];
+        const walletIds = [sourceWalletId, destinationWalletId, raceWalletId];
         await connection.execute(
           "DELETE FROM wallet_owners WHERE wallet_id IN (?, ?)",
           walletIds,
