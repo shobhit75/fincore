@@ -11,7 +11,7 @@ function isConnectionLost(error: unknown): boolean {
 
 function isReadStatement(query: unknown): boolean {
   const sql = typeof query === "string" ? query : (query as { sql?: unknown } | null)?.sql;
-  return typeof sql === "string" && /^\\s*(select|show)\\b/i.test(sql);
+  return typeof sql === "string" && /^\s*(select|show)\b/i.test(sql);
 }
 
 /**
