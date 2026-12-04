@@ -23,7 +23,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Ledger unit tests for balancing, idempotency, holds, reversals and serialized in-memory concurrency.
 - [x] Identity API Supertest security suite.
 - [x] Identity API Zod upgrade and lockfile refresh; `npm audit --audit-level high` passes. Moderate advisories remain documented by npm audit and are not treated as high/critical release blockers.
-- [x] MySQL-backed integration tests for transfer idempotency races, reversal postings, hold lifecycle and Risk/Operations read models.
+- [x] MySQL-backed integration tests for transfer idempotency races, reversal postings, hold lifecycle, Risk/Operations read models and concurrent customer debits (two INR 15 transfers against INR 20: one succeeds, one fails `INSUFFICIENT_FUNDS`, postings stay balanced; PR #40 CI run [47393489714](https://github.com/shobhit75/fincore/actions/runs/47393489714) passed).
 - [ ] Add additional rollback/restart-persistence fault-injection cases.
 - [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
@@ -76,7 +76,8 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Connect the customer security screen to the canonical active-session API; do not imply device/IP/location identification without collected telemetry.
 - [x] Complete CI verification for wallet release/recovery, maker-checker approval, recipient confirmation, ABA snapshot protection, consent invalidation, immutable audit triggers and runtime least-privilege grants (PR #42; GitHub Actions run 47387078954 passed).
 - [ ] Add independent identity evidence capture, customer notifications, recovery rate limits and enhanced recovery monitoring.
-- [ ] Complete external-recipient verification, removal/change audit and customer transfer concurrency test coverage.
+- [x] Add MySQL-backed concurrent customer debit regression coverage and current locking balance reads (PR #40; PR CI run [47393489714](https://github.com/shobhit75/fincore/actions/runs/47393489714) passed).
+- [ ] Complete external-recipient verification and beneficiary removal/change audit.
 - [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
 - [ ] Add payment-provider adapters, verified inbound provider webhooks, settlement/reconciliation, and external refund/dispute lifecycle.
 
