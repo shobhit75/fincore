@@ -124,7 +124,7 @@ describe("signed outbox webhook delivery", () => {
   it("signs timestamp, event ID, event type and exact raw payload", () => {
     const timestamp = 1_796_400_000;
     const digest = createHmac("sha256", secret)
-      .update(`${timestamp}.${event.id}.${event.type}.${event.payload}`, "utf8")
+      .update(`${timestamp}.${event.outboxEventId}.${event.type}.${event.payload}`, "utf8")
       .digest("hex");
     expect(signOutboxWebhookEvent(event, secret, timestamp)).toBe(`t=${timestamp},v1=${digest}`);
   });
@@ -143,7 +143,7 @@ describe("signed outbox webhook delivery", () => {
       cache: "no-store",
       body: event.payload,
       headers: {
-        "X-FinCore-Event-Id": "42",
+        "X-FinCore-Event-Id": "9001",
         "X-FinCore-Event-Type": "transfer.completed",
         "X-FinCore-Timestamp": String(Math.floor(now.getTime() / 1_000)),
         "X-FinCore-Delivery-Attempt": "2",
