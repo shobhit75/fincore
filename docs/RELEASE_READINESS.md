@@ -39,7 +39,9 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Existing Project 2 OpenAPI and Postman artifacts retained.
 - [x] Publish an authenticated REST v1 facade for the canonical ledger, Risk and Operations read models.
 - [x] Add OpenAPI 3.1, Swagger UI and an importable Postman collection/environment for the canonical REST facade.
-- [ ] Add Supertest coverage for REST authentication, role enforcement, idempotency headers and error mapping.
+- [x] Add Supertest coverage for customer REST authentication, role enforcement, server-derived principal IDs and idempotency headers.
+- [x] Publish customer wallet, beneficiary and transfer endpoints in OpenAPI 3.1 and Postman.
+- [ ] Add customer REST contract tests for schema drift and response examples.
 
 ## Deployment and incident response
 - [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending and outbox backlog.
@@ -56,9 +58,12 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Add explicit administrator-only wallet ownership provisioning.
 - [x] Add authenticated customer tRPC wallet list, balance and statement procedures with owner checks.
 - [x] Add per-user beneficiary registry and require destination registration for customer tRPC transfers.
-- [ ] Connect Project 1 customer frontend to these customer procedures.
-- [ ] Add customer-scoped REST v1 routes, OpenAPI contract and Postman examples.
-- [ ] Execute and retain evidence for the Phase 2 MySQL migration, authorization integration tests, typecheck and full CI run.
+- [x] Add customer-scoped REST v1 routes, OpenAPI contract and Postman examples.
+- [ ] Connect Project 1 customer frontend to the customer REST API using the canonical signed-session flow and a same-origin or explicitly trusted deployment topology.
+- [x] Separate customer Express REST middleware from administrator-only ledger REST middleware.
+- [x] Reject administrator and cron identities from customer REST and customer tRPC routes.
+- [x] Execute and retain GitHub Actions evidence for the Phase 2 MySQL migration, authorization integration tests, typecheck, production build and container build.
+- [x] Serialize canonical ledger seed initialization across independent DB clients with a MySQL advisory lock after CI exposed a real multi-worker race.
 - [ ] Complete stale-session, wallet reassignment/recovery, beneficiary verification and customer transfer concurrency test coverage.
 - [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
 - [ ] Add payment provider adapters, verified inbound webhooks and a transactional outbox dispatcher.

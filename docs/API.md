@@ -1,11 +1,11 @@
 # Canonical FinCore API
 
-The canonical application exposes two authenticated administrator interfaces over the same MySQL-backed ledger services:
+The canonical application exposes customer and administrator APIs over the same MySQL-backed ledger services:
 
-- **tRPC** at `/api/trpc`, used by the React operator console.
+- **tRPC** at `/api/trpc`, used by the React operator console and customer procedures.
 - **REST v1** at `/api/v1`, documented by OpenAPI 3.1 and callable from Swagger UI and Postman.
 
-Both interfaces use the canonical signed platform session. The REST facade accepts the session cookie or a bearer token in the `Authorization` header. All ledger/risk/operations routes require the administrator role.
+Both APIs use the canonical signed platform session. REST accepts the session cookie or a bearer token in the `Authorization` header. Customer routes derive the user ID from the verified server-side session and require a customer role. Ledger, Risk and Operations administration routes remain administrator-only.
 
 ## Swagger and OpenAPI
 
@@ -21,14 +21,21 @@ Import:
 - `fincore-completed/postman/FinCore-Ledger-Operations.postman_collection.json`
 - `fincore-completed/postman/FinCore-Local.postman_environment.json`
 
-Set `baseUrl` to the app base address and `sessionToken` to a valid administrator session token. The collection includes wallet balance/statement/hold operations, transfer creation and reversal, Risk assessments and the Operations snapshot. Change `idempotencyKey` before each new transfer; reuse the same key and identical body only when retrying the same uncertain request.
+Set `baseUrl` to the app base address and `sessionToken` to a valid administrator session token for the administrator folder. The **Customer Wallet API** folder overrides auth with `customerSessionToken`; set this to a real signed-in customer session, then provide that customer's `customerWalletId` and a destination `customerBeneficiaryWalletId`. The collection includes customer wallet, balance, statement and beneficiary operations plus customer transfer. Change `customerIdempotencyKey` before each new customer transfer; reuse the same key and identical body only when retrying the same uncertain request. The admin folder continues to cover ledger, holds, reversal, Risk and Operations.
 
 ## REST endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/v1/ledger/wallets/{walletId}/balance` | Wallet ledger, held and available balance |
-| GET | `/api/v1/ledger/wallets/{walletId}/statement` | Posted statement lines |
+| GET | `/api/v1/customer/wallets` | List only the signed-in customer's assigned wallets |
+| GET | `/api/v1/customer/transfers` | List transfers involving the signed-in customer's owned wallets |
+| GET | `/api/v1/customer/wallets/{walletId}/balance` | Read an owned wallet balance |
+| GET | `/api/v1/customer/wallets/{walletId}/statement` | Read an owned wallet statement |
+| GET | `/api/v1/customer/beneficiaries` | List the customer's registered internal-wallet beneficiaries |
+| POST | `/api/v1/customer/beneficiaries` | Register an active internal wallet as a beneficiary |
+| POST | `/api/v1/customer/transfers` | Transfer from an owned wallet to a registered beneficiary; requires `Idempotency-Key` |
+| GET | `/api/v1/ledger/wallets/{walletId}/balance` | Administrator wallet ledger, held and available balance |
+| GET | `/api/v1/ledger/wallets/{walletId}/statement` | Administrator wallet statement lines |
 | GET | `/api/v1/ledger/transfers` | List internal transfers |
 | POST | `/api/v1/ledger/transfers` | Create a transfer; requires `Idempotency-Key` header |
 | GET | `/api/v1/ledger/transfers/{id}` | Get transfer by ID or reference |
@@ -40,6 +47,24 @@ Set `baseUrl` to the app base address and `sessionToken` to a valid administrato
 | GET | `/api/v1/operations/snapshot` | Internal Payment Operations snapshot |
 
 Every successful REST response is wrapped in `{ "data": ... }`; errors are wrapped in `{ "error": { "code", "message" } }`.
+
+## Customer REST access rules
+
+The following endpoints are served by a separate router from the administrator ledger routes. The signed-in customer ID is taken only from the canonical authenticated session:
+
+| Method | Path | Authorization and invariant |
+|---|---|---|
+| GET | `/api/v1/customer/wallets` | Lists wallets assigned to the signed-in customer |
+| GET | `/api/v1/customer/transfers` | Lists only a minimal transaction summary for transfers involving the signed-in customer's wallet; returns direction and the customer's own wallet handle, not the counterparty wallet ID, ledger transaction ID, free-form reason, or idempotency key |
+| GET | `/api/v1/customer/wallets/{walletId}/balance` | Requires a matching persistent wallet owner record |
+| GET | `/api/v1/customer/wallets/{walletId}/statement` | Requires a matching persistent wallet owner record |
+| GET | `/api/v1/customer/beneficiaries` | Lists only the signed-in customer's beneficiaries |
+| POST | `/api/v1/customer/beneficiaries` | Registers an active internal wallet; cannot register one's own wallet |
+| POST | `/api/v1/customer/transfers` | Requires source ownership, destination beneficiary registration, and `Idempotency-Key` |
+
+The customer router rejects anonymous sessions, cron identities and administrator identities before calling wallet services. It does not accept `userId`, `principalId` or `ownerUserId` from request bodies. Customer transfer identity is constructed from the authenticated database user returned by the canonical session validator. Unknown and non-owned wallet reads use the same 404 response.
+
+Beneficiary IDs are internal wallet handles; registering a handle does not independently verify the real-world recipient identity. Beneficiary identity verification, change/removal audit, transfer limits and risk review remain pending. These endpoints are still an educational internal-wallet simulation, not a real-money payment API.
 
 ## tRPC procedures
 
@@ -61,13 +86,14 @@ All canonical `ledger.*`, `risk.assessments` and `operations.snapshot` procedure
 | `risk.assessments` | query | none | Returns up to 100 read-only risk assessments |
 | `operations.snapshot` | query | none | Returns internal transfer, holds, integrity and outbox summary |
 
-## Customer wallet procedures (tRPC only)
+## Customer wallet procedures (tRPC)
 
 Customer procedures require the canonical authenticated session. The customer ID is always taken from the verified server context; clients cannot supply an owner ID.
 
 | Procedure | Type | Input | Purpose |
 |---|---|---|---|
 | `wallet.list` | query | none | Lists only the current user's explicitly assigned wallets with balances |
+| `wallet.transfers` | query | none | Lists transfers where the current user owns the source or destination wallet |
 | `wallet.balance` | query | `{ walletId }` | Reads a wallet only after checking ownership |
 | `wallet.statement` | query | `{ walletId }` | Reads statement lines only after checking ownership |
 | `wallet.beneficiaries` | query | none | Lists the current user's registered internal-wallet beneficiaries |
@@ -78,7 +104,7 @@ Wallet ownership is write-once in the application layer: there is no customer-fa
 
 The separate `administration.walletOwnership.assign` mutation requires the administrator role and explicitly assigns an existing wallet to an existing user. It never auto-assigns demo wallets. Operator-only ledger, risk and operations procedures remain administrator-only.
 
-**Scope limitation:** these customer procedures currently exist on the canonical tRPC API. The existing `/api/v1` REST facade, OpenAPI spec and Postman collection remain administrator-facing; customer REST endpoints and customer-portal wiring are still pending.
+**Frontend scope limitation:** customer-scoped tRPC and REST operations now exist on the canonical API. The separate Next.js customer portal is still a mock-data prototype and is not yet connected to these endpoints. Its current customer/operations persona switch is demo UI only, not an authentication or authorization control.
 
 ## Risk model boundary
 

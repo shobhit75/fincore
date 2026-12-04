@@ -31,7 +31,7 @@ flowchart LR
 ## What is connected on this branch
 
 1. The canonical dashboard uses the canonical tRPC API for balance, transfer, statement and transfer-state actions rather than treating local React state as the financial source of truth.
-2. All canonical ledger procedures use `adminProcedure`; the authenticated principal ID is supplied by server context, not by a caller-controlled field.
+2. Operator procedures use `adminProcedure`; customer wallet procedures use a customer-only procedure that rejects admin and cron identities. All principal IDs are supplied by verified server context.
 3. The SQL ledger service commits the ledger transaction, debit/credit entries, transfer, idempotency response and outbox event in the same SQL transaction.
 4. MySQL row locks are acquired in ascending ledger-account ID order for two-wallet operations. The process-local in-memory adapter is retained for non-production tests only.
 5. MySQL migrations and the first CI/container scaffolding are registered under `fincore-completed/`.
@@ -51,7 +51,7 @@ flowchart LR
 
 - The new `wallet_owners` table references canonical users and ledger accounts, enforces one owner per wallet, and indexes ownership lookups.
 - The migration intentionally leaves existing demo wallets unowned. Ownership must be established by an explicit, authenticated provisioning workflow.
-- This is only the persistence foundation. It does not yet provide customer access or replace the administrator-only route guards.
+- This is only the persistence foundation. Customer access is provided by separately authorized customer procedures/routes; operator/admin route guards remain intact.
 - See [ADR 0001](decisions/0001-wallet-ownership.md) for the security rules and rollout gate.
 
 ## Customer authorization added in Phase 2
@@ -60,13 +60,23 @@ flowchart LR
 - User IDs come from the verified session context. A caller cannot choose the owner ID in request input.
 - Balance and statement queries require a persistent owner mapping. Transfers require both source-wallet ownership and an explicit beneficiary record for the destination, with financial writes remaining in the SQL transaction.
 - Beneficiary and ownership provisioning fail closed when `DATABASE_URL` is unavailable; customer routes do not fall back to the volatile demo ledger.
-- MySQL integration tests were added for competing ownership assignments, cross-user denial, beneficiary registration, customer transfer, compensating reversal and ledger balance. These tests have not yet been executed in this environment.
+- MySQL integration tests for competing ownership assignments, cross-user denial, beneficiary registration, customer transfer, compensating reversal and ledger balance pass in GitHub Actions on PR #2.
+
+## Customer REST API — Phase 3
+
+- Express routes are mounted at `/api/v1/customer` before the separate administrator-only ledger REST router.
+- Endpoints: wallet list, owner-checked balance and statement, beneficiary list/create, and customer transfer.
+- Customer ID, principal ID and wallet owner ID are never accepted from request bodies; they are derived from the database-backed signed session.
+- Customer transfers require a caller-owned source wallet, a per-user registered destination beneficiary, and an `Idempotency-Key` header.
+- Route tests cover anonymous, admin and cron denial; server-derived customer identity; ignored client-supplied principal fields; and beneficiary/idempotency boundaries.
+- OpenAPI 3.1 and Postman artifacts now include customer routes.
+- The separate Next.js Project 1 portal remains mock-data-driven and is not yet connected. Its current persona toggle is demo UI, not authentication. Safe integration requires an agreed same-origin deployment or explicitly trusted cross-origin session/cookie topology.
 
 ## Deliberately not claimed as complete
 
 - Project 1 customer UI is not yet using Project 2 identity plus the canonical ledger API.
 - Project 2 identity sessions are not yet shared with the canonical platform OAuth/tRPC service. Project 2's user, role, wallet and audit data remain process-local.
-- Customer ownership-based access now exists on tRPC, but Project 1 customer portal wiring and customer REST v1 routes are pending.
+- Customer ownership-based access now exists on tRPC and REST. Project 1 customer portal wiring remains pending.
 - Risk/Analytics and Payment Operations are not yet reading shared ledger, payment-intent, webhook, settlement, dispute and reconciliation tables.
 - There is no real payment-provider adapter, webhook signature verification flow, settlement worker, refund/dispute processing service or outbox dispatcher in the canonical app.
 - A production database permission model that prevents direct mutation/deletion of posted ledger entries still needs deployment-specific configuration and verification.

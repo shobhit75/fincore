@@ -86,6 +86,14 @@ describe("canonical REST facade", () => {
     expect(missingKey.status).toBe(400);
     expect(persistentLedger.createTransfer).not.toHaveBeenCalled();
 
+    const numericAmount = await fetch(`${baseUrl}/api/v1/ledger/transfers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "numeric-admin-amount" },
+      body: JSON.stringify({ sourceWalletId: "wlt_anna", destinationWalletId: "wlt_rohan", amount: 2.5 }),
+    });
+    expect(numericAmount.status).toBe(400);
+    expect(persistentLedger.createTransfer).not.toHaveBeenCalled();
+
     const response = await fetch(`${baseUrl}/api/v1/ledger/transfers`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": "postman-test-key" },

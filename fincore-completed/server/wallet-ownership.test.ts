@@ -54,6 +54,7 @@ it("binds customer wallet operations to the authenticated user, never a client-s
   const addBeneficiarySpy = vi.spyOn(persistentLedger, "addBeneficiaryForUser").mockResolvedValue({
     userId: 41, walletId: "wlt_recipient", alias: "Recipient", alreadyAdded: false,
   } as never);
+  const transfersSpy = vi.spyOn(persistentLedger, "listTransfersForUser").mockResolvedValue([transfer] as never);
   const listSpy = vi.spyOn(persistentLedger, "listWalletsForUser").mockResolvedValue([wallet] as never);
   const balanceSpy = vi.spyOn(persistentLedger, "getWalletBalanceForUser").mockResolvedValue(wallet as never);
   const statementSpy = vi.spyOn(persistentLedger, "getStatementForUser").mockResolvedValue(statement as never);
@@ -64,6 +65,7 @@ it("binds customer wallet operations to the authenticated user, never a client-s
   expect(await caller.wallet.beneficiaries()).toEqual([beneficiary]);
   await caller.wallet.addBeneficiary({ walletId: "wlt_recipient", alias: "Recipient" });
   expect(await caller.wallet.list()).toEqual([wallet]);
+  expect(await caller.wallet.transfers()).toEqual([transfer]);
   expect(await caller.wallet.balance({ walletId: "wlt_customer_1" })).toEqual(wallet);
   expect(await caller.wallet.statement({ walletId: "wlt_customer_1" })).toEqual(statement);
   await caller.wallet.transfer({
@@ -73,10 +75,18 @@ it("binds customer wallet operations to the authenticated user, never a client-s
     amount: "1.00",
     reason: "test",
   });
+  await expect(caller.wallet.transfer({
+    idempotencyKey: "idem-numeric",
+    sourceWalletId: "wlt_customer_1",
+    destinationWalletId: "wlt_recipient",
+    amount: 1.25,
+  })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
+  expect(transferSpy).toHaveBeenCalledTimes(1);
   expect(beneficiariesSpy).toHaveBeenCalledWith(41);
   expect(addBeneficiarySpy).toHaveBeenCalledWith(41, "wlt_recipient", "Recipient");
   expect(listSpy).toHaveBeenCalledWith(41);
+  expect(transfersSpy).toHaveBeenCalledWith(41);
   expect(balanceSpy).toHaveBeenCalledWith(41, "wlt_customer_1");
   expect(statementSpy).toHaveBeenCalledWith(41, "wlt_customer_1");
   expect(transferSpy).toHaveBeenCalledWith({
@@ -92,9 +102,14 @@ it("binds customer wallet operations to the authenticated user, never a client-s
 
 it("rejects anonymous customer wallet access and keeps provisioning admin-only", async () => {
   const anonymous = appRouter.createCaller(context(null));
-  await expect(anonymous.wallet.list()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  await expect(anonymous.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
 
   const customer = appRouter.createCaller(context({ id: 41, role: "user" }));
+  const administrator = appRouter.createCaller(context({ id: 1, role: "admin" }));
+  const cron = appRouter.createCaller(context({ id: -1, role: "user" }));
+  await expect(administrator.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(cron.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
+
   await expect(customer.administration.walletOwnership.assign({
     userId: 42,
     walletId: "wlt_someone_else",
