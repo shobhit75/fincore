@@ -23,7 +23,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["node", "dist/migrate.js"]
+    command: ["sh", "-c", "node dist/migrate.js && node dist/ensure-ownership-audit-triggers.js"]
     environment:
       NODE_ENV: production
       # Schema DDL and trigger management run as root; app containers use MYSQL_USER.
