@@ -43,7 +43,7 @@ export const appRouter = router({
     }),
     transfers: adminProcedure.query(async () => persistentLedger.listTransfers()),
     transfer: adminProcedure.input(transferInput).mutation(async ({ input, ctx }) => {
-      try { return await persistentLedger.createTransfer({ ...input, principalId: ctx.user.id }); } catch (error) { return domainError(error); }
+      try { return await persistentLedger.createTransfer({ ...input, principalId: String(ctx.user.id) }); } catch (error) { return domainError(error); }
     }),
     getTransfer: adminProcedure.input(z.object({ id: z.string().min(1) })).query(async ({ input }) => {
       try { return await persistentLedger.getTransfer(input.id); } catch (error) { return domainError(error); }
