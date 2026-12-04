@@ -16,7 +16,7 @@ fincore/
 └── fincoreops/          Payment operations prototype
 ```
 
-The folders are retained so that earlier assessment work is not silently deleted. The canonical app now includes ledger-backed Risk and Payment Operations read views, but Project 1 and Project 2 still have separate stores/contracts and their original folders remain prototypes. Provider settlement and customer ownership integration are not complete. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md).
+The folders are retained so that earlier assessment work is not silently deleted. The canonical app remains the MySQL/Drizzle ledger system of record. Customer ownership and REST API changes are being reviewed in stacked draft PRs; PR #4 connects core customer portal workflows to the canonical session/API. A separate FastAPI risk service now provides internal, advisory heuristics, but the Node application is not yet persisting those results. Provider settlement, signed webhooks, refund/dispute workflows and server-side session revocation remain incomplete. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md).
 
 ## Run the canonical ledger/operator app
 
