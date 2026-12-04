@@ -706,6 +706,30 @@ export const paymentOperations = {
     return { id: notificationId, read: true };
   },
 
+  async listOutboxDeliveries(limit = 100) {
+    requireDatabase();
+    const pool = await getSqlPool();
+    if (!pool) throw new Error("Database is not available");
+    const connection = await pool.getConnection();
+    try {
+      const found = await query<RowDataPacket & {
+        id: number; event_type: string; aggregate_id: string; status: string;
+        attempt_count: number; available_at: Date | string; last_error: string | null;
+        created_at: Date | string; processed_at: Date | string | null;
+      }>(connection,
+        "SELECT id, event_type, aggregate_id, status, attempt_count, available_at, last_error, created_at, processed_at FROM outbox_deliveries ORDER BY id DESC LIMIT ?",
+        [Math.max(1, Math.min(200, Math.floor(limit)))]);
+      return found.map((item) => ({
+        id: String(item.id), eventType: item.event_type, aggregateId: item.aggregate_id,
+        status: item.status, attemptCount: Number(item.attempt_count),
+        availableAt: asIso(item.available_at), lastError: item.last_error,
+        createdAt: asIso(item.created_at), processedAt: asIso(item.processed_at),
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
   async retryDeadLetter(deliveryId: string) {
     requireDatabase();
     const pool = await getSqlPool();
