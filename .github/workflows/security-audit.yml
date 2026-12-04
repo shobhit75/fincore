@@ -29,3 +29,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Fail on high or critical advisories
         run: pnpm audit --audit-level high
+
+  identity-audit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fincore (1)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install reproducible identity API dependencies
+        run: npm ci
+      - name: Fail on high or critical identity API advisories
+        run: npm audit --audit-level high
