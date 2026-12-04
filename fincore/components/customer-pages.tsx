@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   addCustomerBeneficiary,
   createCustomerTransfer,
@@ -59,7 +59,7 @@ function PageHeading({ title, eyebrow, description, action }: {
   title: string;
   eyebrow: string;
   description: string;
-  action?: React.ReactNode;
+  action?: ReactNode;
 }) {
   return (
     <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -245,15 +245,7 @@ export function CustomerTransferForm() {
   const selectedSourceId = sourceWalletId || (wallets[0] && wallets[0].walletId) || "";
   const selectedDestinationId = destinationWalletId || (beneficiaries[0] && beneficiaries[0].walletId) || "";
   const amountPatternValid = /^\d{1,16}(?:\.\d{1,4})?$/.test(amount.trim());
-  let amountIsPositive = false;
-  if (amountPatternValid) {
-    try {
-      const amountParts = amount.trim().split(".");
-      amountIsPositive = BigInt(amountParts[0]) * 10000n + BigInt((amountParts[1] || "").padEnd(4, "0")) > 0n;
-    } catch {
-      amountIsPositive = false;
-    }
-  }
+  const amountIsPositive = amountPatternValid && /[1-9]/.test(amount.trim());
   const amountIsValid = amountPatternValid && amountIsPositive;
 
   const submit = async () => {
