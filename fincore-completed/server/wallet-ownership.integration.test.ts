@@ -90,6 +90,27 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
       await expect(persistentLedger.getStatementForUser(userBId, sourceWalletId))
         .rejects.toMatchObject({ code: "NOT_FOUND" });
 
+      await expect(persistentLedger.addBeneficiaryForUser(userAId, sourceWalletId, "My own wallet"))
+        .rejects.toMatchObject({ code: "VALIDATION" });
+      await expect(persistentLedger.createTransfer({
+        principalId: String(userAId),
+        ownerUserId: userAId,
+        idempotencyKey: `unregistered-beneficiary-${suffix}`,
+        sourceWalletId,
+        destinationWalletId,
+        amount: "1.00",
+      })).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+      const addedBeneficiary = await persistentLedger.addBeneficiaryForUser(
+        userAId, destinationWalletId, "Test recipient",
+      );
+      expect(addedBeneficiary.alreadyAdded).toBe(false);
+      expect(await persistentLedger.addBeneficiaryForUser(
+        userAId, destinationWalletId, "Ignored duplicate alias",
+      )).toMatchObject({ alreadyAdded: true, alias: "Test recipient" });
+      expect((await persistentLedger.listBeneficiariesForUser(userAId)).map((item) => item.walletId))
+        .toContain(destinationWalletId);
+
       await expect(persistentLedger.createTransfer({
         principalId: String(userBId),
         ownerUserId: userBId,
@@ -132,7 +153,11 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
         await connection.beginTransaction();
         const walletIds = [sourceWalletId, destinationWalletId, raceWalletId];
         await connection.execute(
-          "DELETE FROM wallet_owners WHERE wallet_id IN (?, ?)",
+          "DELETE FROM wallet_owners WHERE wallet_id IN (?, ?, ?)",
+          walletIds,
+        );
+        await connection.execute(
+          "DELETE FROM wallet_beneficiaries WHERE wallet_id IN (?, ?, ?)",
           walletIds,
         );
         if (transfer) {
@@ -159,7 +184,7 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
           `DELETE FROM ledger_transactions WHERE reference IN (${referencePlaceholders})`,
           references,
         );
-        await connection.execute("DELETE FROM ledger_accounts WHERE wallet_id IN (?, ?)", walletIds);
+        await connection.execute("DELETE FROM ledger_accounts WHERE wallet_id IN (?, ?, ?)", walletIds);
         if (userIds.length > 0) {
           await connection.execute(
             `DELETE FROM users WHERE id IN (${userIds.map(() => "?").join(", ")})`,
