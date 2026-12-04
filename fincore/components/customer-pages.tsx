@@ -1,0 +1,468 @@
+'use client';
+
+import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  addCustomerBeneficiary,
+  createCustomerTransfer,
+  getCustomerBeneficiaries,
+  getCustomerStatement,
+  getCustomerWalletBalance,
+  getCustomerTransfers,
+  getCustomerWallets,
+} from "@/lib/fincore-api";
+import type {
+  CustomerTransfer,
+  CustomerWallet,
+} from "@/lib/fincore-api";
+import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, Plus, Send } from "lucide-react";
+import { Button, EmptyState, LoadingState, StatusBadge, SuccessNote } from "@/components/ui";
+
+function formatCustomerMoney(value: string, currency = "INR"): string {
+  const trimmed = value.trim();
+  const negative = trimmed.startsWith("-");
+  const unsigned = negative ? trimmed.slice(1) : trimmed;
+  const parts = unsigned.split(".");
+  const whole = (parts[0] || "0").replace(/^0+(?=\d)/, "");
+  const fractionRaw = parts[1] || "";
+  const lastThree = whole.slice(-3);
+  const leading = whole.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+  const grouped = leading ? leading + "," + lastThree : lastThree;
+  const fraction = fractionRaw.replace(/0+$/, "");
+  const symbol = currency === "INR" ? "₹" : currency + " ";
+  return (negative ? "-" : "") + symbol + (grouped || "0") + (fraction ? "." + fraction : "");
+}
+
+function formatCustomerDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  return date.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function ApiError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <div className="rounded-2xl border border-[#f0c9c4] bg-white p-5 shadow-soft">
+      <p className="text-sm font-semibold text-ink">Customer API request failed</p>
+      <p className="mt-1 text-xs leading-5 text-[#71808c]">{message}</p>
+      <button onClick={retry} className="mt-3 rounded-lg border border-[#d7dad3] px-3 py-2 text-xs font-semibold text-ink hover:bg-[#f4f5f0]">Retry request</button>
+    </div>
+  );
+}
+
+function PageHeading({ title, eyebrow, description, action }: {
+  title: string;
+  eyebrow: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      <div>
+        <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.16em] text-[#8a969d]">{eyebrow}</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-[-0.055em] text-ink">{title}</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-[#71808c]">{description}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function WalletCard({ wallet }: { wallet: CustomerWallet }) {
+  return (
+    <Link href={"/wallets/" + encodeURIComponent(wallet.walletId)} className="rounded-2xl border border-[#dfe1da] bg-white p-5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-card">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold text-ink">Wallet {wallet.walletId}</p>
+        <StatusBadge status={wallet.status} />
+      </div>
+      <p className="mt-6 font-mono-ui text-2xl font-bold tracking-[-0.06em] text-ink">{formatCustomerMoney(wallet.available, wallet.currency)}</p>
+      <p className="mt-1 text-xs text-[#7b8790]">Available balance</p>
+      <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[#eef0ea] pt-4 text-xs">
+        <div><p className="text-[#839096]">Ledger balance</p><p className="mt-1 font-semibold text-ink">{formatCustomerMoney(wallet.ledger, wallet.currency)}</p></div>
+        <div><p className="text-[#839096]">Held amount</p><p className="mt-1 font-semibold text-ink">{formatCustomerMoney(wallet.held, wallet.currency)}</p></div>
+      </div>
+    </Link>
+  );
+}
+
+function TransferRows({ transfers }: { transfers: CustomerTransfer[] }) {
+  if (!transfers.length) {
+    return <EmptyState title="No transfers yet" detail="Your transfer history will appear here when a transfer involves one of your wallets." />;
+  }
+  return (
+    <div className="overflow-hidden rounded-2xl border border-[#dfe1da] bg-white shadow-soft">
+      {transfers.map((transfer) => (
+        <div key={transfer.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eef0ea] p-4 last:border-0">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eef2f5] text-ink">
+              {transfer.direction === "OUTGOING" ? <ArrowUpRight size={16} /> : <ArrowDownLeft size={16} />}
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-ink">{transfer.direction === "OUTGOING" ? "Transfer sent" : "Transfer received"}</p>
+              <p className="font-mono-ui mt-1 text-[10px] text-[#89949b]">{transfer.reference} · {formatCustomerDate(transfer.createdAt)}</p>
+              <p className="font-mono-ui mt-1 text-[9px] text-[#a0a9ad]">Your wallet: {transfer.walletId}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <p className="font-mono-ui text-sm font-semibold text-ink">{formatCustomerMoney(transfer.amount)}</p>
+            <StatusBadge status={transfer.status} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function CustomerDashboard() {
+  const walletsQuery = useQuery({ queryKey: ["fincore", "customer-wallets"], queryFn: getCustomerWallets, retry: false });
+  const transfersQuery = useQuery({ queryKey: ["fincore", "customer-transfers"], queryFn: getCustomerTransfers, retry: false });
+
+  return (
+    <div className="animate-in">
+      <PageHeading title="Your wallet, in plain sight." eyebrow="Customer dashboard" description="Balances and transfer history returned for your authenticated customer account." />
+      {walletsQuery.isPending || transfersQuery.isPending ? <LoadingState /> :
+        walletsQuery.isError ? <ApiError message={walletsQuery.error.message} retry={() => { void walletsQuery.refetch(); }} /> :
+        transfersQuery.isError ? <ApiError message={transfersQuery.error.message} retry={() => { void transfersQuery.refetch(); }} /> :
+        <div>
+          <section className="balance-glow rounded-3xl p-6 text-white shadow-card sm:p-8">
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.18em] text-[#97aaba]">Wallets assigned to your identity</p>
+              <span className="rounded-xl border border-[#547063] bg-[#1c3942] px-2.5 py-1.5 font-mono-ui text-[9px] uppercase tracking-[0.13em] text-[#c9f5a0]">API VERIFIED</span>
+            </div>
+            <p className="mt-5 font-mono-ui text-4xl font-bold tracking-[-0.07em] text-lime">{walletsQuery.data.length}</p>
+            <p className="mt-2 text-xs text-[#b5c4cf]">Persistent wallet ownership is checked by the backend.</p>
+            <div className="mt-7 flex flex-wrap gap-2">
+              <Link href="/transfers/new"><Button variant="lime" size="sm"><Send size={14} /> Make a transfer</Button></Link>
+              <Link href="/wallets"><Button variant="ghost" size="sm" className="border border-[#3b5266] text-[#dce6ed] hover:bg-[#20364b] hover:text-white">View wallets <ArrowRight size={14} /></Button></Link>
+            </div>
+          </section>
+          <section className="mt-8">
+            <div className="mb-4 flex items-end justify-between gap-3">
+              <div><p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Ownership-checked records</p><h2 className="mt-1 text-xl font-semibold tracking-[-0.04em] text-ink">Your wallets</h2></div>
+              <Link href="/wallets" className="text-xs font-semibold text-ink">All wallets <ArrowRight size={14} /></Link>
+            </div>
+            {walletsQuery.data.length ? <div className="grid gap-3 lg:grid-cols-2">{walletsQuery.data.map((wallet) => <WalletCard key={wallet.walletId} wallet={wallet} />)}</div> :
+              <EmptyState title="No wallets assigned" detail="Ask an operations administrator to provision a wallet for this customer." />}
+          </section>
+          <section className="mt-8">
+            <div className="mb-4 flex items-end justify-between gap-3">
+              <div><p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Customer transfer history</p><h2 className="mt-1 text-xl font-semibold tracking-[-0.04em] text-ink">Recent transfers</h2></div>
+              <Link href="/transfers" className="text-xs font-semibold text-ink">All transfers <ArrowRight size={14} /></Link>
+            </div>
+            <TransferRows transfers={transfersQuery.data.slice(0, 5)} />
+          </section>
+        </div>}
+    </div>
+  );
+}
+
+export function CustomerWalletsPage() {
+  const query = useQuery({ queryKey: ["fincore", "customer-wallets"], queryFn: getCustomerWallets, retry: false });
+  return (
+    <div className="animate-in">
+      <PageHeading title="Wallets" eyebrow="Money spaces" description="Only wallets assigned to your verified customer identity are shown." />
+      {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
+        query.data.length ? <div className="grid gap-4 lg:grid-cols-2">{query.data.map((wallet) => <WalletCard key={wallet.walletId} wallet={wallet} />)}</div> :
+        <EmptyState title="No wallets yet" detail="Ask an operations administrator to provision a wallet for this customer." />}
+    </div>
+  );
+}
+
+export function CustomerWalletDetailPage({ walletId }: { walletId: string }) {
+  const balanceQuery = useQuery({
+    queryKey: ["fincore", "wallet-balance", walletId],
+    queryFn: () => getCustomerWalletBalance(walletId),
+    retry: false,
+  });
+  const statementQuery = useQuery({
+    queryKey: ["fincore", "wallet-statement", walletId],
+    queryFn: () => getCustomerStatement(walletId),
+    retry: false,
+  });
+  return (
+    <div className="animate-in">
+      <PageHeading title="Wallet detail" eyebrow="Customer wallet" description={"The API checks ownership before returning wallet " + walletId + "."} action={<Link href="/wallets"><Button variant="secondary" size="sm"><ArrowLeft size={14} /> All wallets</Button></Link>} />
+      {balanceQuery.isPending ? <LoadingState /> : balanceQuery.isError ? <ApiError message={balanceQuery.error.message} retry={() => { void balanceQuery.refetch(); }} /> :
+        <section className="balance-glow rounded-3xl p-6 text-white shadow-card sm:p-8">
+          <p className="font-mono-ui text-[10px] uppercase tracking-[0.18em] text-[#97aaba]">Available balance</p>
+          <p className="mt-4 font-mono-ui text-4xl font-bold tracking-[-0.06em] text-lime">{formatCustomerMoney(balanceQuery.data.available, balanceQuery.data.currency)}</p>
+          <div className="mt-6 grid grid-cols-2 gap-4 border-t border-[#31485c] pt-4 sm:grid-cols-3">
+            <div><p className="text-[10px] text-[#97aaba]">Ledger</p><p className="mt-1 text-sm font-semibold">{formatCustomerMoney(balanceQuery.data.ledger, balanceQuery.data.currency)}</p></div>
+            <div><p className="text-[10px] text-[#97aaba]">Held</p><p className="mt-1 text-sm font-semibold">{formatCustomerMoney(balanceQuery.data.held, balanceQuery.data.currency)}</p></div>
+            <div className="col-span-2 sm:col-span-1"><p className="text-[10px] text-[#97aaba]">Wallet</p><p className="mt-1 truncate text-sm font-semibold">{balanceQuery.data.walletId}</p></div>
+          </div>
+        </section>}
+      <section className="mt-8">
+        <div className="mb-4"><p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Posted ledger history</p><h2 className="mt-1 text-xl font-semibold text-ink">Statement lines</h2></div>
+        {statementQuery.isPending ? <LoadingState /> : statementQuery.isError ? <ApiError message={statementQuery.error.message} retry={() => { void statementQuery.refetch(); }} /> :
+          statementQuery.data.lines.length ? <div className="overflow-hidden rounded-2xl border border-[#dfe1da] bg-white shadow-soft">
+            {statementQuery.data.lines.map((line, index) => <div key={line.reference + "-" + index} className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eef0ea] p-4 last:border-0">
+              <div><p className="font-mono-ui text-xs font-semibold text-ink">{line.reference}</p><p className="mt-1 text-[10px] text-[#89949b]">{formatCustomerDate(line.createdAt)}</p></div>
+              <p className="font-mono-ui text-sm font-semibold text-ink">{formatCustomerMoney(line.amount, statementQuery.data.currency)}</p>
+            </div>)}
+          </div> : <EmptyState title="No posted entries" detail="No ledger lines have been posted to this wallet." />}
+      </section>
+    </div>
+  );
+}
+
+export function CustomerTransfersPage({ title = "Transfers", eyebrow = "Money movement" }: { title?: string; eyebrow?: string }) {
+  const query = useQuery({ queryKey: ["fincore", "customer-transfers"], queryFn: getCustomerTransfers, retry: false });
+  return (
+    <div className="animate-in">
+      <PageHeading title={title} eyebrow={eyebrow} description="Transfer history is scoped to wallets you own. Counterparty wallet identifiers are not exposed." action={<Link href="/transfers/new"><Button variant="lime" size="sm"><Plus size={14} /> New transfer</Button></Link>} />
+      {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> : <TransferRows transfers={query.data} />}
+    </div>
+  );
+}
+
+export function CustomerTransferForm() {
+  const queryClient = useQueryClient();
+  const walletsQuery = useQuery({ queryKey: ["fincore", "customer-wallets"], queryFn: getCustomerWallets, retry: false });
+  const beneficiariesQuery = useQuery({ queryKey: ["fincore", "customer-beneficiaries"], queryFn: getCustomerBeneficiaries, retry: false });
+  const [sourceWalletId, setSourceWalletId] = useState("");
+  const [destinationWalletId, setDestinationWalletId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [review, setReview] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ id: string; reference: string; amount: string; status: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  const wallets = walletsQuery.data || [];
+  const beneficiaries = beneficiariesQuery.data || [];
+  const selectedSourceId = sourceWalletId || (wallets[0] && wallets[0].walletId) || "";
+  const selectedDestinationId = destinationWalletId || (beneficiaries[0] && beneficiaries[0].walletId) || "";
+  const amountPatternValid = /^\d{1,16}(?:\.\d{1,4})?$/.test(amount.trim());
+  const amountIsPositive = amountPatternValid && /[1-9]/.test(amount.trim());
+  const amountIsValid = amountPatternValid && amountIsPositive;
+
+  const submit = async () => {
+    if (!amountIsValid || !selectedSourceId || !selectedDestinationId || selectedSourceId === selectedDestinationId) {
+      setError("Choose different source and beneficiary wallets, and enter a positive amount with up to four decimal places.");
+      return;
+    }
+    const key = idempotencyKeyRef.current || (idempotencyKeyRef.current = window.crypto.randomUUID());
+    setSubmitting(true);
+    setError(null);
+    try {
+      const created = await createCustomerTransfer({
+        sourceWalletId: selectedSourceId,
+        destinationWalletId: selectedDestinationId,
+        amount: amount.trim(),
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
+      }, key);
+      setResult(created);
+      setReview(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-wallets"] }),
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-transfers"] }),
+      ]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The transfer request failed. Retry with the same idempotency key.");
+      // Do not rotate the key after a timeout: the original request may have committed.
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const changeDraft = (setter: (value: string) => void, value: string) => {
+    setter(value);
+    idempotencyKeyRef.current = null;
+    setError(null);
+  };
+
+  if (result) {
+    return (
+      <div className="mx-auto max-w-2xl rounded-3xl border border-[#dfe1da] bg-white p-7 shadow-card sm:p-10">
+        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e7f8ee] text-[#2a9c71]"><Check size={28} /></span>
+        <p className="font-mono-ui mt-6 text-[10px] font-bold uppercase tracking-[0.16em] text-[#7d8a92]">API response received</p>
+        <h2 className="mt-2 text-2xl font-semibold tracking-[-0.05em] text-ink">Transfer request recorded.</h2>
+        <p className="mt-3 text-sm leading-6 text-[#71808c]">The status below is the status returned by FinCore. It is not inferred by the browser.</p>
+        <div className="mt-6 rounded-2xl bg-[#f7f8f4] p-4">
+          <div className="flex justify-between gap-4 border-b border-[#e2e5de] pb-3"><span className="text-xs text-[#71808c]">Reference</span><span className="font-mono-ui text-xs font-semibold text-ink">{result.reference}</span></div>
+          <div className="flex justify-between gap-4 border-b border-[#e2e5de] py-3"><span className="text-xs text-[#71808c]">Amount</span><span className="font-mono-ui text-sm font-semibold text-ink">{formatCustomerMoney(result.amount)}</span></div>
+          <div className="flex justify-between gap-4 pt-3"><span className="text-xs text-[#71808c]">Status</span><StatusBadge status={result.status} /></div>
+        </div>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Link href="/transfers"><Button variant="primary">View transfers</Button></Link>
+          <Link href="/dashboard"><Button variant="secondary">Back to dashboard</Button></Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeading title="New transfer" eyebrow="Customer transfer" description="The API validates wallet ownership, beneficiary registration, available funds and idempotency." />
+      {walletsQuery.isPending || beneficiariesQuery.isPending ? <LoadingState /> :
+        walletsQuery.isError ? <ApiError message={walletsQuery.error.message} retry={() => { void walletsQuery.refetch(); }} /> :
+        beneficiariesQuery.isError ? <ApiError message={beneficiariesQuery.error.message} retry={() => { void beneficiariesQuery.refetch(); }} /> :
+        wallets.length === 0 ? <EmptyState title="No source wallet" detail="A wallet must be provisioned for your customer account before you can transfer." /> :
+        beneficiaries.length === 0 ? <div className="rounded-2xl border border-[#dfe1da] bg-white p-5"><p className="text-sm font-semibold text-ink">Add a beneficiary first</p><p className="mt-1 text-xs text-[#71808c]">Transfers can only be sent to an active internal wallet registered as your beneficiary.</p><Link href="/beneficiaries" className="mt-3 inline-flex text-xs font-semibold text-ink">Manage beneficiaries <ArrowRight size={14} /></Link></div> :
+        <div className="rounded-3xl border border-[#dfe1da] bg-white p-6 shadow-card">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-xs font-semibold text-ink">From wallet
+              <select value={selectedSourceId} onChange={(event) => changeDraft(setSourceWalletId, event.target.value)} className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm font-normal outline-none focus:border-ink">
+                {wallets.map((wallet) => <option key={wallet.walletId} value={wallet.walletId}>{wallet.walletId} · {formatCustomerMoney(wallet.available, wallet.currency)} available</option>)}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold text-ink">Beneficiary
+              <select value={selectedDestinationId} onChange={(event) => changeDraft(setDestinationWalletId, event.target.value)} className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm font-normal outline-none focus:border-ink">
+                {beneficiaries.map((beneficiary) => <option key={beneficiary.walletId} value={beneficiary.walletId}>{beneficiary.alias} · {beneficiary.walletId}</option>)}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold text-ink sm:col-span-2">Amount (INR)
+              <input inputMode="decimal" value={amount} onChange={(event) => changeDraft(setAmount, event.target.value)} placeholder="0.00" className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm outline-none focus:border-ink" />
+              <span className="mt-1 block text-[10px] font-normal text-[#89949b]">Decimal string only; up to four fractional digits supported by the ledger API.</span>
+            </label>
+            <label className="block text-xs font-semibold text-ink sm:col-span-2">Note (optional)
+              <input value={reason} maxLength={255} onChange={(event) => changeDraft(setReason, event.target.value)} placeholder="What is this transfer for?" className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" />
+            </label>
+          </div>
+          {selectedSourceId === selectedDestinationId && <p className="mt-3 text-xs text-coral">Source and destination wallets must be different.</p>}
+          {error && <p role="alert" className="mt-4 rounded-xl border border-[#f0c9c4] bg-[#fff3f1] p-3 text-xs leading-5 text-[#a33f36]">{error}</p>}
+          {!review ? (
+            <div className="mt-6 flex justify-end"><Button variant="lime" onClick={() => {
+              if (!amountIsValid || selectedSourceId === selectedDestinationId) {
+                setError("Enter a valid amount and choose a different destination.");
+                return;
+              }
+              setError(null);
+              setReview(true);
+            }}>Review transfer <ArrowRight size={15} /></Button></div>
+          ) : (
+            <div className="mt-6 rounded-2xl bg-[#f0f5e7] p-4">
+              <p className="text-sm font-semibold text-ink">Review before sending</p>
+              <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+                <p><span className="text-[#71808c]">From:</span> {selectedSourceId}</p>
+                <p><span className="text-[#71808c]">To:</span> {selectedDestinationId}</p>
+                <p><span className="text-[#71808c]">Amount:</span> {formatCustomerMoney(amount, "INR")}</p>
+                <p><span className="text-[#71808c]">Currency:</span> INR</p>
+              </div>
+              <p className="mt-3 text-[10px] leading-5 text-[#71808c]">A stable idempotency key is reused if you retry this same request after a timeout.</p>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <Button variant="secondary" onClick={() => setReview(false)} disabled={submitting}>Edit</Button>
+                <Button variant="lime" onClick={() => { void submit(); }} disabled={submitting}>{submitting ? "Submitting..." : <>Confirm transfer <ArrowRight size={15} /></>}</Button>
+              </div>
+            </div>
+          )}
+        </div>}
+    </div>
+  );
+}
+
+export function CustomerBeneficiariesPage() {
+  const queryClient = useQueryClient();
+  const query = useQuery({ queryKey: ["fincore", "customer-beneficiaries"], queryFn: getCustomerBeneficiaries, retry: false });
+  const [walletId, setWalletId] = useState("");
+  const [alias, setAlias] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const add = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+    setSaved(false);
+    if (!walletId.trim() || !alias.trim()) {
+      setError("Enter an internal wallet ID and a beneficiary alias.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await addCustomerBeneficiary({ walletId: walletId.trim(), alias: alias.trim() });
+      setSaved(true);
+      setWalletId("");
+      setAlias("");
+      await queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiaries"] });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Beneficiary could not be saved");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="animate-in">
+      <PageHeading title="Beneficiaries" eyebrow="Saved destinations" description="The server validates each internal wallet handle before it can be used for transfers." />
+      <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+        <section>
+          <p className="font-mono-ui mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Server-owned beneficiary list</p>
+          <h2 className="mb-4 text-xl font-semibold text-ink">Your beneficiaries</h2>
+          {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
+            query.data.length ? <div className="space-y-3">{query.data.map((item) => (
+              <div key={item.walletId} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+                <p className="text-sm font-semibold text-ink">{item.alias}</p>
+                <p className="font-mono-ui mt-1 text-[10px] text-[#7b8790]">{item.walletId}</p>
+                <div className="mt-3 flex items-center justify-between text-xs"><span className="text-[#71808c]">{item.currency}</span><StatusBadge status={item.status} /></div>
+              </div>
+            ))}</div> : <EmptyState title="No beneficiaries yet" detail="Register an active internal wallet handle to enable a customer transfer." />}
+        </section>
+        <section className="rounded-3xl border border-[#dfe1da] bg-white p-5 shadow-card">
+          <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">New destination</p>
+          <h2 className="mt-1 text-lg font-semibold text-ink">Register beneficiary</h2>
+          <p className="mt-2 text-xs leading-5 text-[#71808c]">Enter an existing active wallet ID from the sandbox. This does not verify a real-world bank or UPI recipient.</p>
+          <form onSubmit={add} className="mt-5 space-y-4">
+            <label className="block text-xs font-semibold text-ink">Internal wallet ID
+              <input value={walletId} onChange={(event) => setWalletId(event.target.value)} maxLength={64} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm outline-none focus:border-ink" placeholder="wallet_reference" />
+            </label>
+            <label className="block text-xs font-semibold text-ink">Alias
+              <input value={alias} onChange={(event) => setAlias(event.target.value)} maxLength={80} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" placeholder="Rent / Family / Savings" />
+            </label>
+            {error && <p role="alert" className="rounded-xl border border-[#f0c9c4] bg-[#fff3f1] p-3 text-xs text-[#a33f36]">{error}</p>}
+            {saved && <SuccessNote>Beneficiary saved by the API.</SuccessNote>}
+            <div className="flex justify-end"><Button type="submit" variant="lime" disabled={submitting}>{submitting ? "Saving..." : <>Save beneficiary <ArrowRight size={15} /></>}</Button></div>
+          </form>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export function CustomerStatementsPage() {
+  const walletsQuery = useQuery({ queryKey: ["fincore", "customer-wallets"], queryFn: getCustomerWallets, retry: false });
+  const [walletId, setWalletId] = useState("");
+  const selectedWalletId = walletId || (walletsQuery.data && walletsQuery.data[0] && walletsQuery.data[0].walletId) || "";
+  const statementQuery = useQuery({
+    queryKey: ["fincore", "wallet-statement", selectedWalletId],
+    queryFn: () => getCustomerStatement(selectedWalletId),
+    enabled: Boolean(selectedWalletId),
+    retry: false,
+  });
+
+  return (
+    <div className="animate-in">
+      <PageHeading title="Statements" eyebrow="Ledger records" description="Statement lines are returned from the authenticated wallet statement API." />
+      {walletsQuery.isPending ? <LoadingState /> : walletsQuery.isError ? <ApiError message={walletsQuery.error.message} retry={() => { void walletsQuery.refetch(); }} /> :
+        walletsQuery.data.length === 0 ? <EmptyState title="No wallets assigned" detail="A statement becomes available when an administrator provisions a wallet." /> :
+        <div>
+          <label className="block max-w-lg text-xs font-semibold text-ink">Choose wallet
+            <select value={selectedWalletId} onChange={(event) => setWalletId(event.target.value)} className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm">
+              {walletsQuery.data.map((wallet) => <option key={wallet.walletId} value={wallet.walletId}>{wallet.walletId}</option>)}
+            </select>
+          </label>
+          {statementQuery.isPending ? <div className="mt-5"><LoadingState /></div> : statementQuery.isError ? <div className="mt-5"><ApiError message={statementQuery.error.message} retry={() => { void statementQuery.refetch(); }} /></div> :
+            <div className="mt-6 rounded-2xl border border-[#dfe1da] bg-white p-5 shadow-soft">
+              <div className="flex flex-wrap justify-between gap-4 border-b border-[#eef0ea] pb-4">
+                <div><p className="text-sm font-semibold text-ink">Wallet {statementQuery.data.walletId}</p><p className="mt-1 text-xs text-[#7b8790]">Opening balance: {formatCustomerMoney(statementQuery.data.openingBalance, statementQuery.data.currency)}</p></div>
+                <div className="text-right"><p className="text-[10px] uppercase tracking-wider text-[#7b8790]">Closing ledger balance</p><p className="mt-1 font-mono-ui text-lg font-bold text-ink">{formatCustomerMoney(statementQuery.data.closingBalance, statementQuery.data.currency)}</p></div>
+              </div>
+              {statementQuery.data.lines.length ? <div className="mt-2">{statementQuery.data.lines.map((line, index) => (
+                <div key={line.reference + "-" + index} className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eef0ea] py-4 last:border-0">
+                  <div><p className="font-mono-ui text-xs font-semibold text-ink">{line.reference}</p><p className="mt-1 text-[10px] text-[#89949b]">{formatCustomerDate(line.createdAt)}</p></div>
+                  <p className="font-mono-ui text-sm font-semibold text-ink">{formatCustomerMoney(line.amount, statementQuery.data.currency)}</p>
+                </div>
+              ))}</div> : <div className="pt-5"><EmptyState title="No posted entries" detail="No statement lines are available for this wallet yet." /></div>}
+            </div>}
+        </div>}
+    </div>
+  );
+}

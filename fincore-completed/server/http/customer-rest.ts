@@ -3,6 +3,8 @@ import { z } from "zod";
 import { LedgerError } from "../ledger";
 import { persistentLedger } from "../persistent-ledger";
 import { sdk } from "../_core/sdk";
+import { getSessionCookieOptions } from "../_core/cookies";
+import { COOKIE_NAME } from "../../shared/const";
 
 export const customerRestRouter = Router();
 
@@ -22,6 +24,8 @@ const transferSchema = z.object({
 type CustomerPrincipal = {
   id: number;
   role: "user";
+  name?: string | null;
+  email?: string | null;
 };
 
 function respondWithError(response: Response, error: unknown): void {
@@ -83,6 +87,24 @@ customerRestRouter.use((request, response, next) => {
     });
 });
 
+customerRestRouter.get("/customer/me", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  // Expose only the fields needed by the portal; never expose openId or session claims.
+  return {
+    id: String(user.id),
+    displayName: user.name?.trim() || user.email?.split("@")[0] || "Customer",
+    email: user.email ?? null,
+    role: "customer" as const,
+  };
+}));
+
+// This clears the browser cookie. The current signed JWT is stateless and is not
+// server-revoked; server-side session revocation remains a separate security task.
+customerRestRouter.post("/customer/logout", endpoint(async (request, response) => {
+  response.clearCookie(COOKIE_NAME, getSessionCookieOptions(request));
+  return { signedOut: true };
+}));
+
 customerRestRouter.get("/customer/wallets", endpoint(async (_request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
   return persistentLedger.listWalletsForUser(user.id);
@@ -123,10 +145,18 @@ customerRestRouter.post("/customer/transfers", endpoint(async (request, response
   if (!idempotencyKey || idempotencyKey.length > 255) {
     throw new LedgerError("VALIDATION", "A valid Idempotency-Key header is required");
   }
-  return persistentLedger.createTransfer({
+  const created = await persistentLedger.createTransfer({
     ...body,
     principalId: String(user.id),
     ownerUserId: user.id,
     idempotencyKey,
   });
+  // Do not expose internal wallet relationships, journal IDs, free-form metadata,
+  // or the server's idempotency record in the customer-facing POST response.
+  return {
+    id: String(created.id),
+    reference: created.reference,
+    amount: String(created.amount),
+    status: created.status,
+  };
 }, 201));

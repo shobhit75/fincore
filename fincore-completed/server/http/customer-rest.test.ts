@@ -38,14 +38,18 @@ describe("customer REST API", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 41, role: "user" } as never);
+    vi.mocked(sdk.authenticateRequest).mockResolvedValue({
+      id: 41, role: "user", name: "Aarav Mehta", email: "aarav@example.test",
+      openId: "private-oauth-subject",
+    } as never);
     vi.mocked(persistentLedger.listTransfersForUser).mockResolvedValue([{
       id: "1",
       reference: "trf_customer_1",
-      sourceWalletId: "wlt_customer_1",
-      destinationWalletId: "wlt_recipient_1",
+      direction: "OUTGOING",
+      walletId: "wlt_customer_1",
       amount: "5.00",
       status: "COMPLETED",
+      createdAt: "2026-12-04T09:00:00.000Z",
     }] as never);
     vi.mocked(persistentLedger.listWalletsForUser).mockResolvedValue([{
       walletId: "wlt_customer_1",
@@ -87,6 +91,29 @@ describe("customer REST API", () => {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   });
 
+  it("clears the browser session cookie on customer logout", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/customer/logout`, { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { signedOut: true } });
+    expect(response.headers.get("set-cookie")).toContain("webdev_app_session=");
+    expect(response.headers.get("set-cookie")).toContain("Expires=");
+  });
+
+  it("returns a minimal customer session profile from the verified principal", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/customer/me`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toEqual({
+      data: {
+        id: "41",
+        displayName: "Aarav Mehta",
+        email: "aarav@example.test",
+        role: "customer",
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain("private-oauth-subject");
+  });
+
   it("uses the authenticated customer for wallet list, balance and statement reads", async () => {
     const list = await fetch(`${baseUrl}/api/v1/customer/wallets`);
     expect(list.status).toBe(200);
@@ -106,7 +133,7 @@ describe("customer REST API", () => {
     const response = await fetch(`${baseUrl}/api/v1/customer/transfers`);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      data: [{ reference: "trf_customer_1", sourceWalletId: "wlt_customer_1" }],
+      data: [{ reference: "trf_customer_1", direction: "OUTGOING", walletId: "wlt_customer_1" }],
     });
     expect(persistentLedger.listTransfersForUser).toHaveBeenCalledWith(41);
   });
@@ -155,6 +182,9 @@ describe("customer REST API", () => {
       body: JSON.stringify(body),
     });
     expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({
+      data: { id: "1", reference: "trf_customer_1", amount: "5.00", status: "COMPLETED" },
+    });
     expect(persistentLedger.createTransfer).toHaveBeenCalledWith({
       sourceWalletId: "wlt_customer_1",
       destinationWalletId: "wlt_recipient_1",
