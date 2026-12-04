@@ -239,6 +239,7 @@ export const refunds = mysqlTable("refunds", {
   amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
   reason: varchar("reason", { length: 255 }).notNull(),
   status: mysqlEnum("status", ["SUCCEEDED", "FAILED"]).notNull(),
+  errorCode: varchar("error_code", { length: 64 }),
   idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
   requestHash: varchar("request_hash", { length: 64 }).notNull(),
   ledgerTransactionId: bigint("ledger_transaction_id", { mode: "number" }).references(() => ledgerTransactions.id, { onDelete: "restrict", onUpdate: "cascade" }),
@@ -260,6 +261,7 @@ export const disputes = mysqlTable("disputes", {
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
   closedAt: timestamp("closed_at"),
 }, table => ({
+  paymentUserUnique: uniqueIndex("disputes_payment_user_unique").on(table.paymentIntentId, table.userId),
   statusUpdated: index("disputes_status_updated_idx").on(table.status, table.updatedAt),
   payment: index("disputes_payment_idx").on(table.paymentIntentId),
 }));
@@ -311,6 +313,7 @@ export const reconciliationRuns = mysqlTable("reconciliation_runs", {
   createdBy: int("created_by").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, table => ({
+  batchUnique: uniqueIndex("reconciliation_runs_batch_unique").on(table.batchId),
   created: index("reconciliation_runs_created_idx").on(table.createdAt),
 }));
 
