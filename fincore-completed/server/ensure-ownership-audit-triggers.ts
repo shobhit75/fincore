@@ -58,6 +58,7 @@ async function main(): Promise<void> {
     }
   } finally {
     connection.release();
+    await pool.end();
   }
 }
 
