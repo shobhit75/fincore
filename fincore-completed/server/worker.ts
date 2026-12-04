@@ -17,10 +17,10 @@ async function main() {
   while (!stopping) {
     try {
       const result = await runOutboxWorkerOnce(workerId);
-      if (result.dispatched || result.claimed) {
+      if (result.dispatched || result.claimed || result.webhook.claimed) {
         console.info(JSON.stringify({ level: "info", event: "outbox_worker_batch", ...result }));
       }
-      if (result.claimed === 0 && result.dispatched === 0) await sleep(pollMs);
+      if (result.claimed === 0 && result.dispatched === 0 && result.webhook.claimed === 0) await sleep(pollMs);
       else await sleep(100);
     } catch (error) {
       const message = error instanceof Error ? error.message : "OUTBOX_WORKER_FAILED";
