@@ -2,6 +2,7 @@ import {
   bigint,
   decimal,
   int,
+  index,
   mysqlEnum,
   mysqlTable,
   text,
@@ -31,6 +32,16 @@ export const ledgerAccounts = mysqlTable("ledger_accounts", {
   status: mysqlEnum("status", ["ACTIVE", "FROZEN", "CLOSED"]).notNull().default("ACTIVE"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const walletOwners = mysqlTable("wallet_owners", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  walletId: varchar("wallet_id", { length: 64 }).notNull().references(() => ledgerAccounts.walletId, { onDelete: "restrict", onUpdate: "cascade" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  walletUnique: uniqueIndex("wallet_owners_wallet_unique").on(table.walletId),
+  userLookup: index("wallet_owners_user_idx").on(table.userId),
+}));
 
 export const ledgerTransactions = mysqlTable("ledger_transactions", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
