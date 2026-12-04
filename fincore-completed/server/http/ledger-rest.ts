@@ -119,3 +119,44 @@ ledgerRestRouter.get("/risk/assessments", endpoint(async () =>
 ledgerRestRouter.get("/operations/snapshot", endpoint(async () =>
   persistentLedger.getOperationsSnapshot(),
 ));
+
+const ownershipRecoveryIdSchema = z.string().regex(/^[1-9][0-9]*$/).transform(Number)
+  .refine(Number.isSafeInteger, "Ownership recovery request ID must be a safe integer");
+
+ledgerRestRouter.get("/ledger/wallet-ownership/recovery-requests", endpoint(async () =>
+  persistentLedger.listWalletOwnershipRecoveryRequestsForAdmins(),
+));
+
+ledgerRestRouter.post("/ledger/wallet-ownership/recovery-requests", endpoint(async (request, response) => {
+  const body = z.object({
+    walletId: z.string().trim().min(1).max(64),
+    targetUserId: z.number().int().positive(),
+    reason: z.string().trim().min(3).max(255),
+  }).parse(request.body);
+  const admin = response.locals.authenticatedUser as { id: number };
+  return persistentLedger.requestWalletOwnershipRecovery(admin.id, body.walletId, body.targetUserId, body.reason);
+}, 201));
+
+ledgerRestRouter.post("/ledger/wallet-ownership/recovery-requests/:requestId/approve", endpoint(async (request, response) => {
+  const requestId = ownershipRecoveryIdSchema.parse(request.params.requestId);
+  const admin = response.locals.authenticatedUser as { id: number };
+  return persistentLedger.approveWalletOwnershipRecovery(admin.id, requestId);
+}));
+
+ledgerRestRouter.post("/ledger/wallet-ownership/recovery-requests/:requestId/reject", endpoint(async (request, response) => {
+  const requestId = ownershipRecoveryIdSchema.parse(request.params.requestId);
+  const body = z.object({ reason: z.string().trim().min(3).max(255) }).parse(request.body);
+  const admin = response.locals.authenticatedUser as { id: number };
+  return persistentLedger.rejectWalletOwnershipRecovery(admin.id, requestId, body.reason);
+}));
+
+ledgerRestRouter.get("/ledger/wallet-ownership/events", endpoint(async (request) => {
+  const walletId = request.query.walletId === undefined
+    ? undefined
+    : z.string().trim().min(1).max(64).parse(request.query.walletId);
+  const limit = request.query.limit === undefined
+    ? undefined
+    : z.coerce.number().int().min(1).max(200).parse(request.query.limit);
+  return persistentLedger.listWalletOwnershipEventsForAdmins(walletId, limit);
+}));
+
