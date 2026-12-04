@@ -70,6 +70,7 @@ export async function claimDueOutboxEvents(options: {
 
     // If a process crashed after consuming its final permitted attempt,
     // mark the unlocked lease as dead-lettered before selecting new work.
+    const idFilter = onlyIds ? ` AND id IN (${onlyIds.map(() => "?").join(",")})` : "";
     await connection.execute(
       `UPDATE outbox_events
           SET dead_lettered_at = ?,
@@ -79,11 +80,11 @@ export async function claimDueOutboxEvents(options: {
         WHERE published_at IS NULL
           AND dead_lettered_at IS NULL
           AND attempt_count >= ?
-          AND (locked_until IS NULL OR locked_until <= ?)`,
-      [now, maxAttempts, now],
+          AND next_attempt_at <= ?
+          AND (locked_until IS NULL OR locked_until <= ?)${idFilter}`,
+      [now, maxAttempts, now, now, ...(onlyIds ?? [])],
     );
 
-    const idFilter = onlyIds ? ` AND id IN (${onlyIds.map(() => "?").join(",")})` : "";
     const due = await selectRows<OutboxRow>(
       connection,
       `SELECT id, type, aggregate_id, payload, attempt_count
@@ -148,9 +149,10 @@ export async function markOutboxEventPublished(
             last_error = NULL
       WHERE id = ?
         AND lease_token = ?
+        AND locked_until > ?
         AND published_at IS NULL
         AND dead_lettered_at IS NULL`,
-    [publishedAt, event.id, event.leaseToken],
+    [publishedAt, event.id, event.leaseToken, publishedAt],
   );
   return result.affectedRows === 1;
 }
@@ -306,6 +308,7 @@ export async function markOutboxEventFailed(
               last_error = ?
         WHERE id = ?
           AND lease_token = ?
+          AND locked_until > ?
           AND published_at IS NULL
           AND dead_lettered_at IS NULL`
     : `UPDATE outbox_events
@@ -315,12 +318,13 @@ export async function markOutboxEventFailed(
               last_error = ?
         WHERE id = ?
           AND lease_token = ?
+          AND locked_until > ?
           AND published_at IS NULL
           AND dead_lettered_at IS NULL`;
   const nextAttemptAt = new Date(now.getTime() + computeOutboxRetryDelayMs(event.attemptCount));
   const values = deadLetter
-    ? [now, errorCode, event.id, event.leaseToken]
-    : [nextAttemptAt, errorCode, event.id, event.leaseToken];
+    ? [now, errorCode, event.id, event.leaseToken, now]
+    : [nextAttemptAt, errorCode, event.id, event.leaseToken, now];
   const [result] = await pool.execute<ResultSetHeader>(sql, values);
   if (result.affectedRows !== 1) return "lease_lost";
   return deadLetter ? "dead_lettered" : "retry_scheduled";

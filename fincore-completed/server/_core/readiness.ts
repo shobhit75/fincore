@@ -27,8 +27,8 @@ type PendingOutboxRow = RowDataPacket & {
  * Inspect one already-configured MySQL pool.
  *
  * Unpublished outbox records are reported but do not make the process
- * unready: the outbox is a durable queue, and a dispatcher is a separate
- * deployable capability. Failure to inspect the outbox table is not healthy.
+ * unready: the outbox is a durable queue, and the generic dispatcher is
+ * optional and disabled by default. Failure to inspect the outbox table is not healthy.
  */
 export async function inspectReadiness(pool: Pool | null): Promise<ReadinessReport> {
   const report: ReadinessReport = {
