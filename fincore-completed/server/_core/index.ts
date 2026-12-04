@@ -1,7 +1,9 @@
 import "dotenv/config";
 import express from "express";
 import { createServer } from "http";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
@@ -12,7 +14,6 @@ import { customerRestRouter } from "../http/customer-rest";
 import { sandboxWebhookRouter } from "../http/sandbox-webhook";
 import { getReadiness } from "../health";
 import { createContext } from "./context";
-import { serveStatic, setupVite } from "./vite";
 
 async function startServer() {
   const app = express();
@@ -58,11 +59,25 @@ async function startServer() {
       createContext,
     })
   );
-  // development mode uses Vite, production mode uses static files
+  // Load the Vite development server only in source/dev mode. The production
+  // bundle deliberately resolves this file by runtime path so Vite never becomes
+  // a static runtime dependency of the minimal production image.
   if (process.env.NODE_ENV === "development") {
+    const devServerPath = join(process.cwd(), "server", "_core", "vite.ts");
+    const { setupVite } = await import(pathToFileURL(devServerPath).href);
     await setupVite(app, server);
   } else {
-    serveStatic(app);
+    const distPath = join(process.cwd(), "dist", "public");
+    if (!existsSync(distPath)) {
+      throw new Error(`Could not find the production client build: ${distPath}`);
+    }
+    app.use(express.static(distPath));
+    app.get("/404", (_req, res) => {
+      res.status(404).sendFile(join(distPath, "index.html"));
+    });
+    app.use("*", (_req, res) => {
+      res.sendFile(join(distPath, "index.html"));
+    });
   }
 
   const port = Number(process.env.PORT || "3000");
