@@ -4,12 +4,12 @@
 
 | Assessment area | Repository location | Current role | Integration state |
 |---|---|---|---|
-| Customer and operations portal | `fincore/` | Customer journeys, dashboard, mock API contracts | Prototype; not wired to canonical ledger |
+| Customer portal | `fincore/` | Customer wallet, transfer, sandbox payment, refund, dispute and notification journeys | Canonical session + same-origin BFF + customer REST API; non-wallet surfaces remain prototypes |
 | Identity and core API | `fincore (1)/` | Registration, sessions, MFA, CSRF, RBAC, ownership, audit | Separate Express prototype with process-memory store |
 | Ledger and transfer engine | `fincore-completed/` | Double-entry posting, balances, holds, reversals, statements, idempotency, outbox | Canonical integration target; tRPC API and MySQL persistence path |
 | Earlier ledger UI | `fincore (2)/` | Earlier operator dashboard | Superseded by `fincore-completed/` |
 | Risk and analytics | `fincore (3)/` | Risk scoring, alerts, reconciliation and reporting UI concepts | Prototype; synthetic fixtures, no shared persistent read model |
-| Payment operations | `fincoreops/` | Payments, webhook, refunds, disputes, workers and reconciliation console | Prototype; local/synthetic state, no provider integration |
+| Payment operations | `fincoreops/` | Original payments, webhook, refunds, disputes, workers and reconciliation concepts | Prototype/design source; canonical sandbox implementation now lives in `fincore-completed/` |
 
 ## Target runtime boundaries
 
@@ -40,12 +40,17 @@ flowchart LR
 8. Administrator-only `administration.walletOwnership.assign` provisions explicit wallet ownership; competing assignments serialize on the wallet account row and cannot silently transfer ownership.
 9. Migration `0005_wallet_beneficiaries.sql` adds a per-user internal recipient registry. Customer transfers are rejected unless the destination was registered as a beneficiary by that same user.
 
-## Risk and Payment Operations now surfaced in the canonical app
+## Risk and Payment Operations integrated in the canonical app
 
-- The Risk page queries persisted `risk.assessments` records written by the Node-to-FastAPI integration. Administrators can run an assessment for an existing transfer and review REVIEW/DECLINE recommendations with an audited note; no result mutates the ledger or automatically blocks a transfer.
-- The Payment Operations page queries `operations.snapshot` and shows internal transfer records, reversal states, active holds, ledger integrity and transactional outbox events.
-- The dashboard distinguishes an event written to the transactional outbox from actual webhook delivery. There is no dispatcher/provider adapter yet.
-- The old `fincore (3)` and `fincoreops` screens are preserved as design/prototype sources; their synthetic fixtures are not presented as live operational facts.
+- The Risk page reads MySQL-persisted assessments from the Node-to-FastAPI integration. Administrators can assess existing transfers and review recommendations with a mandatory note. Scores remain advisory and do not alter or automatically block ledger state.
+- The customer portal uses the signed canonical session through a same-origin BFF. Wallet ownership, beneficiaries, balances, statements, transfers and payment intents are derived from the verified session; clients cannot choose the customer ID.
+- Sandbox funding uses an idempotent payment intent and a timestamped raw-body HMAC-SHA256 callback. The webhook inbox, payment state, balanced ledger posting and outbox event commit in one MySQL transaction. Duplicate event IDs cannot create a second posting.
+- Partial refunds are persisted and idempotent. A successful refund creates a compensating debit/credit posting; the original funding transaction is not edited. Disputes move through an audited state machine with operator notes and immutable event history.
+- Settlement-file imports persist batches, matched rows and exception codes. Reconciliation compares simulator records with internal successful payments/refunds and never silently writes a ledger correction.
+- The separate `worker` Compose service dispatches transactional outbox rows, processes leased deliveries, retries with backoff, dead-letters exhausted work, emits worker heartbeats and writes deduplicated in-app notifications.
+- Logout revokes the app-issued JWT JTI in MySQL. `/api/ready` checks DB/migration state and reports worker/backlog status; structured request logs include a correlation ID.
+- Encrypted MySQL backup/restore scripts and a disposable CI restore drill compare core row counts. Remote backup retention, scheduled recovery and formal RPO/RTO still require an operator-controlled infrastructure policy.
+- The legacy `fincore (1)`, `fincore (3)` and `fincoreops` projects are retained as standalone assessment/design sources; the canonical runtime does not treat their process-local fixtures as live data.
 
 ## Ownership foundation added in Phase 1
 
@@ -79,7 +84,7 @@ flowchart LR
 - Dashboard wallets, wallet list/detail, balances, statement lines, beneficiary list/create, transfer history and transfer creation use the customer REST API.
 - Customer transfer history and create responses are privacy-limited; they do not expose counterparty wallet IDs, ledger transaction IDs or internal idempotency metadata.
 - The transfer form uses a decimal-string amount and keeps the same idempotency key after uncertain responses.
-- Disputes, profile/security and staff operations remain prototype surfaces. Cookie clearing on logout does not revoke a copied stateless JWT; server-side session revocation remains open.
+- Payment/refund/dispute/notification workflows are now connected to canonical MySQL APIs. Profile/security preferences and staff-management workflows outside the canonical operations console remain prototype surfaces. Logout clears the cookie and revokes the app-issued JTI in MySQL.
 - PR #4 is stacked on PR #3; merge order is PR #2, then #3, then #4.
 
 ## Python Decimal and risk analytics — Phase 5
@@ -100,13 +105,23 @@ flowchart LR
 - The ledger does not yet persist customer attempt failures, so the FastAPI `failed_attempts_1h` field is sent as zero. The current risk model is a versioned demonstration heuristic, not a validated fraud decision.
 - Regression coverage includes request authentication/timeout/contract validation, admin-only routes, MySQL persistence/idempotency, review audit and service-failure isolation.
 
-## Deliberately not claimed as complete
+## Runtime and infrastructure boundaries
 
-- Project 1 dashboard, wallets, balances, statements, beneficiaries and transfers now use the canonical customer session/API; disputes, profile/security and operations screens remain prototypes.
-- Project 2 identity sessions are not yet shared with the canonical platform OAuth/tRPC service. Project 2's user, role, wallet and audit data remain process-local.
-- Customer ownership-based access exists on tRPC and REST. Project 1 wiring is complete for its core wallet/transfer screens; the remaining prototype screens and staff workflows still need their own authenticated APIs.
-- Risk/Analytics and Payment Operations are not yet reading shared ledger, payment-intent, webhook, settlement, dispute and reconciliation tables.
-- There is no real payment-provider adapter, webhook signature verification flow, settlement worker, refund/dispute processing service or outbox dispatcher in the canonical app.
-- A production database permission model that prevents direct mutation/deletion of posted ledger entries still needs deployment-specific configuration and verification.
+The canonical application now has an integrated educational workflow for wallet ownership, double-entry transfers, sandbox payment intents, signed simulator callbacks, wallet refunds, disputes, settlement reconciliation, risk review, durable outbox notifications, JTI session revocation, readiness and encrypted backup/restore. These are persisted in the same MySQL-backed application path and exercised by GitHub Actions.
 
-These are release blockers, not cosmetic TODOs.
+The following capabilities require external accounts, infrastructure or an independently approved operational policy rather than additional demo code:
+
+- No live payment service provider, acquirer, bank, card network or UPI rail is connected. The provider implementation is deliberately sandbox-only; a real integration needs the chosen provider account, credentials, contract and compliance scope.
+- The legacy Project 2 Express prototype remains separate and process-memory-based. The canonical portal uses the platform OAuth/JWT session service and canonical MySQL users; the legacy service is retained for assessment comparison, not used as the canonical identity source.
+- Hosting domain, TLS termination, DNS/firewall, OAuth provider configuration, secrets manager, production database grants, branch protection and protected deployment approvals must be configured on the target infrastructure/account.
+- Scheduled off-site backup retention, key custody/rotation, RPO/RTO targets, paging/alert thresholds and an independently witnessed restore drill are operational policy decisions.
+- Image scanning, dependency automation and end-to-end browser testing are repository-level assurance improvements; they do not establish regulatory compliance or production readiness.
+- Beneficiary handles represent internal sandbox wallets. They do not verify a bank-account holder, UPI VPA or real-world recipient identity.
+
+FinCore remains an educational learning platform. Do not process real funds or place real customer data in it.
+
+## Payment operations — Phases 7 and 8
+
+- Phase 7 adds a sandbox provider adapter, idempotent payment intents, timestamped HMAC webhook signatures, webhook inbox deduplication and atomic ledger credits.
+- Phase 8 adds persistent refund/dispute/reconciliation tables, customer-facing APIs and UI, operator review and simulation controls, an append-only operations audit journal, the transactional outbox delivery queue, notification worker, retry/dead-letter workflow, session revocation, `/api/ready`, request correlation and encrypted backup/restore.
+- CI runs migrations, TypeScript checks, unit/API tests, MySQL integration tests, production build, Compose validation, application image build and the encrypted backup/restore drill. Workflow links/evidence are retained in GitHub Actions for the integration branch.
