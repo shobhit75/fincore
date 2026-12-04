@@ -74,6 +74,12 @@ export type SettlementInputRecord = {
   status: "SETTLED" | "FAILED";
 };
 
+async function recordAudit(connection: PoolConnection, actorUserId: number, action: string, targetType: string, targetReference: string, details: unknown, note?: string): Promise<void> {
+  if (!Number.isInteger(actorUserId) || actorUserId < 1) throw new LedgerError("VALIDATION", "A valid administrator actor is required");
+  await execute(connection,
+    "INSERT INTO operations_audit_events (actor_user_id, action, target_type, target_reference, note, details, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())",
+    [actorUserId, action, targetType, targetReference, note?.trim().slice(0, 1000) || null, JSON.stringify(details ?? {})]);
+}
 async function execute(connection: PoolConnection, sql: string, values: any[] = []): Promise<ResultSetHeader> {
   const [result] = await connection.execute<ResultSetHeader>(sql, values);
   return result;
