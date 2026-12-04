@@ -49,8 +49,10 @@ Status refers to source inspected on the integration branch. A checked item mean
 ## Deployment and incident response
 - [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending and outbox backlog.
 - [x] Add live `/api/ready` endpoint with a MySQL query, required migration watermark and outbox delivery/dead-letter observability; retain `/api/health` as dependency-independent liveness.
-- [ ] Add metrics/tracing/log correlation, alert thresholds, backups and restore drills.
-- [ ] Test RPO/RTO and database restore from an encrypted backup.
+- [ ] Add metrics/tracing/log correlation and alert thresholds.
+- [ ] Add a repeatable encrypted MySQL backup/restore smoke test that restores representative ledger, ownership, outbox and session records and verifies immutable ownership triggers.
+- [ ] Establish scheduled off-host backups, production encryption-key custody/rotation, retention and point-in-time recovery.
+- [ ] Measure and document RPO/RTO using an independent restore drill.
 - [ ] Verify least-privilege database grants, TLS, secret rotation and audit retention.
 
 ## Functional integration
