@@ -23,6 +23,15 @@ type TransferRow = RowDataPacket & {
   idempotency_key: string | null;
   created_at: Date | string;
 };
+type CustomerTransferRow = RowDataPacket & {
+  id: number;
+  reference: string;
+  amount: string | number;
+  status: string;
+  created_at: Date | string;
+  direction: "OUTGOING" | "INCOMING";
+  customer_wallet_id: string;
+};
 type IdempotencyRow = RowDataPacket & {
   request_hash: string;
   status: "IN_PROGRESS" | "SUCCEEDED" | "FAILED";
@@ -296,6 +305,33 @@ export const persistentLedger = {
     } catch (error) {
       await connection.rollback();
       throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async listTransfersForUser(userId: number) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer transfer history");
+    const connection = await pool.getConnection();
+    try {
+      // Return only the customer's own wallet handle and transaction summary.
+      // Do not disclose the counterparty's internal wallet ID, free-form reason,
+      // ledger transaction ID, or the internal idempotency key.
+      const found = await rows<CustomerTransferRow>(
+        connection,
+        "SELECT transfer.id, transfer.reference, transfer.amount, transfer.status, transfer.created_at, CASE WHEN source_owner.wallet_id IS NOT NULL THEN 'OUTGOING' ELSE 'INCOMING' END AS direction, COALESCE(source_owner.wallet_id, destination_owner.wallet_id) AS customer_wallet_id FROM transfers transfer LEFT JOIN wallet_owners source_owner ON source_owner.wallet_id = transfer.source_wallet_id AND source_owner.user_id = ? LEFT JOIN wallet_owners destination_owner ON destination_owner.wallet_id = transfer.destination_wallet_id AND destination_owner.user_id = ? WHERE source_owner.wallet_id IS NOT NULL OR destination_owner.wallet_id IS NOT NULL ORDER BY transfer.created_at DESC, transfer.id DESC LIMIT 250",
+        [userId, userId],
+      );
+      return found.map((row) => ({
+        id: String(row.id),
+        reference: row.reference,
+        direction: row.direction,
+        walletId: row.customer_wallet_id,
+        amount: String(row.amount),
+        status: row.status as "PENDING" | "PROCESSING" | "COMPLETED" | "CANCELLED" | "REVERSED" | "REVERSAL_PENDING",
+        createdAt: asIso(row.created_at),
+      }));
     } finally {
       connection.release();
     }

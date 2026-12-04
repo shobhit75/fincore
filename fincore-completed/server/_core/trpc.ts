@@ -27,6 +27,25 @@ const requireUser = t.middleware(async opts => {
 
 export const protectedProcedure = t.procedure.use(requireUser);
 
+const requireCustomer = t.middleware(async opts => {
+  const { ctx, next } = opts;
+
+  // Cron identities and administrators are authenticated, but they are not
+  // customer principals and must not use customer wallet procedures.
+  if (!ctx.user || ctx.user.role !== "user" || ctx.user.id < 1) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Customer access is required" });
+  }
+
+  return next({
+    ctx: {
+      ...ctx,
+      user: ctx.user,
+    },
+  });
+});
+
+export const customerProcedure = t.procedure.use(requireCustomer);
+
 export const adminProcedure = t.procedure.use(
   t.middleware(async opts => {
     const { ctx, next } = opts;

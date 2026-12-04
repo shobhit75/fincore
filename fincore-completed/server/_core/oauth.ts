@@ -48,7 +48,10 @@ export function registerOAuthRoutes(app: Express) {
         lastSignedIn: new Date(),
       });
 
-      const sessionToken = await sdk.createSessionToken(userInfo.openId, {
+      const user = await db.getUserByOpenId(userInfo.openId);
+      if (!user) throw new Error("OAuth user was not persisted; refusing to issue a session");
+
+      const sessionToken = await sdk.createPersistentSessionToken(userInfo.openId, user.id, {
         name: userInfo.name || "",
         expiresInMs: ONE_YEAR_MS,
       });

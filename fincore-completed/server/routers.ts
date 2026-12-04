@@ -1,7 +1,7 @@
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { adminProcedure, customerProcedure, publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { LedgerError } from "./ledger";
@@ -11,7 +11,7 @@ const transferInput = z.object({
   idempotencyKey: z.string().min(1).max(255),
   sourceWalletId: z.string().min(1),
   destinationWalletId: z.string().min(1),
-  amount: z.union([z.string(), z.number()]),
+  amount: z.string().trim().min(1).max(32),
   reason: z.string().max(255).optional(),
 });
 
@@ -34,14 +34,14 @@ export const appRouter = router({
     }),
   }),
   wallet: router({
-    beneficiaries: protectedProcedure.query(async ({ ctx }) => {
+    beneficiaries: customerProcedure.query(async ({ ctx }) => {
       try {
         return await persistentLedger.listBeneficiariesForUser(ctx.user.id);
       } catch (error) {
         return domainError(error);
       }
     }),
-    addBeneficiary: protectedProcedure.input(z.object({
+    addBeneficiary: customerProcedure.input(z.object({
       walletId: z.string().min(1).max(64),
       alias: z.string().trim().min(1).max(80),
     })).mutation(async ({ input, ctx }) => {
@@ -51,28 +51,35 @@ export const appRouter = router({
         return domainError(error);
       }
     }),
-    list: protectedProcedure.query(async ({ ctx }) => {
+    list: customerProcedure.query(async ({ ctx }) => {
       try {
         return await persistentLedger.listWalletsForUser(ctx.user.id);
       } catch (error) {
         return domainError(error);
       }
     }),
-    balance: protectedProcedure.input(z.object({ walletId: z.string().min(1).max(64) })).query(async ({ input, ctx }) => {
+    transfers: customerProcedure.query(async ({ ctx }) => {
+      try {
+        return await persistentLedger.listTransfersForUser(ctx.user.id);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    balance: customerProcedure.input(z.object({ walletId: z.string().min(1).max(64) })).query(async ({ input, ctx }) => {
       try {
         return await persistentLedger.getWalletBalanceForUser(ctx.user.id, input.walletId);
       } catch (error) {
         return domainError(error);
       }
     }),
-    statement: protectedProcedure.input(z.object({ walletId: z.string().min(1).max(64) })).query(async ({ input, ctx }) => {
+    statement: customerProcedure.input(z.object({ walletId: z.string().min(1).max(64) })).query(async ({ input, ctx }) => {
       try {
         return await persistentLedger.getStatementForUser(ctx.user.id, input.walletId);
       } catch (error) {
         return domainError(error);
       }
     }),
-    transfer: protectedProcedure.input(transferInput).mutation(async ({ input, ctx }) => {
+    transfer: customerProcedure.input(transferInput).mutation(async ({ input, ctx }) => {
       try {
         return await persistentLedger.createTransfer({
           ...input,
@@ -125,7 +132,7 @@ export const appRouter = router({
     reverse: adminProcedure.input(z.object({ id: z.string().min(1), reason: z.string().min(1).max(255) })).mutation(async ({ input }) => {
       try { return await persistentLedger.reverseTransfer(input.id, input.reason); } catch (error) { return domainError(error); }
     }),
-    hold: adminProcedure.input(z.object({ walletId: z.string().min(1), amount: z.union([z.string(), z.number()]), reason: z.string().max(255).optional() })).mutation(async ({ input }) => {
+    hold: adminProcedure.input(z.object({ walletId: z.string().min(1), amount: z.string().trim().min(1).max(32), reason: z.string().max(255).optional() })).mutation(async ({ input }) => {
       try { return await persistentLedger.createHold(input.walletId, input.amount, input.reason); } catch (error) { return domainError(error); }
     }),
     holds: adminProcedure.query(async () => persistentLedger.listHolds()),

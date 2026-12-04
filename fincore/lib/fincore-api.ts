@@ -1,0 +1,163 @@
+export type CustomerSession = {
+  id: string;
+  displayName: string;
+  email: string | null;
+  role: "customer";
+};
+
+export type CustomerWallet = {
+  walletId: string;
+  status: string;
+  ledger: string;
+  held: string;
+  available: string;
+  currency: string;
+};
+
+export type CustomerWalletBalance = {
+  walletId: string;
+  ledger: string;
+  held: string;
+  available: string;
+  currency: string;
+};
+
+export type CustomerStatement = {
+  walletId: string;
+  currency: string;
+  openingBalance: string;
+  closingBalance: string;
+  availableBalance: string;
+  lines: Array<{
+    reference: string;
+    amount: string;
+    createdAt: string;
+  }>;
+};
+
+export type CustomerTransfer = {
+  id: string;
+  reference: string;
+  direction: "OUTGOING" | "INCOMING";
+  walletId: string;
+  amount: string;
+  status: "PENDING" | "PROCESSING" | "COMPLETED" | "CANCELLED" | "REVERSED" | "REVERSAL_PENDING";
+  createdAt: string;
+};
+
+export type CustomerBeneficiary = {
+  walletId: string;
+  alias: string;
+  currency: string;
+  status: string;
+  createdAt: string;
+};
+
+type ApiEnvelope<T> = { data: T };
+type ApiErrorEnvelope = {
+  error?: { code?: string; message?: string };
+};
+
+export class FinCoreApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "FinCoreApiError";
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  if (init.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new FinCoreApiError(response.status, "INVALID_RESPONSE", "The API returned an invalid response");
+  }
+
+  if (!response.ok) {
+    const error = body as ApiErrorEnvelope;
+    throw new FinCoreApiError(
+      response.status,
+      error.error?.code ?? "REQUEST_FAILED",
+      error.error?.message ?? "The request could not be completed",
+    );
+  }
+
+  if (!body || typeof body !== "object" || !("data" in body)) {
+    throw new FinCoreApiError(response.status, "INVALID_RESPONSE", "The API response is missing its data envelope");
+  }
+
+  return (body as ApiEnvelope<T>).data;
+}
+
+export function signOutCustomer() {
+  return request<{ signedOut: boolean }>("/api/v1/customer/logout", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function getCustomerSession() {
+  return request<CustomerSession>("/api/v1/customer/me");
+}
+
+export function getCustomerWallets() {
+  return request<CustomerWallet[]>("/api/v1/customer/wallets");
+}
+
+export function getCustomerWalletBalance(walletId: string) {
+  return request<CustomerWalletBalance>(
+    `/api/v1/customer/wallets/${encodeURIComponent(walletId)}/balance`,
+  );
+}
+
+export function getCustomerStatement(walletId: string) {
+  return request<CustomerStatement>(
+    `/api/v1/customer/wallets/${encodeURIComponent(walletId)}/statement`,
+  );
+}
+
+export function getCustomerTransfers() {
+  return request<CustomerTransfer[]>("/api/v1/customer/transfers");
+}
+
+export function getCustomerBeneficiaries() {
+  return request<CustomerBeneficiary[]>("/api/v1/customer/beneficiaries");
+}
+
+export function addCustomerBeneficiary(input: { walletId: string; alias: string }) {
+  return request<{ walletId: string; alias: string; alreadyAdded: boolean }>(
+    "/api/v1/customer/beneficiaries",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function createCustomerTransfer(
+  input: { sourceWalletId: string; destinationWalletId: string; amount: string; reason?: string },
+  idempotencyKey: string,
+) {
+  return request<{ id: string; reference: string; amount: string; status: string }>(
+    "/api/v1/customer/transfers",
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(input),
+    },
+  );
+}

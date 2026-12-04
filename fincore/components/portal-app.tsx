@@ -6,6 +6,22 @@ import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
+import { startLogin } from '@/lib/auth';
+import {
+  FinCoreApiError,
+  getCustomerSession,
+  signOutCustomer,
+  type CustomerSession,
+} from '@/lib/fincore-api';
+import {
+  CustomerDashboard,
+  CustomerWalletsPage,
+  CustomerWalletDetailPage,
+  CustomerTransfersPage,
+  CustomerTransferForm,
+  CustomerBeneficiariesPage,
+  CustomerStatementsPage,
+} from '@/components/customer-pages';
 import {
   Activity,
   AlertCircle,
@@ -121,17 +137,137 @@ function NavItem({ href, label, icon: Icon, count, pathname }: { href: string; l
   return <Link href={href} className={cn('group flex items-center justify-between rounded-xl px-3 py-2.5 text-[13px] transition-colors', active ? 'bg-[#23374c] text-white' : 'text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white')}><span className="flex items-center gap-3"><Icon size={16} strokeWidth={active ? 2.3 : 1.8} /><span>{label}</span></span>{count && <span className={cn('rounded-md px-1.5 py-0.5 font-mono-ui text-[10px]', active ? 'bg-lime text-ink' : 'bg-[#31475c] text-[#dbe6d7]')}>{count}</span>}</Link>;
 }
 
-function Sidebar({ pathname, persona, setPersona }: { pathname: string; persona: 'customer' | 'analyst'; setPersona: (persona: 'customer' | 'analyst') => void }) {
-  return <aside className="hidden w-[246px] shrink-0 flex-col bg-ink px-4 py-5 text-white md:flex"><div className="flex items-center justify-between px-2"><Link href="/dashboard" className="flex items-center gap-2.5"><span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-ink"><span className="font-mono-ui text-sm font-black">F</span><span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-ink" /></span><span><span className="block text-[15px] font-bold tracking-[-0.03em]">fincore</span><span className="font-mono-ui block text-[8px] uppercase tracking-[0.16em] text-[#8998a6]">sim / 01</span></span></Link><button className="rounded-lg p-1.5 text-[#81909d] hover:bg-[#1d3147] hover:text-white" aria-label="Help"><HelpCircle size={16} /></button></div><div className="mt-7 rounded-2xl border border-[#2c4258] bg-[#152940] p-3"><div className="flex items-center gap-2"><span className={cn('flex h-7 w-7 items-center justify-center rounded-lg text-[10px] font-bold', persona === 'customer' ? 'bg-lime text-ink' : 'bg-[#b8c6ff] text-ink')}>{persona === 'customer' ? customer.initials : 'OP'}</span><div className="min-w-0"><p className="truncate text-xs font-semibold text-white">{persona === 'customer' ? customer.name : 'N. Kapoor'}</p><p className="font-mono-ui text-[9px] uppercase tracking-[0.11em] text-[#8ea0af]">{persona === 'customer' ? 'Customer' : 'Operations analyst'}</p></div></div><div className="mt-3 grid grid-cols-2 gap-1.5"><button onClick={() => setPersona('customer')} className={cn('rounded-lg px-2 py-1.5 text-[10px] font-semibold', persona === 'customer' ? 'bg-[#324b62] text-white' : 'text-[#8ea0af] hover:bg-[#20384e]')}>Customer</button><button onClick={() => setPersona('analyst')} className={cn('rounded-lg px-2 py-1.5 text-[10px] font-semibold', persona === 'analyst' ? 'bg-[#324b62] text-white' : 'text-[#8ea0af] hover:bg-[#20384e]')}>Operations</button></div></div><div className="mt-8"><p className="font-mono-ui mb-2 px-3 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#6f8496]">Customer space</p><nav className="space-y-1">{customerNav.map((item) => <NavItem key={item.href} {...item} pathname={pathname} />)}</nav></div><div className="mt-7"><div className="mb-2 flex items-center justify-between px-3"><p className="font-mono-ui text-[9px] font-semibold uppercase tracking-[0.18em] text-[#6f8496]">Operations</p><span className="rounded-full bg-[#2b4258] px-1.5 py-0.5 text-[8px] text-[#93a5b4]">PRO</span></div><nav className="space-y-1">{operationsNav.map((item) => <NavItem key={item.href} {...item} pathname={pathname} />)}</nav></div><div className="mt-auto border-t border-[#2b4055] pt-4"><Link href="/profile" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white"><Settings2 size={16} /><span>Profile & security</span></Link><button className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white"><LogOut size={16} /><span>Sign out</span></button><p className="mt-4 px-3 font-mono-ui text-[9px] leading-4 text-[#687d8f]">Educational simulation.<br />No real money is handled.</p></div></aside>;
+function sessionInitials(session: CustomerSession): string {
+  return session.displayName
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase() || "CU";
 }
 
-function MobileHeader({ pathname, setMenuOpen }: { pathname: string; setMenuOpen: (value: boolean) => void }) {
-  return <div className="flex items-center justify-between border-b border-[#dfe1da] bg-[#fbfaf6] px-4 py-3 md:hidden"><button onClick={() => setMenuOpen(true)} className="rounded-lg p-2 text-ink hover:bg-[#ecece6]" aria-label="Open navigation"><Menu size={19} /></button><Link href="/dashboard" className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-lime font-mono-ui text-xs font-black text-ink">F</span><span className="text-sm font-bold tracking-[-0.03em]">fincore</span></Link><Link href="/profile" className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-[10px] font-bold text-lime">{pathname.startsWith('/operations') ? 'OP' : customer.initials}</Link></div>;
+function Sidebar({
+  pathname,
+  session,
+  onSignOut,
+}: {
+  pathname: string;
+  session: CustomerSession;
+  onSignOut: () => void;
+}) {
+  const initials = sessionInitials(session);
+  return (
+    <aside className="hidden w-[246px] shrink-0 flex-col bg-ink px-4 py-5 text-white md:flex">
+      <div className="flex items-center justify-between px-2">
+        <Link href="/dashboard" className="flex items-center gap-2.5">
+          <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-lime text-ink">
+            <span className="font-mono-ui text-sm font-black">F</span>
+            <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-ink" />
+          </span>
+          <span>
+            <span className="block text-[15px] font-bold tracking-[-0.03em]">fincore</span>
+            <span className="font-mono-ui block text-[8px] uppercase tracking-[0.16em] text-[#8998a6]">customer / live session</span>
+          </span>
+        </Link>
+        <span className="rounded-lg border border-[#2c4258] px-2 py-1 font-mono-ui text-[8px] uppercase tracking-[0.12em] text-[#aeb9c2]">AUTH</span>
+      </div>
+
+      <div className="mt-7 rounded-2xl border border-[#2c4258] bg-[#152940] p-3">
+        <div className="flex items-center gap-2">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-lime text-[10px] font-bold text-ink">{initials}</span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-semibold text-white">{session.displayName}</p>
+            <p className="font-mono-ui text-[9px] uppercase tracking-[0.11em] text-[#8ea0af]">Authenticated customer</p>
+          </div>
+        </div>
+        {session.email && <p className="mt-2 truncate text-[10px] text-[#8ea0af]">{session.email}</p>}
+      </div>
+
+      <div className="mt-8">
+        <p className="font-mono-ui mb-2 px-3 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#6f8496]">Customer space</p>
+        <nav className="space-y-1">{customerNav.map((item) => <NavItem key={item.href} {...item} pathname={pathname} />)}</nav>
+      </div>
+
+      <div className="mt-auto border-t border-[#2b4055] pt-4">
+        <Link href="/profile" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
+          <Settings2 size={16} /><span>Profile & security</span>
+        </Link>
+        <button onClick={onSignOut} className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
+          <LogOut size={16} /><span>Sign out</span>
+        </button>
+        <p className="mt-4 px-3 font-mono-ui text-[9px] leading-4 text-[#687d8f]">Educational simulation.<br />No real money is handled.</p>
+      </div>
+    </aside>
+  );
 }
 
-function MobileMenu({ open, pathname, setOpen, setPersona, persona }: { open: boolean; pathname: string; setOpen: (value: boolean) => void; setPersona: (persona: 'customer' | 'analyst') => void; persona: 'customer' | 'analyst' }) {
+function MobileHeader({
+  pathname,
+  setMenuOpen,
+  session,
+}: {
+  pathname: string;
+  setMenuOpen: (value: boolean) => void;
+  session: CustomerSession;
+}) {
+  return (
+    <div className="flex items-center justify-between border-b border-[#dfe1da] bg-[#fbfaf6] px-4 py-3 md:hidden">
+      <button onClick={() => setMenuOpen(true)} className="rounded-lg p-2 text-ink hover:bg-[#ecece6]" aria-label="Open navigation"><Menu size={19} /></button>
+      <Link href="/dashboard" className="flex items-center gap-2">
+        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-lime font-mono-ui text-xs font-black text-ink">F</span>
+        <span className="text-sm font-bold tracking-[-0.03em]">fincore</span>
+      </Link>
+      <Link href="/profile" className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-[10px] font-bold text-lime">{sessionInitials(session)}</Link>
+    </div>
+  );
+}
+
+function MobileMenu({
+  open,
+  pathname,
+  setOpen,
+  session,
+  onSignOut,
+}: {
+  open: boolean;
+  pathname: string;
+  setOpen: (value: boolean) => void;
+  session: CustomerSession;
+  onSignOut: () => void;
+}) {
   if (!open) return null;
-  return <div className="fixed inset-0 z-50 flex md:hidden"><button className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} aria-label="Close navigation" /><div className="relative flex w-[280px] flex-col bg-ink p-4 text-white"><div className="flex items-center justify-between"><div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-lime font-mono-ui text-xs font-black text-ink">F</span><span className="font-bold">fincore</span></div><button onClick={() => setOpen(false)} className="rounded-lg p-2 text-[#aeb9c2]"><X size={18} /></button></div><div className="mt-7 flex gap-2"><button onClick={() => { setPersona('customer'); setOpen(false); }} className={cn('flex-1 rounded-lg px-2 py-2 text-xs font-semibold', persona === 'customer' ? 'bg-[#324b62] text-white' : 'bg-[#152940] text-[#8ea0af]')}>Customer</button><button onClick={() => { setPersona('analyst'); setOpen(false); }} className={cn('flex-1 rounded-lg px-2 py-2 text-xs font-semibold', persona === 'analyst' ? 'bg-[#324b62] text-white' : 'bg-[#152940] text-[#8ea0af]')}>Operations</button></div><nav className="mt-7 space-y-1">{customerNav.map((item) => <NavItem key={item.href} {...item} pathname={pathname} />)}</nav><p className="font-mono-ui mb-2 mt-7 px-3 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#6f8496]">Operations</p><nav className="space-y-1">{operationsNav.map((item) => <NavItem key={item.href} {...item} pathname={pathname} />)}</nav></div></div>;
+  return (
+    <div className="fixed inset-0 z-50 flex md:hidden">
+      <button className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} aria-label="Close navigation" />
+      <div className="relative flex w-[280px] flex-col bg-ink p-4 text-white">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-lime font-mono-ui text-xs font-black text-ink">F</span>
+            <span className="font-bold">fincore</span>
+          </div>
+          <button onClick={() => setOpen(false)} className="rounded-lg p-2 text-[#aeb9c2]" aria-label="Close navigation"><X size={18} /></button>
+        </div>
+        <div className="mt-6 rounded-2xl border border-[#2c4258] bg-[#152940] p-3">
+          <p className="text-xs font-semibold">{session.displayName}</p>
+          <p className="mt-1 font-mono-ui text-[9px] uppercase tracking-[0.11em] text-[#8ea0af]">Authenticated customer</p>
+        </div>
+        <nav className="mt-7 space-y-1">
+          {customerNav.map((item) => (
+            <div key={item.href} onClick={() => setOpen(false)}>
+              <NavItem {...item} pathname={pathname} />
+            </div>
+          ))}
+        </nav>
+        <div className="mt-auto border-t border-[#2b4055] pt-4">
+          <button onClick={onSignOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
+            <LogOut size={16} /><span>Sign out</span>
+          </button>
+          <p className="mt-4 px-3 font-mono-ui text-[9px] leading-4 text-[#687d8f]">Educational simulation. No real money is handled.</p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function DemoToolbar({ dataMode, setDataMode }: { dataMode: 'live' | 'loading' | 'empty' | 'error'; setDataMode: (mode: 'live' | 'loading' | 'empty' | 'error') => void }) {
@@ -278,25 +414,174 @@ function OperationsSimplePage({ kind }: { kind: 'settlements' | 'audit' | 'repor
 }
 
 function AuthScreen({ path }: { path: string }) {
-  const [showCode, setShowCode] = useState(path.endsWith('/mfa'));
-  return <div className="paper-grid flex min-h-screen items-center justify-center p-4 sm:p-8"><div className="grid w-full max-w-5xl overflow-hidden rounded-[28px] border border-[#dfe1da] bg-white shadow-card md:grid-cols-[0.9fr_1.1fr]"><div className="relative hidden overflow-hidden bg-ink p-9 text-white md:block"><span className="absolute -right-20 -top-20 h-64 w-64 rounded-full border-[34px] border-[#21384e]" /><span className="absolute bottom-14 right-10 h-20 w-20 rounded-full border border-[#b7f36b]/30" /><div className="relative flex h-full flex-col"><Link href="/dashboard" className="flex items-center gap-2.5"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime font-mono-ui text-sm font-black text-ink">F</span><span className="font-bold">fincore</span></Link><div className="mt-auto"><p className="font-mono-ui text-[10px] uppercase tracking-[0.18em] text-[#92a5b4]">Simulation / customer portal</p><h1 className="mt-4 max-w-sm text-4xl font-semibold leading-[1.03] tracking-[-0.06em]">Money movement, without the mystery.</h1><p className="mt-5 max-w-sm text-sm leading-6 text-[#b1c0ca]">A calm place to understand balances, transfers, and the decisions behind every status.</p><div className="mt-9 border-t border-[#31485c] pt-4 font-mono-ui text-[10px] text-[#8fa1af]">Secure by design · Built for learning</div></div></div></div><div className="p-6 sm:p-10"><div className="flex items-center justify-between"><Link href="/dashboard" className="flex items-center gap-2 text-sm font-bold text-ink md:hidden"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-lime font-mono-ui text-xs font-black text-ink">F</span> fincore</Link><span className="font-mono-ui text-[10px] uppercase tracking-[0.14em] text-[#8a969d]">{path.endsWith('/register') ? 'Create account' : path.endsWith('/mfa') ? 'Step 2 of 2' : 'Customer sign in'}</span></div>{showCode ? <MfaForm /> : <div className="mx-auto mt-10 max-w-sm"><p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.15em] text-[#7d8a92]">Welcome back</p><h2 className="mt-2 text-3xl font-semibold tracking-[-0.05em] text-ink">Sign in to FinCore.</h2><p className="mt-2 text-sm leading-6 text-[#71808c]">Use the demo credentials below to explore the portal.</p><form className="mt-7 space-y-4" onSubmit={(event) => { event.preventDefault(); setShowCode(true); }}><Field label="Email" type="email" defaultValue="aarav.mehta@example.com" /><Field label="Password" type="password" defaultValue="password123" /><div className="flex items-center justify-between text-xs"><label className="flex items-center gap-2 text-[#71808c]"><input type="checkbox" defaultChecked className="h-3.5 w-3.5 accent-[#102033]" /> Remember this device</label><button type="button" className="font-semibold text-ink">Forgot password?</button></div><Button type="submit" variant="lime" className="w-full">Continue <ArrowRight size={15} /></Button></form><p className="mt-7 text-center text-xs text-[#7b8790]">New to FinCore? <Link href="/auth/register" className="font-semibold text-ink">Create an account</Link></p><div className="mt-8 rounded-2xl border border-[#dfe1da] bg-[#f7f8f4] p-3 text-xs leading-5 text-[#687780]"><span className="font-semibold text-ink">Demo note:</span> No real authentication happens here. Session logic is deferred to Project 2.</div></div>}</div></div></div>;
-}
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const isMfaPath = path.endsWith("/mfa");
 
-function MfaForm() {
-  return <div className="mx-auto mt-10 max-w-sm"><p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.15em] text-[#7d8a92]">One-time code</p><h2 className="mt-2 text-3xl font-semibold tracking-[-0.05em] text-ink">Check your authenticator.</h2><p className="mt-2 text-sm leading-6 text-[#71808c]">Enter the six-digit code from your simulated authenticator app.</p><div className="mt-8 grid grid-cols-6 gap-2">{[1,2,3,4,5,6].map((number) => <input key={number} aria-label={`Digit ${number}`} maxLength={1} className="h-12 rounded-xl border border-[#d7dad3] bg-white text-center font-mono-ui text-lg font-bold text-ink outline-none focus:border-ink focus:ring-2 focus:ring-[#dfe9d2]" />)}</div><Button variant="lime" className="mt-6 w-full">Verify code <ArrowRight size={15} /></Button><Link href="/auth/login" className="mt-5 block text-center text-xs font-semibold text-ink">Back to sign in</Link><div className="mt-8"><SuccessNote>Demo code: 246810. The production flow would verify this server-side.</SuccessNote></div></div>;
+  const beginLogin = () => {
+    setLoginError(null);
+    try {
+      startLogin();
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : "FinCore sign-in is unavailable");
+    }
+  };
+
+  return (
+    <div className="paper-grid flex min-h-screen items-center justify-center p-4 sm:p-8">
+      <div className="grid w-full max-w-5xl overflow-hidden rounded-[28px] border border-[#dfe1da] bg-white shadow-card md:grid-cols-[0.9fr_1.1fr]">
+        <div className="relative hidden overflow-hidden bg-ink p-9 text-white md:block">
+          <span className="absolute -right-20 -top-20 h-64 w-64 rounded-full border-[34px] border-[#21384e]" />
+          <span className="absolute bottom-14 right-10 h-20 w-20 rounded-full border border-[#b7f36b]/30" />
+          <div className="relative flex h-full flex-col">
+            <Link href="/dashboard" className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-lime font-mono-ui text-sm font-black text-ink">F</span>
+              <span className="font-bold">fincore</span>
+            </Link>
+            <div className="mt-auto">
+              <p className="font-mono-ui text-[10px] uppercase tracking-[0.18em] text-[#92a5b4]">Simulation / customer portal</p>
+              <h1 className="mt-4 max-w-sm text-4xl font-semibold leading-[1.03] tracking-[-0.06em]">Money movement, without the mystery.</h1>
+              <p className="mt-5 max-w-sm text-sm leading-6 text-[#b1c0ca]">A calm place to understand balances, transfers, and the decisions behind every status.</p>
+              <div className="mt-9 border-t border-[#31485c] pt-4 font-mono-ui text-[10px] text-[#8fa1af]">Secure by design · Built for learning</div>
+            </div>
+          </div>
+        </div>
+        <div className="p-6 sm:p-10">
+          <div className="flex items-center justify-between">
+            <Link href="/dashboard" className="flex items-center gap-2 text-sm font-bold text-ink md:hidden">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-lime font-mono-ui text-xs font-black text-ink">F</span> fincore
+            </Link>
+            <span className="font-mono-ui text-[10px] uppercase tracking-[0.14em] text-[#8a969d]">{isMfaPath ? "Identity verification" : "Customer sign in"}</span>
+          </div>
+          <div className="mx-auto mt-10 max-w-sm">
+            <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.15em] text-[#7d8a92]">Welcome to FinCore</p>
+            <h2 className="mt-2 text-3xl font-semibold tracking-[-0.05em] text-ink">{isMfaPath ? "Continue identity verification." : "Sign in securely."}</h2>
+            <p className="mt-2 text-sm leading-6 text-[#71808c]">
+              FinCore uses the canonical identity service configured for the API. Your sign-in and any required multi-factor challenge take place with that provider.
+            </p>
+            <Button type="button" onClick={beginLogin} variant="lime" className="mt-7 w-full">
+              Continue with FinCore identity <ArrowRight size={15} />
+            </Button>
+            {loginError && <p role="alert" className="mt-4 rounded-xl border border-[#f0c9c4] bg-[#fff3f1] p-3 text-xs leading-5 text-[#a33f36]">{loginError}</p>}
+            <div className="mt-8 rounded-2xl border border-[#dfe1da] bg-[#f7f8f4] p-3 text-xs leading-5 text-[#687780]">
+              <span className="font-semibold text-ink">Session protection:</span> the portal keeps the signed session in an HTTP-only cookie. It does not store bearer tokens in localStorage or sessionStorage.
+            </div>
+            <p className="mt-7 text-center text-[10px] leading-5 text-[#7b8790]">Educational sandbox only. No real money, card credentials, or bank credentials are handled.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function PortalApp({ initialPath }: { initialPath: string }) {
   const pathnameFromRouter = usePathname();
   const pathname = pathnameFromRouter || initialPath;
-  const [persona, setPersona] = useState<'customer' | 'analyst'>('customer');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [dataMode, setDataMode] = useState<'live' | 'loading' | 'empty' | 'error'>('live');
-  const isAuth = pathname.startsWith('/auth');
-  const isOperations = pathname.startsWith('/operations');
+  const [dataMode, setDataMode] = useState<"live" | "loading" | "empty" | "error">("live");
+  const isAuth = pathname.startsWith("/auth");
+  const sessionQuery = useQuery({
+    queryKey: ["fincore", "customer-session"],
+    queryFn: getCustomerSession,
+    retry: false,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    enabled: !isAuth,
+  });
+
+  const isOperations = pathname.startsWith("/operations");
   const header = useMemo(() => getTitle(pathname), [pathname]);
+
+  const onSignOut = async () => {
+    try {
+      await signOutCustomer();
+    } catch {
+      // An expired cookie may already be unusable; still leave the protected UI.
+    }
+    window.location.assign("/auth/login");
+  };
+
   if (isAuth) return <AuthScreen path={pathname} />;
-  const accessDenied = isOperations && persona !== 'analyst';
-  const content = accessDenied ? <AccessDenied /> : pathname === '/dashboard' ? <Dashboard mode={dataMode} setDataMode={setDataMode} /> : pathname === '/wallets' ? <WalletsPage mode={dataMode} setDataMode={setDataMode} /> : pathname.startsWith('/wallets/') ? <WalletDetailPage mode={dataMode} setDataMode={setDataMode} /> : pathname === '/transfers' ? <TransfersPage mode={dataMode} setDataMode={setDataMode} /> : pathname === '/transfers/new' ? <TransferPage mode={dataMode} setDataMode={setDataMode} /> : pathname === '/beneficiaries' ? <BeneficiariesPage mode={dataMode} setDataMode={setDataMode} /> : pathname === '/transactions' ? <TransactionsPage mode={dataMode} setDataMode={setDataMode} /> : pathname === '/statements' ? <StatementsPage mode={dataMode} setDataMode={setDataMode} /> : pathname === '/disputes' ? <DisputesPage mode={dataMode} setDataMode={setDataMode} /> : pathname === '/profile' ? <ProfilePage mode={dataMode} setDataMode={setDataMode} /> : pathname === '/security' ? <ProfilePage mode={dataMode} setDataMode={setDataMode} security /> : pathname === '/operations' ? <OperationsOverview /> : pathname === '/operations/customers' ? <OperationsCustomers /> : pathname === '/operations/transactions' ? <OperationsTransactions /> : pathname === '/operations/risk' ? <OperationsRisk /> : pathname === '/operations/disputes' ? <OperationsDisputes /> : pathname === '/operations/reconciliation' ? <ReconciliationPage /> : pathname === '/operations/settlements' ? <OperationsSimplePage kind="settlements" /> : pathname === '/operations/audit' ? <OperationsSimplePage kind="audit" /> : pathname === '/operations/reports' ? <OperationsSimplePage kind="reports" /> : <Dashboard mode={dataMode} setDataMode={setDataMode} />;
-  return <div className="flex min-h-screen bg-canvas"><Sidebar pathname={pathname} persona={persona} setPersona={setPersona} /><MobileMenu open={menuOpen} pathname={pathname} setOpen={setMenuOpen} setPersona={setPersona} persona={persona} /><div className="min-w-0 flex-1"><MobileHeader pathname={pathname} setMenuOpen={setMenuOpen} /><header className="hidden items-center justify-between border-b border-[#dfe1da] bg-[#fbfaf6] px-6 py-4 lg:flex"><div className="flex items-center gap-3"><span className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.16em] text-[#8a969d]">{header.eyebrow}</span><ChevronRight size={13} className="text-[#b0b8bb]" /><span className="text-xs font-semibold text-ink">{header.title}</span></div><div className="flex items-center gap-4"><span className="font-mono-ui text-[10px] text-[#8a969d]">04 DEC 2026 · 10:25 IST</span><button className="relative rounded-xl p-2 text-[#6d7b85] hover:bg-[#ecece6]" aria-label="Notifications"><Bell size={17} /><span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-coral" /></button><div className="h-5 w-px bg-[#dfe1da]" /><div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink text-[10px] font-bold text-lime">{persona === 'customer' ? customer.initials : 'OP'}</span><span className="text-xs font-semibold text-ink">{persona === 'customer' ? customer.name : 'N. Kapoor'}</span></div></div></header><main className="mx-auto max-w-[1430px] p-4 sm:p-6 lg:p-9">{content}</main><footer className="border-t border-[#dfe1da] px-4 py-5 sm:px-6 lg:px-9"><div className="flex flex-col justify-between gap-2 text-[10px] text-[#89949b] sm:flex-row"><span>FinCore simulation · No real money handled</span><span className="font-mono-ui">API contract v0.1 · Request IDs are safe to share with support</span></div></footer></div></div>;
+
+  if (sessionQuery.isPending) {
+    return <div className="flex min-h-screen items-center justify-center bg-canvas p-6"><LoadingState /></div>;
+  }
+
+  if (sessionQuery.isError) {
+    const error = sessionQuery.error;
+    if (error instanceof FinCoreApiError && error.status === 401) {
+      return <AuthScreen path="/auth/login" />;
+    }
+    if (error instanceof FinCoreApiError && error.status === 403) {
+      return <div className="flex min-h-screen items-center justify-center bg-canvas p-6"><div className="w-full max-w-xl"><AccessDenied /></div></div>;
+    }
+    return <div className="flex min-h-screen items-center justify-center bg-canvas p-6"><div className="w-full max-w-xl"><ErrorState onRetry={() => { void sessionQuery.refetch(); }} /></div></div>;
+  }
+
+  const session = sessionQuery.data;
+  if (!session) return <AuthScreen path="/auth/login" />;
+
+  const accessDenied = isOperations;
+  const content = accessDenied
+    ? <AccessDenied />
+    : pathname === "/dashboard" ? <CustomerDashboard />
+    : pathname === "/wallets" ? <CustomerWalletsPage />
+    : pathname.startsWith("/wallets/") ? <CustomerWalletDetailPage walletId={decodeURIComponent(pathname.slice("/wallets/".length))} />
+    : pathname === "/transfers" ? <CustomerTransfersPage />
+    : pathname === "/transfers/new" ? <CustomerTransferForm />
+    : pathname === "/beneficiaries" ? <CustomerBeneficiariesPage />
+    : pathname === "/transactions" ? <CustomerTransfersPage title="Activity" eyebrow="Transfer activity" />
+    : pathname === "/statements" ? <CustomerStatementsPage />
+    : pathname === "/disputes" ? <DisputesPage mode={dataMode} setDataMode={setDataMode} />
+    : pathname === "/profile" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} />
+    : pathname === "/security" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} security />
+    : <CustomerDashboard />;
+
+  return (
+    <div className="flex min-h-screen bg-canvas">
+      <Sidebar pathname={pathname} session={session} onSignOut={() => { void onSignOut(); }} />
+      <MobileMenu
+        open={menuOpen}
+        pathname={pathname}
+        setOpen={setMenuOpen}
+        session={session}
+        onSignOut={() => { void onSignOut(); }}
+      />
+      <div className="min-w-0 flex-1">
+        <MobileHeader pathname={pathname} setMenuOpen={setMenuOpen} session={session} />
+        <header className="hidden items-center justify-between border-b border-[#dfe1da] bg-[#fbfaf6] px-6 py-4 lg:flex">
+          <div className="flex items-center gap-3">
+            <span className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.16em] text-[#8a969d]">{header.eyebrow}</span>
+            <ChevronRight size={13} className="text-[#b0b8bb]" />
+            <span className="text-xs font-semibold text-ink">{header.title}</span>
+          </div>
+          <div className="flex items-center gap-4">
+            <span className="font-mono-ui text-[10px] text-[#8a969d]">AUTHENTICATED SESSION</span>
+            <button className="relative rounded-xl p-2 text-[#6d7b85] hover:bg-[#ecece6]" aria-label="Notifications"><Bell size={17} /></button>
+            <div className="h-5 w-px bg-[#dfe1da]" />
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink text-[10px] font-bold text-lime">{sessionInitials(session)}</span>
+              <span className="text-xs font-semibold text-ink">{session.displayName}</span>
+            </div>
+          </div>
+        </header>
+        <main className="mx-auto max-w-[1430px] p-4 sm:p-6 lg:p-9">
+          {content}
+          {(pathname === "/disputes" || pathname === "/profile" || pathname === "/security") && (
+            <div className="mt-6 rounded-xl border border-[#eadcb9] bg-[#fff9e8] p-3 text-xs leading-5 text-[#77613b]">
+              <strong className="text-[#4f4027]">Prototype screen:</strong> this workflow is not connected to the customer API yet. The content is sample interface data, not your account record.
+            </div>
+          )}
+          <div className="mt-8 rounded-xl border border-[#eadcb9] bg-[#fff9e8] p-3 text-xs leading-5 text-[#77613b]">
+            <strong className="text-[#4f4027]">Integration status:</strong> authentication, identity and customer API session are live. Screens still marked as demo/prototype must not be treated as current account data; connect each remaining workflow to the API before relying on it.
+          </div>
+        </main>
+        <footer className="border-t border-[#dfe1da] px-4 py-5 sm:px-6 lg:px-9">
+          <div className="flex flex-col justify-between gap-2 text-[10px] text-[#89949b] sm:flex-row">
+            <span>FinCore simulation · No real money handled</span>
+            <span className="font-mono-ui">Authenticated customer API · Internal wallet sandbox</span>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
 }

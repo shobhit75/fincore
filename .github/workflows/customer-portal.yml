@@ -1,0 +1,41 @@
+name: FinCore Customer Portal CI
+
+on:
+  pull_request:
+    branches: [main, "integration/**", "work/**"]
+    paths:
+      - "fincore/**"
+      - ".github/workflows/customer-portal.yml"
+  push:
+    branches: [main, "integration/**", "work/**"]
+    paths:
+      - "fincore/**"
+      - ".github/workflows/customer-portal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portal:
+    name: Customer portal typecheck and production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fincore
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: fincore/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+      - name: Build portal
+        run: pnpm build
