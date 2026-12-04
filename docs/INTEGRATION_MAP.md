@@ -70,15 +70,26 @@ flowchart LR
 - Customer transfers require a caller-owned source wallet, a per-user registered destination beneficiary, and an `Idempotency-Key` header.
 - Route tests cover anonymous, admin and cron denial; server-derived customer identity; ignored client-supplied principal fields; and beneficiary/idempotency boundaries.
 - OpenAPI 3.1 and Postman artifacts now include customer routes.
-- The separate Next.js Project 1 portal remains mock-data-driven and is not yet connected. Its current persona toggle is demo UI, not authentication. Safe integration requires an agreed same-origin deployment or explicitly trusted cross-origin session/cookie topology.
+- The separate Next.js customer portal is now wired to the canonical customer REST API through an allowlisted same-origin BFF proxy. The customer/operations persona switch and simulated sign-in were removed; the portal uses the canonical HTTP-only session cookie.
 
 ## Deliberately not claimed as complete
 
 - Project 1 customer UI is not yet using Project 2 identity plus the canonical ledger API.
 - Project 2 identity sessions are not yet shared with the canonical platform OAuth/tRPC service. Project 2's user, role, wallet and audit data remain process-local.
-- Customer ownership-based access now exists on tRPC and REST. Project 1 customer portal wiring remains pending.
+- Customer ownership-based access exists on tRPC and REST, and the Next.js customer portal now consumes the REST contract.
 - Risk/Analytics and Payment Operations are not yet reading shared ledger, payment-intent, webhook, settlement, dispute and reconciliation tables.
 - There is no real payment-provider adapter, webhook signature verification flow, settlement worker, refund/dispute processing service or outbox dispatcher in the canonical app.
 - A production database permission model that prevents direct mutation/deletion of posted ledger entries still needs deployment-specific configuration and verification.
 
 These are release blockers, not cosmetic TODOs.
+
+
+## Customer portal and persistent session revocation — Phases 4 and 5
+
+- The Next.js customer portal calls the canonical customer endpoints through an allowlisted same-origin BFF; it does not accept browser-supplied customer IDs or bearer tokens in local storage.
+- OAuth login now creates a unique JWT `jti` and stores an `auth_sessions` row before setting the HTTP-only session cookie.
+- Each non-cron authenticated request checks the exact JWT ID, database user, SHA-256 token hash, unrevoked state and expiry against MySQL. Missing records and database errors fail closed.
+- Customer logout revokes the presented session in MySQL before reporting success, then clears the browser cookie. Replaying a copied cookie/bearer token is rejected on the next request.
+- Migration `0006_auth_sessions.sql` and ADR 0004 describe the model. Legacy stateless browser JWTs without a persistent `jti` require fresh OAuth login after rollout.
+- Cron scheduled-task JWTs retain their separate verification path; they are not stored as customer sessions.
+- This phase does not implement account-wide logout, device/session management, or persistence for the separate legacy `fincore (1)` identity prototype.
