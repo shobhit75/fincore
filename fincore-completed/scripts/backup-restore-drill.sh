@@ -35,14 +35,14 @@ trap 'if [[ "$created_temp_dir" == "1" ]]; then rm -rf "$BACKUP_DIR"; fi' EXIT
 before_users="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM users")"
 before_ledger="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM ledger_transactions")"
 
-backup_path="$(BACKUP_DIR="$BACKUP_DIR" ./scripts/backup-mysql.sh | awk '/Encrypted backup created:/ {print $4}')"
+backup_path="$(BACKUP_DIR="$BACKUP_DIR" bash ./scripts/backup-mysql.sh | awk '/Encrypted backup created:/ {print $4}')"
 if [[ -z "$backup_path" || ! -f "$backup_path" ]]; then
   echo "Backup utility did not return a backup path." >&2
   exit 1
 fi
 
 MYSQL_DATABASE="$RESTORE_DATABASE" RESTORE_CONFIRM=YES \
-  ./scripts/restore-mysql.sh "$backup_path"
+  bash ./scripts/restore-mysql.sh "$backup_path"
 
 after_users="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$RESTORE_DATABASE" -e "SELECT COUNT(*) FROM users")"
 after_ledger="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$RESTORE_DATABASE" -e "SELECT COUNT(*) FROM ledger_transactions")"
