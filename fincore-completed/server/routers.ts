@@ -32,9 +32,9 @@ export const appRouter = router({
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
     logout: publicProcedure.mutation(async ({ ctx }) => {
+      const revoked = await sdk.revokeSession(ctx.req);
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      const revoked = await sdk.revokeSession(ctx.req);
       return { success: true, revoked } as const;
     }),
   }),
