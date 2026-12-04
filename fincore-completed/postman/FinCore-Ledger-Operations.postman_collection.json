@@ -173,10 +173,46 @@
       "name": "Risk & Operations",
       "item": [
         {
-          "name": "List risk assessments (read only)",
+          "name": "List persisted risk assessments",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/risk/assessments"
+          }
+        },
+        {
+          "name": "Assess transfer risk",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{riskIdempotencyKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Runs the private FastAPI assessment for an existing transfer. Reuse the same key to retry a failed call; a successful stored result is returned for the same key.",
+            "url": "{{baseUrl}}/api/v1/ledger/transfers/{{transferId}}/risk-assessments"
+          }
+        },
+        {
+          "name": "Review risk assessment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVED\",\n  \"note\": \"Reviewed synthetic risk indicators\"\n}"
+            },
+            "description": "Administrator-only. Only successful assessments in PENDING_REVIEW can be decided. Review is recorded with the signed-in admin identity and does not change the transfer or ledger.",
+            "url": "{{baseUrl}}/api/v1/risk/assessments/{{assessmentId}}/review"
           }
         },
         {
