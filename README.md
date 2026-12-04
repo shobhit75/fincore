@@ -63,7 +63,7 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 export RISK_SERVICE_API_KEY='replace-with-a-local-random-secret'
-uvicorn app.main:app --app-dir services/risk --host 127.0.0.1 --port 8000
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 See [risk service documentation](services/risk/README.md) for Windows configuration, API contracts and tests. The scoring rules are deterministic, explainable demonstration heuristics; the output is advisory and is not a validated fraud probability.
