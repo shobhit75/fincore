@@ -3,7 +3,7 @@ import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../_core/sdk", () => ({
-  sdk: { authenticateRequest: vi.fn() },
+  sdk: { authenticateRequest: vi.fn(), revokeSession: vi.fn().mockResolvedValue(true) },
 }));
 vi.mock("../payment-service", () => ({
   paymentService: {
@@ -116,7 +116,8 @@ describe("customer REST API", () => {
   it("clears the browser session cookie on customer logout", async () => {
     const response = await fetch(`${baseUrl}/api/v1/customer/logout`, { method: "POST" });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: { signedOut: true } });
+    expect(await response.json()).toEqual({ data: { signedOut: true, revoked: true } });
+    expect(sdk.revokeSession).toHaveBeenCalledTimes(1);
     expect(response.headers.get("set-cookie")).toContain("webdev_app_session=");
     expect(response.headers.get("set-cookie")).toContain("Expires=");
   });
