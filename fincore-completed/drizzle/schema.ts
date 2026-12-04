@@ -374,5 +374,19 @@ export const workerHeartbeats = mysqlTable("worker_heartbeats", {
   processedCount: bigint("processed_count", { mode: "number" }).notNull().default(0),
 });
 
+export const operationsAuditEvents = mysqlTable("operations_audit_events", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  actorUserId: int("actor_user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  action: varchar("action", { length: 64 }).notNull(),
+  targetType: varchar("target_type", { length: 64 }).notNull(),
+  targetReference: varchar("target_reference", { length: 128 }).notNull(),
+  note: varchar("note", { length: 1000 }),
+  details: text("details").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  actorCreated: index("operations_audit_actor_created_idx").on(table.actorUserId, table.createdAt),
+  target: index("operations_audit_target_idx").on(table.targetType, table.targetReference),
+}));
+
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
