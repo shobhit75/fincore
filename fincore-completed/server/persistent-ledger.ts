@@ -237,6 +237,7 @@ export const persistentLedger = {
     if (!pool) throw new Error("DATABASE_URL is required for customer wallet access");
     const connection = await pool.getConnection();
     try {
+      await connection.beginTransaction();
       const owned = await rows<RowDataPacket & { id: number; wallet_id: string; status: string; currency: string }>(
         connection,
         "SELECT account.id, account.wallet_id, account.status, account.currency FROM wallet_owners owner JOIN ledger_accounts account ON account.wallet_id = owner.wallet_id WHERE owner.user_id = ? ORDER BY owner.created_at DESC, owner.id DESC",
@@ -254,7 +255,11 @@ export const persistentLedger = {
           currency: account.currency,
         });
       }
+      await connection.commit();
       return result;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
     } finally {
       connection.release();
     }
