@@ -274,6 +274,47 @@
             },
             "url": "{{baseUrl}}/api/v1/customer/transfers"
           }
+        },
+        {
+          "name": "List my active sessions",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/sessions"
+          }
+        },
+        {
+          "name": "Revoke another session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": "{{baseUrl}}/api/v1/customer/sessions/{{customerSessionId}}/revoke"
+          }
+        },
+        {
+          "name": "Revoke all other sessions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": "{{baseUrl}}/api/v1/customer/sessions/revoke-others"
+          }
         }
       ]
     }
