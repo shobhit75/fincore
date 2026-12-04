@@ -38,6 +38,14 @@ docker compose logs --tail=100 app migrate
 
 Set `FINCORE_IMAGE` to the previous immutable version tag, run `docker compose pull app migrate`, then `docker compose up -d --no-build`. A database migration rollback is a separate operation; do not assume an older app image can use a newer schema. Take a verified backup before releases that alter schema.
 
+## Encrypted backup/restore smoke drill
+
+The CI workflow `Encrypted MySQL backup and restore drill` applies the canonical migrations to a disposable MySQL 8.4 database, seeds representative ledger, wallet-ownership, outbox and session records, then runs `fincore-completed/scripts/mysql-backup-restore-drill.sh`. The script creates a single-transaction logical dump including triggers, routines and events, compresses it, encrypts it with GnuPG AES-256, verifies that it decrypts before the destructive step, drops and recreates only the fixed local schema `fincore_backup_drill`, and restores the dump. It compares deterministic records and ledger-posting totals and confirms that restored wallet-ownership audit triggers still reject UPDATE and DELETE.
+
+The script is intentionally destructive and refuses non-loopback hosts, non-root users, other schema names or a missing explicit confirmation value. Run it only against a disposable MySQL 8.4 database. The CI passphrase is generated ephemerally; successful runs discard the encrypted test dump. The corrected push run [47422480531](https://github.com/shobhit75/fincore/actions/runs/47422480531) and pull-request run [47422492512](https://github.com/shobhit75/fincore/actions/runs/47422492512) both passed on the same branch head.
+
+This is a repeatable restore smoke test, not a scheduled/off-host backup service, production key-management design, retention policy, point-in-time recovery guarantee or measured RPO/RTO. Those remain separate release blockers.
+
 ## Not covered yet
 
 - Hosted deployment target, TLS termination, DNS, firewall and secret manager are not configured here.
