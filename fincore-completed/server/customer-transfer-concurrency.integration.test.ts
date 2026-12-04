@@ -80,11 +80,6 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
         code: "INSUFFICIENT_FUNDS",
       });
 
-      const successfulTransfer = (succeeded[0] as PromiseFulfilledResult<{
-        id: string;
-        reference: string;
-      }>).value;
-
       expect((await persistentLedger.getWalletBalanceForUser(userId, sourceWalletId)).ledger)
         .toBe("5");
       expect((await persistentLedger.getWalletBalance(destinationWalletId)).ledger)
