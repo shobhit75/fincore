@@ -176,52 +176,52 @@ These routes use only the sandbox adapter. They do not connect to a payment serv
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | \`/api/v1/customer/wallets/{walletId}/payment-intents\` | Create an idempotent sandbox wallet top-up intent |
-| GET | \`/api/v1/customer/wallets/{walletId}/payment-intents\` | List the current customer's payment intents for an owned wallet |
-| POST | \`/api/v1/webhooks/sandbox\` | Receive a raw-body, timestamped HMAC-SHA256 simulator callback |
-| POST | \`/api/v1/customer/payment-intents/{reference}/refunds\` | Request a partial refund against a successful wallet funding |
-| POST | \`/api/v1/customer/payment-intents/{reference}/disputes\` | Open one dispute for a successful payment |
-| GET | \`/api/v1/customer/refunds\` | List the current customer's refund records |
-| GET | \`/api/v1/customer/disputes\` | List the current customer's dispute history |
-| GET | \`/api/v1/customer/notifications\` | List transactional-outbox notifications |
-| POST | \`/api/v1/customer/notifications/{id}/read\` | Mark an owned notification as read |
+| POST | `/api/v1/customer/wallets/{walletId}/payment-intents` | Create an idempotent sandbox wallet top-up intent |
+| GET | `/api/v1/customer/wallets/{walletId}/payment-intents` | List the current customer's payment intents for an owned wallet |
+| POST | `/api/v1/webhooks/sandbox` | Receive a raw-body, timestamped HMAC-SHA256 simulator callback |
+| POST | `/api/v1/customer/payment-intents/{reference}/refunds` | Request a partial refund against a successful wallet funding |
+| POST | `/api/v1/customer/payment-intents/{reference}/disputes` | Open one dispute for a successful payment |
+| GET | `/api/v1/customer/refunds` | List the current customer's refund records |
+| GET | `/api/v1/customer/disputes` | List the current customer's dispute history |
+| GET | `/api/v1/customer/notifications` | List transactional-outbox notifications |
+| POST | `/api/v1/customer/notifications/{id}/read` | Mark an owned notification as read |
 
-The top-up request uses an INR decimal string and \`Idempotency-Key\`. The API derives user identity from the verified session. A successful webhook credits the wallet by debiting platform cash and crediting the wallet liability in one transaction; the webhook inbox row, payment state, balanced entries and outbox event commit together. Duplicate provider event IDs with identical bytes are acknowledged without a second posting; a duplicate event ID with different bytes conflicts.
+The top-up request uses an INR decimal string and `Idempotency-Key`. The API derives user identity from the verified session. A successful webhook credits the wallet by debiting platform cash and crediting the wallet liability in one transaction; the webhook inbox row, payment state, balanced entries and outbox event commit together. Duplicate provider event IDs with identical bytes are acknowledged without a second posting; a duplicate event ID with different bytes conflicts.
 
-Webhook signature headers are \`X-Sandbox-Timestamp\` (Unix seconds) and \`X-Sandbox-Signature\` (\`v1=<hex HMAC-SHA256>\`). The signed message is \`<timestamp>.<raw-body>\`. A timestamp more than five minutes from server time is rejected. Configure a random \`SANDBOX_WEBHOOK_SECRET\` (minimum 32 characters) on the server only.
+Webhook signature headers are `X-Sandbox-Timestamp` (Unix seconds) and `X-Sandbox-Signature` (`v1=<hex HMAC-SHA256>`). The signed message is `<timestamp>.<raw-body>`. A timestamp more than five minutes from server time is rejected. Configure a random `SANDBOX_WEBHOOK_SECRET` (minimum 32 characters) on the server only.
 
 ## Refunds, disputes and operational audit
 
 Refunds are idempotent and partial: the total successful refunds cannot exceed the original successful payment amount. A refund posts a new compensating ledger transaction (debit wallet liability, credit platform cash); it never edits the original top-up entry. If the wallet's available balance after active holds is insufficient, the refund result is persisted as failed and no posting occurs.
 
-Customer disputes move through \`OPEN → UNDER_REVIEW → RESOLVED|REJECTED\`. Operators must provide a review note. Each state transition has an immutable dispute event row and an administrator audit event. A closed dispute cannot be reopened or rewritten.
+Customer disputes move through `OPEN → UNDER_REVIEW → RESOLVED|REJECTED`. Operators must provide a review note. Each state transition has an immutable dispute event row and an administrator audit event. A closed dispute cannot be reopened or rewritten.
 
 Administrator-only operations endpoints include:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | \`/api/v1/operations/refunds\` | List persisted refund outcomes |
-| GET | \`/api/v1/operations/disputes\` | List all dispute cases |
-| GET | \`/api/v1/operations/disputes/{id}/events\` | Read immutable dispute history |
-| POST | \`/api/v1/operations/disputes/{id}/review\` | Record an administrator state transition and required note |
-| POST | \`/api/v1/operations/sandbox/payments/{reference}/events\` | Generate a signed sandbox success/failure callback for testing |
-| POST | \`/api/v1/operations/reconciliation\` | Import a bounded settlement JSON batch and compare it with internal sandbox payments/refunds |
-| GET | \`/api/v1/operations/reconciliation\` | List reconciliation runs |
-| GET | \`/api/v1/operations/reconciliation/{id}\` | Inspect matched rows and exceptions |
-| GET | \`/api/v1/operations/outbox/deliveries\` | Inspect pending, processing, succeeded and dead-letter deliveries |
-| POST | \`/api/v1/operations/outbox/deliveries/{id}/retry\` | Retry a dead-letter delivery with mandatory audit note |
-| GET | \`/api/v1/operations/audit\` | List append-only administrator operations events |
+| GET | `/api/v1/operations/refunds` | List persisted refund outcomes |
+| GET | `/api/v1/operations/disputes` | List all dispute cases |
+| GET | `/api/v1/operations/disputes/{id}/events` | Read immutable dispute history |
+| POST | `/api/v1/operations/disputes/{id}/review` | Record an administrator state transition and required note |
+| POST | `/api/v1/operations/sandbox/payments/{reference}/events` | Generate a signed sandbox success/failure callback for testing |
+| POST | `/api/v1/operations/reconciliation` | Import a bounded settlement JSON batch and compare it with internal sandbox payments/refunds |
+| GET | `/api/v1/operations/reconciliation` | List reconciliation runs |
+| GET | `/api/v1/operations/reconciliation/{id}` | Inspect matched rows and exceptions |
+| GET | `/api/v1/operations/outbox/deliveries` | Inspect pending, processing, succeeded and dead-letter deliveries |
+| POST | `/api/v1/operations/outbox/deliveries/{id}/retry` | Retry a dead-letter delivery with mandatory audit note |
+| GET | `/api/v1/operations/audit` | List append-only administrator operations events |
 
-Settlement imports produce \`MATCHED\` or \`EXCEPTIONS\` results. Exception codes include duplicate provider records, missing internal record, missing provider record, status mismatch, amount mismatch and currency mismatch. Reconciliation never silently creates or mutates ledger postings.
+Settlement imports produce `MATCHED` or `EXCEPTIONS` results. Exception codes include duplicate provider records, missing internal record, missing provider record, status mismatch, amount mismatch and currency mismatch. Reconciliation never silently creates or mutates ledger postings.
 
 ## Durable outbox worker
 
-The \`worker\` Compose service is independent of the web API. It dispatches unpublished \`outbox_events\` into a persistent delivery queue, claims rows with MySQL row locks/leases, creates deduplicated customer notifications and records heartbeats. Failed deliveries back off and retry; after the configured attempt limit they enter \`DEAD_LETTER\`. Administrators can retry a dead-letter row, but a note is mandatory and recorded in \`operations_audit_events\`.
+The `worker` Compose service is independent of the web API. It dispatches unpublished `outbox_events` into a persistent delivery queue, claims rows with MySQL row locks/leases, creates deduplicated customer notifications and records heartbeats. Failed deliveries back off and retry; after the configured attempt limit they enter `DEAD_LETTER`. Administrators can retry a dead-letter row, but a note is mandatory and recorded in `operations_audit_events`.
 
 The worker uses at-least-once delivery semantics with idempotent notification inserts. It is not an exactly-once distributed message broker. Notification delivery in this release is to the in-app notifications table; email/SMS/push provider delivery is not configured.
 
 ## Readiness, backup and restore
 
-The canonical app exposes \`/api/health\` for liveness and \`/api/ready\` for readiness. Readiness checks MySQL connectivity and migration level and reports pending/dead-letter queue counts and worker heartbeat status.
+The canonical app exposes `/api/health` for liveness and `/api/ready` for readiness. Readiness checks MySQL connectivity and migration level and reports pending/dead-letter queue counts and worker heartbeat status.
 
-The canonical app provides \`scripts/backup-mysql.sh\` and \`scripts/restore-mysql.sh\`. The backup script uses \`mysqldump --single-transaction\`, OpenSSL AES-256-CBC with PBKDF2 (200,000 iterations) and a SHA-256 checksum. Keep the passphrase in a separate protected secret store from the backup files. Restore requires \`RESTORE_CONFIRM=YES\` and should target a newly created, empty database. \`scripts/backup-restore-drill.sh\` restores into a separate database and compares user and ledger-transaction counts. This is an operator-run backup/restore tool and test; off-site retention, scheduled backups, key custody and RPO/RTO certification remain deployment responsibilities.
+The canonical app provides `scripts/backup-mysql.sh` and `scripts/restore-mysql.sh`. The backup script uses `mysqldump --single-transaction`, OpenSSL AES-256-CBC with PBKDF2 (200,000 iterations) and a SHA-256 checksum. Keep the passphrase in a separate protected secret store from the backup files. Restore requires `RESTORE_CONFIRM=YES` and should target a newly created, empty database. `scripts/backup-restore-drill.sh` restores into a separate database and compares user and ledger-transaction counts. This is an operator-run backup/restore tool and test; off-site retention, scheduled backups, key custody and RPO/RTO certification remain deployment responsibilities.
