@@ -1,10 +1,9 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { getSqlPool } from "../db";
 
-// Epoch-millisecond value recorded by Drizzle for migration 0006_auth_sessions.
-// Runtime readiness requires at least this schema level because customer
-// authentication now depends on the persistent auth_sessions registry.
-export const REQUIRED_MIGRATION_CREATED_AT = 1796400000000;
+// Epoch-millisecond value recorded by Drizzle for migration 0007_outbox_delivery.
+// The outbox worker depends on the delivery lease, retry and dead-letter columns.
+export const REQUIRED_MIGRATION_CREATED_AT = 1796403600000;
 
 export type ReadinessReport = {
   status: "ready" | "not_ready";
