@@ -198,10 +198,27 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
     const originalKey = process.env.RISK_SERVICE_API_KEY;
     process.env.RISK_SERVICE_URL = "http://risk.test";
     process.env.RISK_SERVICE_API_KEY = "risk-integration-test-key";
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network unavailable")));
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error("network unavailable"))
+      .mockImplementationOnce(async (_url: URL | RequestInfo, init?: RequestInit) => {
+        const request = JSON.parse(String(init?.body));
+        return new Response(JSON.stringify({
+          customer_reference: request.customer_reference,
+          transfer_reference: request.transfer_reference,
+          amount: request.amount,
+          currency: "INR",
+          score: 5,
+          decision: "APPROVE",
+          reasons: [],
+          ruleset_version: "integration-retry-v1",
+          is_advisory: true,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      });
+    vi.stubGlobal("fetch", fetchMock);
     try {
       const before = await persistentLedger.integrity();
-      const failed = await persistentLedger.assessTransferRisk(transfer.id, `risk-failure-${randomUUID()}`);
+      const riskRequestKey = `risk-failure-${randomUUID()}`;
+      const failed = await persistentLedger.assessTransferRisk(transfer.id, riskRequestKey);
       expect(failed).toMatchObject({
         transferId: transfer.id,
         assessmentStatus: "FAILED",
@@ -210,6 +227,20 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
         reviewStatus: "REQUIRES_RETRY",
         errorCode: "RISK_SERVICE_UNAVAILABLE",
       });
+      expect((await persistentLedger.getTransfer(transfer.id)).status).toBe("COMPLETED");
+      expect((await persistentLedger.integrity()).balancedTransactions).toBe(before.balancedTransactions);
+
+      const recovered = await persistentLedger.assessTransferRisk(transfer.id, riskRequestKey);
+      expect(recovered).toMatchObject({
+        id: failed.id,
+        assessmentStatus: "SUCCEEDED",
+        score: 5,
+        decision: "APPROVE",
+        reviewStatus: "NOT_REQUIRED",
+        rulesetVersion: "integration-retry-v1",
+        errorCode: null,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
       expect((await persistentLedger.getTransfer(transfer.id)).status).toBe("COMPLETED");
       expect((await persistentLedger.integrity()).balancedTransactions).toBe(before.balancedTransactions);
     } finally {
