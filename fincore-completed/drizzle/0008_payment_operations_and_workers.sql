@@ -173,3 +173,18 @@ CREATE TABLE IF NOT EXISTS `worker_heartbeats` (
   `processed_count` bigint NOT NULL DEFAULT 0,
   CONSTRAINT `worker_heartbeats_worker` PRIMARY KEY(`worker_name`)
 );
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `operations_audit_events` (
+  `id` bigint AUTO_INCREMENT NOT NULL,
+  `actor_user_id` int NOT NULL,
+  `action` varchar(64) NOT NULL,
+  `target_type` varchar(64) NOT NULL,
+  `target_reference` varchar(128) NOT NULL,
+  `note` varchar(1000),
+  `details` text NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT (now()),
+  CONSTRAINT `operations_audit_events_id` PRIMARY KEY(`id`),
+  INDEX `operations_audit_actor_created_idx` (`actor_user_id`, `created_at`),
+  INDEX `operations_audit_target_idx` (`target_type`, `target_reference`),
+  CONSTRAINT `operations_audit_actor_fk` FOREIGN KEY (`actor_user_id`) REFERENCES `users`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE
+);
