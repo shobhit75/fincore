@@ -2024,6 +2024,297 @@
           }
         }
       }
+    },
+    "/v1/customer/beneficiary-requests": {
+      "get": {
+        "tags": [
+          "Customer wallets"
+        ],
+        "summary": "List beneficiary approval requests addressed to the authenticated customer",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/beneficiary-requests/{requestId}/approve": {
+      "post": {
+        "tags": [
+          "Customer wallets"
+        ],
+        "summary": "Approve a beneficiary request",
+        "description": "Only the current owner of the destination wallet may approve. The server derives the owner from the authenticated session.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/customer/beneficiary-requests/{requestId}/reject": {
+      "post": {
+        "tags": [
+          "Customer wallets"
+        ],
+        "summary": "Reject a beneficiary request",
+        "description": "Only the current owner of the destination wallet may reject. The server derives the owner from the authenticated session.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/customer/wallet-ownership/recovery-requests": {
+      "get": {
+        "tags": [
+          "Customer wallets"
+        ],
+        "summary": "List wallet recovery offers awaiting customer confirmation",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/wallet-ownership/history": {
+      "get": {
+        "tags": [
+          "Customer wallets"
+        ],
+        "summary": "List immutable wallet ownership events involving the authenticated customer",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/wallet-ownership/recovery-requests/{requestId}/confirm": {
+      "post": {
+        "tags": [
+          "Customer wallets"
+        ],
+        "summary": "Confirm a wallet ownership recovery",
+        "description": "Confirms an administrator-approved recovery after the server verifies the ownership snapshot, active holds and in-flight transfers.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/customer/wallet-ownership/recovery-requests/{requestId}/decline": {
+      "post": {
+        "tags": [
+          "Customer wallets"
+        ],
+        "summary": "Decline a wallet ownership recovery offer",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 255,
+                    "description": "Reason for declining the recovery offer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "The customer identity is derived from the authenticated session.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/wallets/{walletId}/release": {
+      "post": {
+        "tags": [
+          "Customer wallets"
+        ],
+        "summary": "Release wallet ownership",
+        "parameters": [
+          {
+            "name": "walletId",
+            "in": "path",
+            "required": true,
+            "description": "Wallet to release",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 255,
+                    "description": "Reason for releasing the wallet"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "The server releases ownership only when the wallet ledger balance is zero, no active holds exist and no transfer is in flight. Ownership history and ledger records are retained; existing beneficiary consent is invalidated.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {

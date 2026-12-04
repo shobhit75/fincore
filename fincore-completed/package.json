@@ -5,17 +5,17 @@
   "license": "MIT",
   "scripts": {
     "dev": "NODE_ENV=development tsx watch server/_core/index.ts",
-    "build": "vite build && esbuild server/_core/index.ts --platform=node --packages=external --bundle --format=esm --outfile=dist/index.js && esbuild server/worker.ts --platform=node --packages=external --bundle --format=esm --outfile=dist/worker.js && esbuild server/migrate.ts --platform=node --packages=external --bundle --format=esm --outfile=dist/migrate.js",
+    "build": "vite build && esbuild server/_core/index.ts --platform=node --packages=external --bundle --format=esm --outfile=dist/index.js && esbuild server/worker.ts --platform=node --packages=external --bundle --format=esm --outfile=dist/worker.js && esbuild server/migrate.ts --platform=node --packages=external --bundle --format=esm --outfile=dist/migrate.js && esbuild server/ensure-ownership-audit-triggers.ts --platform=node --packages=external --bundle --format=esm --outfile=dist/ensure-ownership-audit-triggers.js",
     "start": "NODE_ENV=production node dist/index.js",
     "check": "tsc --noEmit",
     "format": "prettier --write .",
     "test": "vitest run",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "drizzle-kit migrate && tsx server/ensure-ownership-audit-triggers.ts",
     "dev:static": "vite --host 0.0.0.0 --port ${PORT:-3000} --strictPort",
     "build:static": "vite build",
     "worker": "NODE_ENV=production node dist/worker.js",
     "dev:worker": "NODE_ENV=development tsx watch server/worker.ts",
-    "db:migrate:runtime": "NODE_ENV=production node dist/migrate.js"
+    "db:migrate:runtime": "NODE_ENV=production node dist/migrate.js && NODE_ENV=production node dist/ensure-ownership-audit-triggers.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1164.0",

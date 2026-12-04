@@ -78,6 +78,20 @@
       "when": 1796414401000,
       "tag": "0010_signed_webhook_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "5",
+      "when": 1796414402000,
+      "tag": "0011_beneficiary_recipient_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "5",
+      "when": 1796414403000,
+      "tag": "0012_wallet_ownership_recovery_audit",
+      "breakpoints": true
     }
   ]
 }

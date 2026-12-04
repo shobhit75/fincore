@@ -32,7 +32,15 @@ vi.mock("../persistent-ledger", () => ({
     getWalletBalanceForUser: vi.fn(),
     getStatementForUser: vi.fn(),
     listBeneficiariesForUser: vi.fn(),
+    listBeneficiaryRequestsForUser: vi.fn(),
     addBeneficiaryForUser: vi.fn(),
+    acceptBeneficiaryRequestForUser: vi.fn(),
+    rejectBeneficiaryRequestForUser: vi.fn(),
+    listWalletOwnershipRecoveryRequestsForUser: vi.fn(),
+    listWalletOwnershipEventsForUser: vi.fn(),
+    confirmWalletOwnershipRecoveryForUser: vi.fn(),
+    declineWalletOwnershipRecoveryForUser: vi.fn(),
+    releaseWalletOwnershipForUser: vi.fn(),
     createTransfer: vi.fn(),
     getWalletBalance: vi.fn(),
   },
@@ -108,6 +116,34 @@ describe("customer REST API", () => {
       walletId: "wlt_recipient_1",
       alias: "Rent",
       alreadyAdded: false,
+    } as never);
+    vi.mocked(persistentLedger.listBeneficiaryRequestsForUser).mockResolvedValue([{
+      requestId: "17", walletId: "wlt_customer_1", alias: "Rent", currency: "INR",
+      requesterName: "Nisha", createdAt: "2026-12-04T09:00:00.000Z",
+    }] as never);
+    vi.mocked(persistentLedger.acceptBeneficiaryRequestForUser).mockResolvedValue({
+      requestId: "17", walletId: "wlt_customer_1", status: "ACTIVE", alreadyProcessed: false,
+    } as never);
+    vi.mocked(persistentLedger.rejectBeneficiaryRequestForUser).mockResolvedValue({
+      requestId: "18", walletId: "wlt_customer_2", status: "REJECTED", alreadyProcessed: false,
+    } as never);
+    vi.mocked(persistentLedger.listWalletOwnershipRecoveryRequestsForUser).mockResolvedValue([{
+      requestId: "31", walletId: "wlt_recovery_1", previousOwnerUserId: null,
+      previousOwnerName: "Unassigned wallet", requestedByAdminName: "Operations",
+      reason: "Customer wallet recovery", createdAt: "2026-12-04T09:00:00.000Z", approvedAt: "2026-12-04T09:05:00.000Z",
+    }] as never);
+    vi.mocked(persistentLedger.listWalletOwnershipEventsForUser).mockResolvedValue([{
+      eventId: "32", walletId: "wlt_customer_1", previousOwnerUserId: null, newOwnerUserId: 41,
+      eventType: "RECOVERED", reason: "Confirmed ownership", createdAt: "2026-12-04T09:10:00.000Z",
+    }] as never);
+    vi.mocked(persistentLedger.confirmWalletOwnershipRecoveryForUser).mockResolvedValue({
+      requestId: "31", walletId: "wlt_recovery_1", userId: 41, completed: true,
+    } as never);
+    vi.mocked(persistentLedger.declineWalletOwnershipRecoveryForUser).mockResolvedValue({
+      requestId: "33", walletId: "wlt_recovery_2", status: "REJECTED",
+    } as never);
+    vi.mocked(persistentLedger.releaseWalletOwnershipForUser).mockResolvedValue({
+      walletId: "wlt_customer_1", released: true, previousOwnerUserId: 41,
     } as never);
     vi.mocked(persistentLedger.getWalletBalance).mockResolvedValue({
       walletId: "wlt_anna", ledger: "100.00", held: "0.00", available: "100.00", currency: "INR",
@@ -366,6 +402,67 @@ describe("customer REST API", () => {
     });
     expect(created.status).toBe(201);
     expect(persistentLedger.addBeneficiaryForUser).toHaveBeenCalledWith(41, "wlt_recipient_1", "Rent");
+  });
+
+  it("scopes beneficiary consent decisions to the authenticated wallet owner", async () => {
+    const requests = await fetch(`${baseUrl}/api/v1/customer/beneficiary-requests`);
+    expect(requests.status).toBe(200);
+    expect(await requests.json()).toMatchObject({ data: [{ requestId: "17", walletId: "wlt_customer_1" }] });
+    expect(persistentLedger.listBeneficiaryRequestsForUser).toHaveBeenCalledWith(41);
+
+    const approved = await fetch(`${baseUrl}/api/v1/customer/beneficiary-requests/17/approve`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipientUserId: 999 }),
+    });
+    expect(approved.status).toBe(200);
+    expect(persistentLedger.acceptBeneficiaryRequestForUser).toHaveBeenCalledWith(41, 17);
+
+    const rejected = await fetch(`${baseUrl}/api/v1/customer/beneficiary-requests/18/reject`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipientUserId: 999 }),
+    });
+    expect(rejected.status).toBe(200);
+    expect(persistentLedger.rejectBeneficiaryRequestForUser).toHaveBeenCalledWith(41, 18);
+
+    const malformed = await fetch(`${baseUrl}/api/v1/customer/beneficiary-requests/0/approve`, { method: "POST" });
+    expect(malformed.status).toBe(400);
+    expect(persistentLedger.acceptBeneficiaryRequestForUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("scopes ownership recovery confirmation, release and history to the signed-in customer", async () => {
+    const requests = await fetch(`${baseUrl}/api/v1/customer/wallet-ownership/recovery-requests`);
+    expect(requests.status).toBe(200);
+    expect(await requests.json()).toMatchObject({ data: [{ requestId: "31", walletId: "wlt_recovery_1" }] });
+    expect(persistentLedger.listWalletOwnershipRecoveryRequestsForUser).toHaveBeenCalledWith(41);
+
+    const history = await fetch(`${baseUrl}/api/v1/customer/wallet-ownership/history`);
+    expect(history.status).toBe(200);
+    expect(persistentLedger.listWalletOwnershipEventsForUser).toHaveBeenCalledWith(41);
+
+    const confirmed = await fetch(`${baseUrl}/api/v1/customer/wallet-ownership/recovery-requests/31/confirm`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: 999 }),
+    });
+    expect(confirmed.status).toBe(200);
+    expect(persistentLedger.confirmWalletOwnershipRecoveryForUser).toHaveBeenCalledWith(41, 31);
+
+    const declined = await fetch(`${baseUrl}/api/v1/customer/wallet-ownership/recovery-requests/33/decline`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "I did not request this wallet", userId: 999 }),
+    });
+    expect(declined.status).toBe(200);
+    expect(persistentLedger.declineWalletOwnershipRecoveryForUser).toHaveBeenCalledWith(41, 33, "I did not request this wallet");
+
+    const released = await fetch(`${baseUrl}/api/v1/customer/wallets/wlt_customer_1/release`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "Closing an empty wallet", userId: 999 }),
+    });
+    expect(released.status).toBe(200);
+    expect(persistentLedger.releaseWalletOwnershipForUser).toHaveBeenCalledWith(41, "wlt_customer_1", "Closing an empty wallet");
+
+    const malformed = await fetch(`${baseUrl}/api/v1/customer/wallet-ownership/recovery-requests/0/confirm`, { method: "POST" });
+    expect(malformed.status).toBe(400);
+    expect(persistentLedger.confirmWalletOwnershipRecoveryForUser).toHaveBeenCalledTimes(1);
   });
 
   it("requires Idempotency-Key and overrides client-supplied principal/owner IDs", async () => {

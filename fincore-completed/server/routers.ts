@@ -21,7 +21,7 @@ const transferInput = z.object({
 
 function domainError(error: unknown): never {
   if (error instanceof LedgerError) {
-    const code = error.code === "CONFLICT" ? "CONFLICT" : error.code === "NOT_FOUND" ? "NOT_FOUND" : error.code === "INSUFFICIENT_FUNDS" ? "BAD_REQUEST" : "BAD_REQUEST";
+    const code = error.code === "FORBIDDEN" ? "FORBIDDEN" : error.code === "CONFLICT" ? "CONFLICT" : error.code === "NOT_FOUND" ? "NOT_FOUND" : error.code === "INSUFFICIENT_FUNDS" ? "BAD_REQUEST" : "BAD_REQUEST";
     throw new TRPCError({ code, message: error.message });
   }
   throw error;
@@ -58,6 +58,50 @@ export const appRouter = router({
       } catch (error) {
         return domainError(error);
       }
+    }),
+    beneficiaryRequests: customerProcedure.query(async ({ ctx }) => {
+      try { return await persistentLedger.listBeneficiaryRequestsForUser(ctx.user.id); }
+      catch (error) { return domainError(error); }
+    }),
+    approveBeneficiaryRequest: customerProcedure.input(z.object({
+      requestId: z.number().int().positive().safe(),
+    })).mutation(async ({ input, ctx }) => {
+      try { return await persistentLedger.acceptBeneficiaryRequestForUser(ctx.user.id, input.requestId); }
+      catch (error) { return domainError(error); }
+    }),
+    rejectBeneficiaryRequest: customerProcedure.input(z.object({
+      requestId: z.number().int().positive().safe(),
+    })).mutation(async ({ input, ctx }) => {
+      try { return await persistentLedger.rejectBeneficiaryRequestForUser(ctx.user.id, input.requestId); }
+      catch (error) { return domainError(error); }
+    }),
+    ownershipRecoveryRequests: customerProcedure.query(async ({ ctx }) => {
+      try { return await persistentLedger.listWalletOwnershipRecoveryRequestsForUser(ctx.user.id); }
+      catch (error) { return domainError(error); }
+    }),
+    ownershipHistory: customerProcedure.query(async ({ ctx }) => {
+      try { return await persistentLedger.listWalletOwnershipEventsForUser(ctx.user.id); }
+      catch (error) { return domainError(error); }
+    }),
+    confirmOwnershipRecovery: customerProcedure.input(z.object({
+      requestId: z.number().int().positive().safe(),
+    })).mutation(async ({ input, ctx }) => {
+      try { return await persistentLedger.confirmWalletOwnershipRecoveryForUser(ctx.user.id, input.requestId); }
+      catch (error) { return domainError(error); }
+    }),
+    declineOwnershipRecovery: customerProcedure.input(z.object({
+      requestId: z.number().int().positive().safe(),
+      reason: z.string().trim().min(3).max(255),
+    })).mutation(async ({ input, ctx }) => {
+      try { return await persistentLedger.declineWalletOwnershipRecoveryForUser(ctx.user.id, input.requestId, input.reason); }
+      catch (error) { return domainError(error); }
+    }),
+    releaseOwnership: customerProcedure.input(z.object({
+      walletId: z.string().trim().min(1).max(64),
+      reason: z.string().trim().min(3).max(255),
+    })).mutation(async ({ input, ctx }) => {
+      try { return await persistentLedger.releaseWalletOwnershipForUser(ctx.user.id, input.walletId, input.reason); }
+      catch (error) { return domainError(error); }
     }),
     list: customerProcedure.query(async ({ ctx }) => {
       try {
@@ -104,12 +148,42 @@ export const appRouter = router({
       assign: adminProcedure.input(z.object({
         userId: z.number().int().positive(),
         walletId: z.string().min(1).max(64),
-      })).mutation(async ({ input }) => {
-        try {
-          return await persistentLedger.assignWalletOwner(input.userId, input.walletId);
-        } catch (error) {
-          return domainError(error);
-        }
+        reason: z.string().trim().min(3).max(255).default("Initial wallet provisioning"),
+      })).mutation(async ({ input, ctx }) => {
+        try { return await persistentLedger.assignWalletOwner(ctx.user.id, input.userId, input.walletId, input.reason); }
+        catch (error) { return domainError(error); }
+      }),
+      recoveryRequests: adminProcedure.query(async () => {
+        try { return await persistentLedger.listWalletOwnershipRecoveryRequestsForAdmins(); }
+        catch (error) { return domainError(error); }
+      }),
+      requestRecovery: adminProcedure.input(z.object({
+        walletId: z.string().trim().min(1).max(64),
+        targetUserId: z.number().int().positive(),
+        reason: z.string().trim().min(3).max(255),
+      })).mutation(async ({ input, ctx }) => {
+        try { return await persistentLedger.requestWalletOwnershipRecovery(ctx.user.id, input.walletId, input.targetUserId, input.reason); }
+        catch (error) { return domainError(error); }
+      }),
+      approveRecovery: adminProcedure.input(z.object({
+        requestId: z.number().int().positive().safe(),
+      })).mutation(async ({ input, ctx }) => {
+        try { return await persistentLedger.approveWalletOwnershipRecovery(ctx.user.id, input.requestId); }
+        catch (error) { return domainError(error); }
+      }),
+      rejectRecovery: adminProcedure.input(z.object({
+        requestId: z.number().int().positive().safe(),
+        reason: z.string().trim().min(3).max(255),
+      })).mutation(async ({ input, ctx }) => {
+        try { return await persistentLedger.rejectWalletOwnershipRecovery(ctx.user.id, input.requestId, input.reason); }
+        catch (error) { return domainError(error); }
+      }),
+      events: adminProcedure.input(z.object({
+        walletId: z.string().trim().min(1).max(64).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+      })).query(async ({ input }) => {
+        try { return await persistentLedger.listWalletOwnershipEventsForAdmins(input.walletId, input.limit); }
+        catch (error) { return domainError(error); }
       }),
     }),
   }),

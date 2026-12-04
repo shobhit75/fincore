@@ -24,6 +24,7 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
     const seedReference = `test_seed_${suffix}`;
     const openIdA = `wallet-owner-a-${suffix}`;
     const openIdB = `wallet-owner-b-${suffix}`;
+    const openIdAdmin = `wallet-owner-admin-${suffix}`;
     let userIds: number[] = [];
     let transfer: { id: string; reference: string } | undefined;
     const connection = await pool.getConnection();
@@ -38,9 +39,14 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
         "INSERT INTO users (openId, name, role, createdAt, updatedAt, lastSignedIn) VALUES (?, 'Wallet owner B', 'user', NOW(), NOW(), NOW())",
         [openIdB],
       );
+      const [adminResult] = await connection.execute<ResultSetHeader>(
+        "INSERT INTO users (openId, name, role, createdAt, updatedAt, lastSignedIn) VALUES (?, 'Wallet ownership admin', 'admin', NOW(), NOW(), NOW())",
+        [openIdAdmin],
+      );
       const userAId = Number(userAResult.insertId);
       const userBId = Number(userBResult.insertId);
-      userIds = [userAId, userBId];
+      const adminUserId = Number(adminResult.insertId);
+      userIds = [userAId, userBId, adminUserId];
 
       await connection.execute(
         "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE')",
@@ -65,13 +71,13 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
       );
       await connection.commit();
 
-      await persistentLedger.assignWalletOwner(userAId, sourceWalletId);
-      await expect(persistentLedger.assignWalletOwner(userBId, sourceWalletId))
+      await persistentLedger.assignWalletOwner(adminUserId, userAId, sourceWalletId, "Initial integration wallet assignment");
+      await expect(persistentLedger.assignWalletOwner(adminUserId, userBId, sourceWalletId, "Attempt competing wallet assignment"))
         .rejects.toMatchObject({ code: "CONFLICT" });
 
       const competingAssignments = await Promise.allSettled([
-        persistentLedger.assignWalletOwner(userAId, raceWalletId),
-        persistentLedger.assignWalletOwner(userBId, raceWalletId),
+        persistentLedger.assignWalletOwner(adminUserId, userAId, raceWalletId, "Competing race assignment A"),
+        persistentLedger.assignWalletOwner(adminUserId, userBId, raceWalletId, "Competing race assignment B"),
       ]);
       expect(competingAssignments.filter((result) => result.status === "fulfilled")).toHaveLength(1);
       expect(competingAssignments.filter((result) => result.status === "rejected")).toHaveLength(1);
@@ -101,16 +107,23 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
         amount: "1.00",
       })).rejects.toMatchObject({ code: "NOT_FOUND" });
 
+      // Provision the recipient first, then require explicit consent before
+      // the sender can route a transfer to that destination.
+      await persistentLedger.assignWalletOwner(
+        adminUserId, userBId, destinationWalletId, "Initial recipient wallet assignment",
+      );
       const addedBeneficiary = await persistentLedger.addBeneficiaryForUser(
         userAId, destinationWalletId, "Test recipient",
       );
+      expect(addedBeneficiary).toMatchObject({ status: "PENDING", alreadyAdded: false });
+      const consentRequests = await persistentLedger.listBeneficiaryRequestsForUser(userBId);
+      expect(consentRequests).toHaveLength(1);
+      await persistentLedger.acceptBeneficiaryRequestForUser(userBId, Number(consentRequests[0].requestId));
       // The destination wallet is independently owned by customer B, so B sees
       // the transfer as incoming without learning A's internal wallet handle.
-      await persistentLedger.assignWalletOwner(userBId, destinationWalletId);
-      expect(addedBeneficiary.alreadyAdded).toBe(false);
       expect(await persistentLedger.addBeneficiaryForUser(
         userAId, destinationWalletId, "Ignored duplicate alias",
-      )).toMatchObject({ alreadyAdded: true, alias: "Test recipient" });
+      )).toMatchObject({ status: "ACTIVE", alreadyAdded: true, alias: "Test recipient" });
       expect((await persistentLedger.listBeneficiariesForUser(userAId)).map((item) => item.walletId))
         .toContain(destinationWalletId);
 
@@ -170,10 +183,6 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
         await connection.beginTransaction();
         const walletIds = [sourceWalletId, destinationWalletId, raceWalletId];
         await connection.execute(
-          "DELETE FROM wallet_owners WHERE wallet_id IN (?, ?, ?)",
-          walletIds,
-        );
-        await connection.execute(
           "DELETE FROM wallet_beneficiaries WHERE wallet_id IN (?, ?, ?)",
           walletIds,
         );
@@ -187,7 +196,7 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
             await connection.execute("DELETE FROM reversals WHERE transfer_id = ?", [transferRows[0].id]);
             await connection.execute("DELETE FROM transfers WHERE id = ?", [transferRows[0].id]);
           }
-          await connection.execute("DELETE FROM idempotency_records WHERE principal_id IN (?, ?)", userIds.map(String));
+          await connection.execute("DELETE FROM idempotency_records WHERE principal_id IN (?, ?, ?)", userIds.map(String));
         }
 
         const references = [seedReference];
@@ -201,13 +210,9 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
           `DELETE FROM ledger_transactions WHERE reference IN (${referencePlaceholders})`,
           references,
         );
-        await connection.execute("DELETE FROM ledger_accounts WHERE wallet_id IN (?, ?, ?)", walletIds);
-        if (userIds.length > 0) {
-          await connection.execute(
-            `DELETE FROM users WHERE id IN (${userIds.map(() => "?").join(", ")})`,
-            userIds,
-          );
-        }
+        // The immutable ownership-event ledger references these accounts
+        // and actor identities. Retain the isolated UUID fixtures as audit
+        // evidence; only mutable transfer/ledger test records are cleaned up.
         await connection.commit();
       } catch (cleanupError) {
         await connection.rollback();

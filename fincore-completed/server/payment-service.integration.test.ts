@@ -11,7 +11,9 @@ describe.skipIf(!databaseAvailable)("MySQL sandbox payment integration", () => {
   const suffix = randomUUID().replaceAll("-", "");
   const walletId = `test_pay_${suffix}`;
   const openId = `sandbox-payment-${suffix}`;
+  const adminOpenId = `sandbox-payment-admin-${suffix}`;
   let userId: number | undefined;
+  let adminId: number | undefined;
   const paymentReferences: string[] = [];
   const eventIds: string[] = [];
 
@@ -54,9 +56,9 @@ describe.skipIf(!databaseAvailable)("MySQL sandbox payment integration", () => {
           eventIds,
         );
       }
-      await connection.execute("DELETE FROM wallet_owners WHERE wallet_id = ?", [walletId]);
-      await connection.execute("DELETE FROM ledger_accounts WHERE wallet_id = ?", [walletId]);
-      if (userId) await connection.execute("DELETE FROM users WHERE id = ?", [userId]);
+      // Immutable ownership history references this isolated wallet and its
+      // actors, so keep the UUID fixture rows as audit evidence.
+
       await connection.commit();
     } catch (error) {
       await connection.rollback();
@@ -79,6 +81,11 @@ describe.skipIf(!databaseAvailable)("MySQL sandbox payment integration", () => {
         [openId],
       );
       userId = Number(userInsert.insertId);
+      const [adminInsert] = await connection.execute<ResultSetHeader>(
+        "INSERT INTO users (openId, name, role, createdAt, updatedAt, lastSignedIn) VALUES (?, 'Sandbox payment admin', 'admin', NOW(), NOW(), NOW())",
+        [adminOpenId],
+      );
+      adminId = Number(adminInsert.insertId);
       await connection.execute(
         "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (?, ?, 'LIABILITY', 'INR', 'ACTIVE')",
         [walletId, `wallet:${walletId}`],
@@ -91,8 +98,8 @@ describe.skipIf(!databaseAvailable)("MySQL sandbox payment integration", () => {
       connection.release();
     }
 
-    if (!userId) throw new Error("Test customer was not created");
-    await persistentLedger.assignWalletOwner(userId, walletId);
+    if (!userId || !adminId) throw new Error("Test customer/admin fixture was not created");
+    await persistentLedger.assignWalletOwner(adminId, userId, walletId, "Initial sandbox payment wallet assignment");
     const before = await persistentLedger.getWalletBalanceForUser(userId, walletId);
     expect(before.ledger).toBe("0");
 

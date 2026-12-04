@@ -224,6 +224,71 @@ customerRestRouter.get("/customer/transfers", endpoint(async (_request, response
   return persistentLedger.listTransfersForUser(user.id);
 }));
 
+customerRestRouter.get("/customer/wallet-ownership/recovery-requests", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return persistentLedger.listWalletOwnershipRecoveryRequestsForUser(user.id);
+}));
+
+customerRestRouter.get("/customer/wallet-ownership/history", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return persistentLedger.listWalletOwnershipEventsForUser(user.id);
+}));
+
+const ownershipRecoveryRequestIdSchema = z.string().regex(/^[1-9][0-9]*$/).transform(Number)
+  .refine(Number.isSafeInteger, "Ownership recovery request ID must be a safe integer");
+
+customerRestRouter.post("/customer/wallet-ownership/recovery-requests/:requestId/confirm", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const requestId = ownershipRecoveryRequestIdSchema.parse(request.params.requestId);
+  return persistentLedger.confirmWalletOwnershipRecoveryForUser(user.id, requestId);
+}));
+
+customerRestRouter.post("/customer/wallet-ownership/recovery-requests/:requestId/decline", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const requestId = ownershipRecoveryRequestIdSchema.parse(request.params.requestId);
+  const body = z.object({ reason: z.string().trim().min(3).max(255) }).parse(request.body);
+  return persistentLedger.declineWalletOwnershipRecoveryForUser(user.id, requestId, body.reason);
+}));
+
+customerRestRouter.post("/customer/wallets/:walletId/release", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const walletId = walletIdSchema.parse(request.params.walletId);
+  const body = z.object({ reason: z.string().trim().min(3).max(255) }).parse(request.body);
+  return persistentLedger.releaseWalletOwnershipForUser(user.id, walletId, body.reason);
+}));
+
+customerRestRouter.get("/customer/beneficiaries", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return persistentLedger.listBeneficiariesForUser(user.id);
+}));
+
+customerRestRouter.post("/customer/beneficiaries", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const body = beneficiarySchema.parse(request.body);
+  return persistentLedger.addBeneficiaryForUser(user.id, body.walletId, body.alias);
+}, 201));
+
+customerRestRouter.get("/customer/beneficiary-requests", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return persistentLedger.listBeneficiaryRequestsForUser(user.id);
+}));
+
+const beneficiaryRequestIdSchema = z.string().regex(/^[1-9][0-9]*$/).transform(Number)
+  .refine(Number.isSafeInteger, "Beneficiary request ID must be a safe integer");
+
+customerRestRouter.post("/customer/beneficiary-requests/:requestId/approve", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const requestId = beneficiaryRequestIdSchema.parse(request.params.requestId);
+  return persistentLedger.acceptBeneficiaryRequestForUser(user.id, requestId);
+}));
+
+customerRestRouter.post("/customer/beneficiary-requests/:requestId/reject", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const requestId = beneficiaryRequestIdSchema.parse(request.params.requestId);
+  return persistentLedger.rejectBeneficiaryRequestForUser(user.id, requestId);
+}));
+
+
 customerRestRouter.get("/customer/beneficiaries", endpoint(async (_request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
   return persistentLedger.listBeneficiariesForUser(user.id);

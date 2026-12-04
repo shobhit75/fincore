@@ -59,10 +59,24 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Apply database migrations
         run: pnpm db:migrate
+        env:
+          # Migrations and trigger installation use a separate privileged identity.
+          DATABASE_URL: mysql://root:fincore_root_test@127.0.0.1:3306/fincore_test
+          FINCORE_RUNTIME_DB_USER: fincore
+          FINCORE_RUNTIME_DB_HOST: "%"
+          FINCORE_RUNTIME_DB_NAME: fincore_test
       - name: Typecheck
         run: pnpm check
       - name: Unit and API tests
+        # Database integration fixtures may create isolated test tables. Run
+        # the test process with the privileged disposable CI identity; the
+        # deployed app/worker are separately smoke-tested with CRUD-only grants.
         run: pnpm test
+        env:
+          DATABASE_URL: mysql://root:fincore_root_test@127.0.0.1:3306/fincore_test
+          FINCORE_RUNTIME_DB_USER: fincore
+          FINCORE_RUNTIME_DB_HOST: "%"
+          FINCORE_RUNTIME_DB_NAME: fincore_test
       - name: Production build
         run: pnpm build
       - name: Validate Docker Compose configuration
