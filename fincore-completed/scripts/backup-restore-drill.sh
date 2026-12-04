@@ -9,7 +9,7 @@ umask 077
 : "${BACKUP_PASSPHRASE:?Set BACKUP_PASSPHRASE}"
 
 MYSQL_PORT="${MYSQL_PORT:-3306}"
-RESTORE_DATABASE="${RESTORE_DATABASE:-${MYSQL_DATABASE}_restore_drill}"
+RESTORE_DATABASE="${RESTORE_DATABASE:-${MYSQL_DATABASE}_restore_$(date -u +%Y%m%d%H%M%S)}"
 if [[ ! "$RESTORE_DATABASE" =~ ^[A-Za-z0-9_]+$ ]]; then
   echo "RESTORE_DATABASE may contain only letters, digits and underscores." >&2
   exit 2
@@ -23,7 +23,8 @@ export MYSQL_PWD="$MYSQL_PASSWORD"
 mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" \
   -e "CREATE DATABASE IF NOT EXISTS $RESTORE_DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
 
-existing_tables="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$RESTORE_DATABASE'")"
+existing_tables="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B \
+  -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$RESTORE_DATABASE'")"
 if [[ "$existing_tables" != "0" ]]; then
   echo "Restore target database must be empty. Choose a new RESTORE_DATABASE or clear the disposable target first." >&2
   exit 2
