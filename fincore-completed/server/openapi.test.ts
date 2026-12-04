@@ -10,6 +10,12 @@ describe("API documentation artifacts", () => {
     expect(spec.paths["/v1/ledger/transfers"].post).toBeDefined();
     expect(spec.paths["/v1/risk/assessments"].get).toBeDefined();
     expect(spec.paths["/v1/operations/snapshot"].get).toBeDefined();
+    expect(spec.paths["/v1/customer/payment-intents/{reference}/refunds"].post).toBeDefined();
+    expect(spec.paths["/v1/customer/payment-intents/{reference}/disputes"].post).toBeDefined();
+    expect(spec.paths["/v1/operations/reconciliation"].post).toBeDefined();
+    expect(spec.paths["/v1/operations/outbox/deliveries/{id}/retry"].post).toBeDefined();
+    expect(spec.paths["/v1/operations/audit"].get).toBeDefined();
+    expect(spec.paths["/ready"].get.responses["503"]).toBeDefined();
   });
 
   it("contains an importable Postman collection and environment", async () => {
@@ -17,6 +23,7 @@ describe("API documentation artifacts", () => {
     const environment = JSON.parse(await readFile(new URL("../postman/FinCore-Local.postman_environment.json", import.meta.url), "utf8"));
     expect(collection.info.schema).toContain("collection/v2.1.0");
     expect(collection.item.length).toBeGreaterThan(0);
+    expect(collection.item.some((group: { name: string }) => group.name === "Sandbox Payments")).toBe(true);
     expect(environment.values.some((value: { key: string }) => value.key === "sessionToken")).toBe(true);
   });
 });
