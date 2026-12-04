@@ -1,6 +1,6 @@
 # ADR 0002: Customer wallet authorization and internal beneficiaries
 
-- Status: Implemented in the canonical tRPC service; verification and UI/REST integration pending
+- Status: Recipient-consent flow implemented on `work/beneficiary-recipient-consent`; CI verification pending
 - Date: 2026-12-04
 - Scope: Customer-facing wallet reads and internal transfers in `fincore-completed/`
 
@@ -21,15 +21,15 @@ The canonical session identifies a user, but a valid session alone does not esta
 
 ## Transaction boundary
 
-A customer transfer checks source-wallet ownership and beneficiary registration before claiming/returning the idempotency result. The existing ledger service then locks both account rows in ascending account-ID order and atomically writes the transfer, balanced debit/credit entries, idempotency response and outbox event in one MySQL transaction. Reversal remains a compensating posting; it does not rewrite original entries.
+A customer transfer checks source-wallet ownership and current-owner-approved beneficiary consent before claiming/returning the idempotency result. The existing ledger service then locks both account rows in ascending account-ID order and atomically writes the transfer, balanced debit/credit entries, idempotency response and outbox event in one MySQL transaction. Reversal remains a compensating posting; it does not rewrite original entries.
 
-Beneficiary registration is a separate explicit customer action. The beneficiary row authorizes the destination handle for that user; it is not a claim that the recipient's identity or ownership has been independently verified. Do not use this prototype for external or real-money payment rails.
+Beneficiary registration is a request initiated by the sender. The current recipient wallet owner must approve or reject it using their own authenticated customer session. Approval proves control of the internal FinCore wallet session; it does not verify legal identity, ownership of an external bank account/UPI ID, or authority over an external payment instrument. This workflow is only an internal sandbox consent check. Do not use this prototype for external or real-money payment rails.
 
 ## Verification added
 
 - Unit tests check that tRPC customer procedures use the session user ID, reject anonymous access, and keep provisioning administrator-only.
 - Service tests check parameterized owner lookup and non-enumerating failure.
-- MySQL integration tests create isolated users and wallets; exercise competing ownership assignment, owner/non-owner reads, self-beneficiary rejection, beneficiary-required transfer, duplicate beneficiary registration, a successful transfer, reversal and ledger integrity.
+- MySQL integration tests create isolated users and wallets; exercise competing ownership assignment, owner/non-owner reads, self-beneficiary rejection, pending beneficiary request, rejection, resubmission, recipient-only approval, beneficiary-required transfer, a successful transfer, reversal and ledger integrity.\n- REST and tRPC tests verify beneficiary-request review is scoped to the authenticated recipient owner; OpenAPI and Postman document the approval workflow.
 - CI now includes `integration/**` as pull-request base branches, so the existing assurance PR targeting the integration branch is eligible for the CI workflow.
 
 These tests and migrations have been added to the repository, but have not yet been executed in this environment. A green CI run and disposable MySQL migration run remain merge gates.
@@ -38,6 +38,6 @@ These tests and migrations have been added to the repository, but have not yet b
 
 - Customer wallet procedures exist on tRPC; the existing REST v1 facade remains administrator-facing.
 - The Project 1 customer portal is not yet connected to these procedures.
-- Recipient IDs are internal wallet handles. A production-grade verified recipient onboarding/challenge, beneficiary removal/change audit, limits, and risk decision workflow are still required.
+- Recipient IDs are internal wallet handles. Authenticated owner approval is not legal identity verification or external account ownership verification. Production still requires stronger recipient KYC/verification where applicable, beneficiary removal/change audit, request throttling, limits, notifications and risk review.
 - There is no external provider integration, signed webhook dispatcher or settlement reconciliation.
 - Continue to keep the system labelled as an educational prototype and do not process real money.
