@@ -79,8 +79,9 @@ async function main(): Promise<void> {
       TRIGGER_NAME: string;
       EVENT_MANIPULATION: string;
       ACTION_TIMING: string;
+      ACTION_STATEMENT: string;
     })[]>(
-      "SELECT TRIGGER_NAME, EVENT_MANIPULATION, ACTION_TIMING FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME IN (?, ?)",
+      "SELECT TRIGGER_NAME, EVENT_MANIPULATION, ACTION_TIMING, ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME IN (?, ?)",
       requiredTriggers.map((trigger) => trigger.name),
     );
     const existing = new Map(rows.map((row) => [row.TRIGGER_NAME, row]));
@@ -88,7 +89,13 @@ async function main(): Promise<void> {
     for (const trigger of requiredTriggers) {
       const installed = existing.get(trigger.name);
       if (installed) {
-        if (installed.EVENT_MANIPULATION !== trigger.event || installed.ACTION_TIMING !== "BEFORE") {
+        const actionStatement = String(installed.ACTION_STATEMENT ?? "").toUpperCase();
+        if (
+          installed.EVENT_MANIPULATION !== trigger.event ||
+          installed.ACTION_TIMING !== "BEFORE" ||
+          !actionStatement.includes("SIGNAL SQLSTATE '45000'") ||
+          !actionStatement.includes("WALLET_OWNERSHIP_EVENTS IS APPEND-ONLY")
+        ) {
           throw new Error(`Wallet ownership audit trigger ${trigger.name} exists with an unexpected definition`);
         }
         continue;
