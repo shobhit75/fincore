@@ -259,11 +259,12 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership recovery and immutab
         "DELETE FROM wallet_ownership_events WHERE wallet_id = ?",
         [releasableWalletId],
       )).rejects.toThrow();
+      // The test process uses the privileged disposable CI connection so
+      // it can exercise legacy DDL-heavy integration fixtures. Inspect the
+      // restricted runtime identity explicitly, not CURRENT_USER().
       const [grantRows] = await auditConnection.query<RowDataPacket[]>(
-        "SHOW GRANTS FOR CURRENT_USER()",
+        "SHOW GRANTS FOR 'fincore'@'%'",
       );
-      // MySQL labels the single SHOW GRANTS column dynamically as
-      // "Grants for user@host", so inspect values rather than a fixed key.
       const grants = grantRows.flatMap((row) => Object.values(row).map(String)).join("\n");
       expect(grants).toMatch(/SELECT, INSERT, UPDATE, DELETE ON/);
       expect(grants).not.toMatch(/ALL PRIVILEGES|TRIGGER|CREATE|ALTER|DROP|GRANT OPTION/i);
