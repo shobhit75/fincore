@@ -1,22 +1,26 @@
 'use client';
 
 import Link from "next/link";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   addCustomerBeneficiary,
   createCustomerTransfer,
+  getCustomerAuthSessions,
   getCustomerBeneficiaries,
   getCustomerStatement,
+  revokeCustomerAuthSession,
+  revokeOtherCustomerAuthSessions,
   getCustomerWalletBalance,
   getCustomerTransfers,
   getCustomerWallets,
 } from "@/lib/fincore-api";
 import type {
+  CustomerAuthSession,
   CustomerTransfer,
   CustomerWallet,
 } from "@/lib/fincore-api";
-import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, Plus, Send } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, MonitorSmartphone, Plus, Send, ShieldCheck, X } from "lucide-react";
 import { Button, EmptyState, LoadingState, StatusBadge, SuccessNote } from "@/components/ui";
 
 function formatCustomerMoney(value: string, currency = "INR"): string {
@@ -466,3 +470,168 @@ export function CustomerStatementsPage() {
     </div>
   );
 }
+
+export function CustomerSecurityPage() {
+  const queryClient = useQueryClient();
+  const sessionsQuery = useQuery({
+    queryKey: ["fincore", "customer-auth-sessions"],
+    queryFn: getCustomerAuthSessions,
+    retry: false,
+    staleTime: 15_000,
+  });
+  const [confirmOthers, setConfirmOthers] = useState(false);
+  const [confirmSessionId, setConfirmSessionId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const revokeOne = useMutation({
+    mutationFn: revokeCustomerAuthSession,
+    onSuccess: (result) => {
+      setConfirmSessionId(null);
+      setNotice(result.revoked
+        ? "The selected session has been revoked."
+        : "That session was already expired, revoked, or unavailable.");
+      void queryClient.invalidateQueries({ queryKey: ["fincore", "customer-auth-sessions"] });
+    },
+  });
+
+  const revokeOthers = useMutation({
+    mutationFn: revokeOtherCustomerAuthSessions,
+    onSuccess: (result) => {
+      setConfirmOthers(false);
+      setNotice(`${result.revokedCount} other session${result.revokedCount === 1 ? "" : "s"} revoked. This browser remains signed in.`);
+      void queryClient.invalidateQueries({ queryKey: ["fincore", "customer-auth-sessions"] });
+    },
+  });
+
+  return (
+    <div className="animate-in">
+      <PageHeading
+        title="Security & sessions"
+        eyebrow="Account protection"
+        description="Review the active sign-ins attached to your authenticated FinCore account. Session controls are backed by the canonical MySQL session registry."
+        action={sessionsQuery.data?.some((session) => !session.isCurrent) ? (
+          <button
+            type="button"
+            onClick={() => { setNotice(null); setConfirmOthers(true); }}
+            disabled={revokeOthers.isPending}
+            className="rounded-xl border border-[#efc5bf] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#b34b41] hover:bg-[#fff6f4] disabled:opacity-50"
+          >
+            Log out other devices
+          </button>
+        ) : undefined}
+      />
+
+      {sessionsQuery.isPending ? <LoadingState /> :
+        sessionsQuery.isError ? <ApiError message={sessionsQuery.error.message} retry={() => { void sessionsQuery.refetch(); }} /> :
+        <div className="space-y-5">
+          {notice && <div className="rounded-xl border border-[#bce7cd] bg-white px-4 py-3 text-xs font-medium text-[#287a55]">{notice}</div>}
+          {(revokeOne.isError || revokeOthers.isError) && (
+            <div className="rounded-xl border border-[#f0c9c4] bg-white px-4 py-3 text-xs text-[#a8443b]">
+              {(revokeOne.error ?? revokeOthers.error)?.message ?? "The session action could not be completed."}
+            </div>
+          )}
+
+          {confirmOthers && (
+            <div className="rounded-2xl border border-[#efc5bf] bg-[#fffaf9] p-4">
+              <p className="text-sm font-semibold text-ink">End every other active session?</p>
+              <p className="mt-1 text-xs leading-5 text-[#71808c]">Other browsers and devices will be signed out on their next API request. This current session will remain active.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setConfirmOthers(false)} className="rounded-lg border border-[#d7dad3] bg-white px-3 py-2 text-xs font-semibold text-ink">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => revokeOthers.mutate()}
+                  disabled={revokeOthers.isPending}
+                  className="rounded-lg bg-[#b34b41] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {revokeOthers.isPending ? "Revoking…" : "Confirm sign out"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <section className="overflow-hidden rounded-2xl border border-[#dfe1da] bg-white shadow-soft">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eef0ea] p-5">
+              <div>
+                <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Active sessions</p>
+                <h2 className="mt-1 text-lg font-semibold text-ink">Where you are signed in</h2>
+                <p className="mt-1 text-xs leading-5 text-[#71808c]">Only your own unexpired sessions are listed. FinCore does not currently collect device fingerprints, IP addresses, or location for this screen.</p>
+              </div>
+              <span className="rounded-lg bg-[#eef4e8] px-2.5 py-1.5 font-mono-ui text-[10px] font-bold text-[#4d6a3c]">{sessionsQuery.data.length} ACTIVE</span>
+            </div>
+
+            {sessionsQuery.data.length === 0 ? (
+              <div className="p-5"><EmptyState title="No active sessions found" detail="This request should normally appear as the current session. Refresh after signing in again." /></div>
+            ) : (
+              <div className="divide-y divide-[#eef0ea]">
+                {sessionsQuery.data.map((session: CustomerAuthSession) => (
+                  <SessionRow
+                    key={session.sessionId}
+                    session={session}
+                    confirming={confirmSessionId === session.sessionId}
+                    pending={revokeOne.isPending && revokeOne.variables === session.sessionId}
+                    onRequestRevoke={() => { setNotice(null); setConfirmSessionId(session.sessionId); }}
+                    onCancelRevoke={() => setConfirmSessionId(null)}
+                    onConfirmRevoke={() => revokeOne.mutate(session.sessionId)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <div className="rounded-2xl border border-[#dfe1da] bg-[#f4f6f0] p-4">
+            <div className="flex items-start gap-3">
+              <ShieldCheck size={17} className="mt-0.5 shrink-0 text-[#4d6a3c]" />
+              <div>
+                <p className="text-sm font-semibold text-ink">How session revocation works</p>
+                <p className="mt-1 text-xs leading-5 text-[#71808c]">Revoked sessions are rejected by the API on their next request. Signing out another device does not disclose its token or alter wallet data. Use the main Sign out action to end this session.</p>
+              </div>
+            </div>
+          </div>
+        </div>}
+    </div>
+  );
+}
+
+function SessionRow({
+  session,
+  confirming,
+  pending,
+  onRequestRevoke,
+  onCancelRevoke,
+  onConfirmRevoke,
+}: {
+  session: CustomerAuthSession;
+  confirming: boolean;
+  pending: boolean;
+  onRequestRevoke: () => void;
+  onCancelRevoke: () => void;
+  onConfirmRevoke: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${session.isCurrent ? "bg-[#e7f8ee] text-[#2a9c71]" : "bg-[#eef2f5] text-[#607586]"}`}>
+        <MonitorSmartphone size={18} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm font-semibold text-ink">{session.isCurrent ? "This browser" : "Other browser session"}</p>
+          {session.isCurrent && <span className="rounded-md bg-[#e7f8ee] px-2 py-0.5 font-mono-ui text-[9px] font-bold uppercase tracking-[0.08em] text-[#287a55]">Current</span>}
+        </div>
+        <p className="mt-1 text-xs text-[#71808c]">Signed in {formatCustomerDate(session.issuedAt)}</p>
+        <p className="mt-0.5 text-[10px] text-[#89949b]">Expires {formatCustomerDate(session.expiresAt)}</p>
+        <p className="mt-1 font-mono-ui text-[9px] text-[#a0a9ad]">{session.sessionId}</p>
+      </div>
+      {session.isCurrent ? (
+        <span className="text-xs font-semibold text-[#287a55]">Keep this session</span>
+      ) : confirming ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={onCancelRevoke} className="rounded-lg border border-[#d7dad3] px-3 py-2 text-xs font-semibold text-ink">Cancel</button>
+          <button type="button" onClick={onConfirmRevoke} disabled={pending} className="rounded-lg bg-[#b34b41] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{pending ? "Revoking…" : "Confirm revoke"}</button>
+        </div>
+      ) : (
+        <button type="button" onClick={onRequestRevoke} className="rounded-lg border border-[#efc5bf] px-3 py-2 text-xs font-semibold text-[#b34b41] hover:bg-[#fff6f4]">Revoke session</button>
+      )}
+    </div>
+  );
+}
+
