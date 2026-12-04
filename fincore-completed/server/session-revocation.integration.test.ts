@@ -9,7 +9,7 @@ import {
   upsertUser,
 } from "./db";
 import { sdk } from "./_core/sdk";
-import { COOKIE_NAME } from "./shared/const";
+import { COOKIE_NAME } from "../shared/const";
 
 const openId = `phase5-session-${randomUUID()}`;
 let userId = 0;
