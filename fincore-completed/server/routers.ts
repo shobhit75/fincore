@@ -18,7 +18,7 @@ const transferInput = z.object({
 
 function domainError(error: unknown): never {
   if (error instanceof LedgerError) {
-    const code = error.code === "CONFLICT" ? "CONFLICT" : error.code === "NOT_FOUND" ? "NOT_FOUND" : error.code === "INSUFFICIENT_FUNDS" ? "BAD_REQUEST" : "BAD_REQUEST";
+    const code = error.code === "FORBIDDEN" ? "FORBIDDEN" : error.code === "CONFLICT" ? "CONFLICT" : error.code === "NOT_FOUND" ? "NOT_FOUND" : error.code === "INSUFFICIENT_FUNDS" ? "BAD_REQUEST" : "BAD_REQUEST";
     throw new TRPCError({ code, message: error.message });
   }
   throw error;
