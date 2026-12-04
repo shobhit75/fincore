@@ -3,7 +3,7 @@ import { getSqlPool } from "../db";
 
 // Epoch-millisecond value recorded by Drizzle for migration 0007_outbox_delivery.
 // The outbox worker depends on the delivery lease, retry and dead-letter columns.
-export const REQUIRED_MIGRATION_CREATED_AT = 1796403600000;
+export const REQUIRED_MIGRATION_CREATED_AT = 1796410800000;
 
 export type ReadinessReport = {
   status: "ready" | "not_ready";
