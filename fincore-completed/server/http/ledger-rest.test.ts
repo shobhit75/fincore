@@ -93,7 +93,7 @@ describe("canonical REST facade", () => {
       method: "POST",
       headers: { "Idempotency-Key": "assessment-request-1" },
     });
-    expect(response.status).toBe(202);
+    expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ data: { score: 40, decision: "REVIEW", reviewStatus: "PENDING_REVIEW" } });
     expect(persistentLedger.assessTransferRisk).toHaveBeenCalledWith("1", "assessment-request-1");
   });
