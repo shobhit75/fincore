@@ -222,5 +222,154 @@ export const outboxEvents = mysqlTable("outbox_events", {
   publishedAt: timestamp("published_at"),
 });
 
+export const sessionRevocations = mysqlTable("session_revocations", {
+  jti: varchar("jti", { length: 128 }).primaryKey(),
+  openId: varchar("open_id", { length: 64 }).notNull().references(() => users.openId, { onDelete: "restrict", onUpdate: "cascade" }),
+  expiresAt: timestamp("expires_at").notNull(),
+  revokedAt: timestamp("revoked_at").defaultNow().notNull(),
+}, table => ({
+  expiry: index("session_revocations_expiry_idx").on(table.expiresAt),
+}));
+
+export const refunds = mysqlTable("refunds", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  reference: varchar("reference", { length: 96 }).notNull().unique(),
+  paymentIntentId: bigint("payment_intent_id", { mode: "number" }).notNull().references(() => paymentIntents.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
+  reason: varchar("reason", { length: 255 }).notNull(),
+  status: mysqlEnum("status", ["SUCCEEDED", "FAILED"]).notNull(),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
+  requestHash: varchar("request_hash", { length: 64 }).notNull(),
+  ledgerTransactionId: bigint("ledger_transaction_id", { mode: "number" }).references(() => ledgerTransactions.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, table => ({
+  userIdempotency: uniqueIndex("refunds_user_idempotency_unique").on(table.userId, table.idempotencyKey),
+  paymentCreated: index("refunds_payment_created_idx").on(table.paymentIntentId, table.createdAt),
+}));
+
+export const disputes = mysqlTable("disputes", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  reference: varchar("reference", { length: 96 }).notNull().unique(),
+  paymentIntentId: bigint("payment_intent_id", { mode: "number" }).notNull().references(() => paymentIntents.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  reason: varchar("reason", { length: 500 }).notNull(),
+  status: mysqlEnum("status", ["OPEN", "UNDER_REVIEW", "RESOLVED", "REJECTED"]).notNull().default("OPEN"),
+  openedAt: timestamp("opened_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  closedAt: timestamp("closed_at"),
+}, table => ({
+  statusUpdated: index("disputes_status_updated_idx").on(table.status, table.updatedAt),
+  payment: index("disputes_payment_idx").on(table.paymentIntentId),
+}));
+
+export const disputeEvents = mysqlTable("dispute_events", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  disputeId: bigint("dispute_id", { mode: "number" }).notNull().references(() => disputes.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  actorUserId: int("actor_user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  eventType: mysqlEnum("event_type", ["OPENED", "UNDER_REVIEW", "RESOLVED", "REJECTED"]).notNull(),
+  note: varchar("note", { length: 1000 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  disputeCreated: index("dispute_events_dispute_created_idx").on(table.disputeId, table.createdAt),
+}));
+
+export const providerSettlementBatches = mysqlTable("provider_settlement_batches", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  reference: varchar("reference", { length: 96 }).notNull().unique(),
+  provider: varchar("provider", { length: 32 }).notNull(),
+  sourceFileName: varchar("source_file_name", { length: 255 }),
+  importedBy: int("imported_by").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  rowCount: int("row_count").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const providerSettlementRecords = mysqlTable("provider_settlement_records", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  batchId: bigint("batch_id", { mode: "number" }).notNull().references(() => providerSettlementBatches.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  externalReference: varchar("external_reference", { length: 128 }).notNull(),
+  recordType: mysqlEnum("record_type", ["PAYMENT", "REFUND"]).notNull(),
+  amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  status: varchar("status", { length: 32 }).notNull(),
+  rawPayload: text("raw_payload").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  batchExternal: index("provider_settlement_records_batch_idx").on(table.batchId, table.externalReference),
+}));
+
+export const reconciliationRuns = mysqlTable("reconciliation_runs", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  reference: varchar("reference", { length: 96 }).notNull().unique(),
+  batchId: bigint("batch_id", { mode: "number" }).notNull().references(() => providerSettlementBatches.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  provider: varchar("provider", { length: 32 }).notNull(),
+  status: mysqlEnum("status", ["MATCHED", "EXCEPTIONS"]).notNull(),
+  totalItems: int("total_items").notNull(),
+  matchedItems: int("matched_items").notNull(),
+  exceptionItems: int("exception_items").notNull(),
+  createdBy: int("created_by").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  created: index("reconciliation_runs_created_idx").on(table.createdAt),
+}));
+
+export const reconciliationItems = mysqlTable("reconciliation_items", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  runId: bigint("run_id", { mode: "number" }).notNull().references(() => reconciliationRuns.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  recordType: mysqlEnum("record_type", ["PAYMENT", "REFUND"]).notNull(),
+  externalReference: varchar("external_reference", { length: 128 }).notNull(),
+  internalReference: varchar("internal_reference", { length: 128 }),
+  expectedAmount: decimal("expected_amount", { precision: 20, scale: 4 }),
+  observedAmount: decimal("observed_amount", { precision: 20, scale: 4 }),
+  expectedCurrency: varchar("expected_currency", { length: 3 }),
+  observedCurrency: varchar("observed_currency", { length: 3 }),
+  exceptionCode: varchar("exception_code", { length: 48 }),
+  status: mysqlEnum("status", ["MATCHED", "EXCEPTION"]).notNull(),
+  detail: varchar("detail", { length: 500 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  runStatus: index("reconciliation_items_run_status_idx").on(table.runId, table.status),
+}));
+
+export const outboxDeliveries = mysqlTable("outbox_deliveries", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  outboxEventId: bigint("outbox_event_id", { mode: "number" }).notNull().references(() => outboxEvents.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  eventType: varchar("event_type", { length: 96 }).notNull(),
+  aggregateId: varchar("aggregate_id", { length: 96 }).notNull(),
+  payload: text("payload").notNull(),
+  status: mysqlEnum("status", ["PENDING", "PROCESSING", "SUCCEEDED", "DEAD_LETTER"]).notNull().default("PENDING"),
+  attemptCount: int("attempt_count").notNull().default(0),
+  availableAt: timestamp("available_at").defaultNow().notNull(),
+  lockedAt: timestamp("locked_at"),
+  lockedBy: varchar("locked_by", { length: 128 }),
+  lastError: varchar("last_error", { length: 1000 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  processedAt: timestamp("processed_at"),
+}, table => ({
+  eventUnique: uniqueIndex("outbox_deliveries_event_unique").on(table.outboxEventId),
+  ready: index("outbox_deliveries_ready_idx").on(table.status, table.availableAt, table.id),
+}));
+
+export const notifications = mysqlTable("notifications", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  deliveryId: bigint("delivery_id", { mode: "number" }).notNull().references(() => outboxDeliveries.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  title: varchar("title", { length: 160 }).notNull(),
+  body: varchar("body", { length: 500 }).notNull(),
+  readAt: timestamp("read_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  userDeliveryUnique: uniqueIndex("notifications_user_delivery_unique").on(table.userId, table.deliveryId),
+  userCreated: index("notifications_user_created_idx").on(table.userId, table.createdAt),
+}));
+
+export const workerHeartbeats = mysqlTable("worker_heartbeats", {
+  workerName: varchar("worker_name", { length: 128 }).primaryKey(),
+  lastSeenAt: timestamp("last_seen_at").notNull(),
+  lastError: varchar("last_error", { length: 1000 }),
+  processedCount: bigint("processed_count", { mode: "number" }).notNull().default(0),
+});
+
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
