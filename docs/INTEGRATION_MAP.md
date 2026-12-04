@@ -93,7 +93,7 @@ These are release blockers, not cosmetic TODOs.
 - Migration `0006_auth_sessions.sql` and ADR 0004 describe the model. Legacy stateless browser JWTs without a persistent `jti` require fresh OAuth login after rollout.
 - Cron scheduled-task JWTs retain their separate verification path; they are not stored as customer sessions.
 - Phase 6 adds a live customer session inventory, one-session revocation and revoke-other-sessions while retaining the current caller session. The UI exposes only observed issue/expiry timestamps; device fingerprint, IP and location collection are not implemented.
-- Account-wide logout including the current session remains the existing logout endpoint; administrative session management, cleanup/retention policy and persistence for the separate legacy `fincore (1)` identity prototype remain outstanding.
+- The existing logout endpoint revokes the current session only. A dedicated account-wide logout operation, administrative session management, cleanup/retention policy and persistence for the separate legacy `fincore (1)` identity prototype remain outstanding.
 
 
 ## Customer session management — Phase 6
