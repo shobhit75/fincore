@@ -5,6 +5,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 vi.mock("../_core/sdk", () => ({
   sdk: { authenticateRequest: vi.fn(), revokeSession: vi.fn().mockResolvedValue(true) },
 }));
+vi.mock("../payment-operations", () => ({
+  paymentOperations: {
+    createRefund: vi.fn(), listRefunds: vi.fn(), createDispute: vi.fn(),
+    listDisputes: vi.fn(), listNotifications: vi.fn(), markNotificationRead: vi.fn(),
+  },
+}));
+
 vi.mock("../payment-service", () => ({
   paymentService: {
     createPaymentIntent: vi.fn(),
@@ -28,6 +35,7 @@ vi.mock("../persistent-ledger", () => ({
 import { sdk } from "../_core/sdk";
 import { persistentLedger } from "../persistent-ledger";
 import { paymentService } from "../payment-service";
+import { paymentOperations } from "../payment-operations";
 import { customerRestRouter } from "./customer-rest";
 import { ledgerRestRouter } from "./ledger-rest";
 
@@ -92,6 +100,16 @@ describe("customer REST API", () => {
       walletId: "wlt_anna", ledger: "100.00", held: "0.00", available: "100.00", currency: "INR",
     } as never);
     vi.mocked(paymentService.listPaymentIntents).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.createRefund).mockResolvedValue({
+      id: "31", reference: "rfd_customer_31", status: "SUCCEEDED", amount: "5",
+    } as never);
+    vi.mocked(paymentOperations.listRefunds).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.createDispute).mockResolvedValue({
+      id: "41", reference: "dsp_customer_41", status: "OPEN",
+    } as never);
+    vi.mocked(paymentOperations.listDisputes).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.listNotifications).mockResolvedValue([{ id: "51", title: "Wallet funded", body: "test", readAt: null }] as never);
+    vi.mocked(paymentOperations.markNotificationRead).mockResolvedValue({ id: "51", read: true } as never);
     vi.mocked(paymentService.createPaymentIntent).mockResolvedValue({
       id: "91", reference: "pay_customer_91", walletId: "wlt_customer_1", provider: "sandbox",
       providerPaymentId: "sbx_test_91", checkoutReference: "sandbox://checkout/sbx_test_91",
@@ -192,6 +210,48 @@ describe("customer REST API", () => {
     const listed = await fetch(`${baseUrl}/api/v1/customer/wallets/wlt_customer_1/payment-intents`);
     expect(listed.status).toBe(200);
     expect(paymentService.listPaymentIntents).toHaveBeenCalledWith(41, "wlt_customer_1");
+  });
+
+  it("scopes refunds, disputes and notifications to the verified customer session", async () => {
+    const refund = await fetch(\`\${baseUrl}/api/v1/customer/payment-intents/pay_test_1/refunds\`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "customer-refund-1" },
+      body: JSON.stringify({ amount: "5.00", reason: "Duplicate charge", userId: 999 }),
+    });
+    expect(refund.status).toBe(400);
+    expect(paymentOperations.createRefund).not.toHaveBeenCalled();
+
+    const createdRefund = await fetch(\`\${baseUrl}/api/v1/customer/payment-intents/pay_test_1/refunds\`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "customer-refund-1" },
+      body: JSON.stringify({ amount: "5.00", reason: "Duplicate charge" }),
+    });
+    expect(createdRefund.status).toBe(201);
+    expect(paymentOperations.createRefund).toHaveBeenCalledWith(
+      41, "pay_test_1", "5.00", "Duplicate charge", "customer-refund-1",
+    );
+
+    const createdDispute = await fetch(\`\${baseUrl}/api/v1/customer/payment-intents/pay_test_1/disputes\`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "I do not recognize this funding event" }),
+    });
+    expect(createdDispute.status).toBe(201);
+    expect(paymentOperations.createDispute).toHaveBeenCalledWith(41, "pay_test_1", "I do not recognize this funding event");
+
+    const disputes = await fetch(\`\${baseUrl}/api/v1/customer/disputes\`);
+    expect(disputes.status).toBe(200);
+    expect(paymentOperations.listDisputes).toHaveBeenCalledWith(41);
+    const refunds = await fetch(\`\${baseUrl}/api/v1/customer/refunds\`);
+    expect(refunds.status).toBe(200);
+    expect(paymentOperations.listRefunds).toHaveBeenCalledWith(41);
+
+    const notifications = await fetch(\`\${baseUrl}/api/v1/customer/notifications\`);
+    expect(notifications.status).toBe(200);
+    expect(paymentOperations.listNotifications).toHaveBeenCalledWith(41);
+    const read = await fetch(\`\${baseUrl}/api/v1/customer/notifications/51/read\`, { method: "POST" });
+    expect(read.status).toBe(200);
+    expect(paymentOperations.markNotificationRead).toHaveBeenCalledWith(41, "51");
   });
 
   it("lists only transfers associated with the authenticated customer's owned wallets", async () => {
