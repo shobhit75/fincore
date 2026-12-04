@@ -203,6 +203,16 @@ ledgerRestRouter.get("/operations/outbox/deliveries", endpoint(async () =>
   paymentOperations.listOutboxDeliveries(100),
 ));
 
+ledgerRestRouter.get("/operations/outbox/webhook-deliveries", endpoint(async () =>
+  paymentOperations.listOutboundWebhookDeliveries(100),
+));
+
+ledgerRestRouter.post("/operations/outbox/webhook-deliveries/:id/retry", endpoint(async (request, response) => {
+  const body = z.object({ note: z.string().trim().min(1).max(1000) }).strict().parse(request.body);
+  const user = response.locals.authenticatedUser as { id: number | string };
+  return paymentOperations.retryOutboundWebhookDeadLetter(Number(user.id), request.params.id, body.note);
+}));
+
 ledgerRestRouter.get("/operations/audit", endpoint(async () =>
   paymentOperations.listAuditEvents(100),
 ));
