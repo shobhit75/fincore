@@ -455,7 +455,7 @@ export const persistentLedger = {
       return found.map((hold) => ({
         id: String(hold.id),
         walletId: hold.wallet_id ?? "",
-        amount: String(hold.amount),
+        amount: formatMoney(asAmount(hold.amount)),
         status: hold.status,
         reason: hold.reason,
         expiresAt: hold.expires_at ? asIso(hold.expires_at) : null,
