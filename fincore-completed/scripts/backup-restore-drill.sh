@@ -21,7 +21,7 @@ fi
 
 export MYSQL_PWD="$MYSQL_PASSWORD"
 mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" \
-  -e "CREATE DATABASE IF NOT EXISTS $RESTORE_DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
+  -e "CREATE DATABASE IF NOT EXISTS `$RESTORE_DATABASE` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
 
 created_temp_dir=0
 if [[ -z "${BACKUP_DIR:-}" ]]; then
