@@ -8,6 +8,7 @@ vi.mock("../_core/sdk", () => ({
 vi.mock("../persistent-ledger", () => ({
   persistentLedger: {
     listWalletsForUser: vi.fn(),
+    listTransfersForUser: vi.fn(),
     getWalletBalanceForUser: vi.fn(),
     getStatementForUser: vi.fn(),
     listBeneficiariesForUser: vi.fn(),
@@ -38,6 +39,14 @@ describe("customer REST API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 41, role: "user" } as never);
+    vi.mocked(persistentLedger.listTransfersForUser).mockResolvedValue([{
+      id: "1",
+      reference: "trf_customer_1",
+      sourceWalletId: "wlt_customer_1",
+      destinationWalletId: "wlt_recipient_1",
+      amount: "5.00",
+      status: "COMPLETED",
+    }] as never);
     vi.mocked(persistentLedger.listWalletsForUser).mockResolvedValue([{
       walletId: "wlt_customer_1",
       ledger: "100.00",
@@ -91,6 +100,15 @@ describe("customer REST API", () => {
     const statement = await fetch(`${baseUrl}/api/v1/customer/wallets/wlt_customer_1/statement`);
     expect(statement.status).toBe(200);
     expect(persistentLedger.getStatementForUser).toHaveBeenCalledWith(41, "wlt_customer_1");
+  });
+
+  it("lists only transfers associated with the authenticated customer's owned wallets", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/customer/transfers`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: [{ reference: "trf_customer_1", sourceWalletId: "wlt_customer_1" }],
+    });
+    expect(persistentLedger.listTransfersForUser).toHaveBeenCalledWith(41);
   });
 
   it("scopes beneficiary listing and creation to the authenticated customer", async () => {
