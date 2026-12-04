@@ -1012,9 +1012,14 @@ export const persistentLedger = {
 
     if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
 
-    const customerReference = transfer.user_id === null
-      ? `wallet_${transfer.source_wallet_id.replace(/[^A-Za-z0-9:_-]/g, "_")}`
-      : `customer_${transfer.user_id}`;
+    // Stable pseudonymous reference; do not send database user IDs or wallet IDs
+    // to the separate service.
+    const customerReference = `cust_${createHash("sha256")
+      .update(transfer.user_id === null
+        ? `wallet:${transfer.source_wallet_id}`
+        : `customer:${transfer.user_id}`)
+      .digest("hex")
+      .slice(0, 32)}`;
 
     let assessment: {
       status: "SUCCEEDED" | "FAILED";
