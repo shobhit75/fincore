@@ -149,9 +149,7 @@ test("customer login, recipient-approved transfer, statement and operator revers
     await customerPage.getByRole("button", { name: /Confirm transfer/ }).click();
     await expect(customerPage.getByRole("heading", { name: "Transfer request recorded." })).toBeVisible();
 
-    const reference = (await customerPage.locator("text=Reference").locator("..").innerText())
-      .replace(/^Reference\s*/i, "")
-      .trim();
+    const reference = (await customerPage.getByText(/^trf_[a-f0-9]+$/i).first().textContent())?.trim() ?? "";
     expect(reference).toMatch(/^trf_[a-f0-9]+$/i);
 
     await customerPage.goto("/statements");
