@@ -3,7 +3,7 @@
   "info": {
     "title": "FinCore Customer, Ledger and Operations API",
     "version": "1.0.0",
-    "description": "Authenticated customer and administrator REST APIs over the canonical MySQL ledger. Customer endpoints enforce the signed user's wallet ownership and registered-beneficiary rules. Educational internal-wallet simulation; no external provider is connected."
+    "description": "Authenticated customer and administrator REST APIs over the canonical MySQL ledger. Customer endpoints enforce the signed user's wallet ownership and registered-beneficiary rules. Educational internal-wallet simulation; no external provider is connected. Sandbox wallet top-ups use a non-networked simulator and timestamped HMAC webhooks; no real payment provider is connected."
   },
   "servers": [
     {
@@ -834,6 +834,203 @@
           },
           "409": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/wallets/{walletId}/payment-intents": {
+      "get": {
+        "tags": [
+          "Customer Wallets"
+        ],
+        "summary": "List payment intents for an owned wallet",
+        "parameters": [
+          {
+            "name": "walletId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Customer Wallets"
+        ],
+        "summary": "Create an idempotent sandbox wallet-funding intent",
+        "parameters": [
+          {
+            "name": "walletId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "amount"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^\\\\d+(?:\\\\.\\\\d{1,4})?$",
+                    "example": "25.00"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/webhooks/sandbox": {
+      "post": {
+        "tags": [
+          "Provider Webhooks"
+        ],
+        "summary": "Receive a signed sandbox payment event",
+        "description": "Requires X-Sandbox-Timestamp and X-Sandbox-Signature. The HMAC is calculated over timestamp + '.' + the exact raw request body. Only the sandbox provider is implemented; no real money is collected.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Sandbox-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\\\d{10}$"
+            }
+          },
+          {
+            "name": "X-Sandbox-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^v1=[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "type",
+                  "data"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "payment.succeeded",
+                      "payment.failed"
+                    ]
+                  },
+                  "data": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "payment_id",
+                      "payment_reference",
+                      "amount",
+                      "currency"
+                    ],
+                    "properties": {
+                      "payment_id": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "payment_reference": {
+                        "type": "string",
+                        "maxLength": 96
+                      },
+                      "amount": {
+                        "type": "string",
+                        "pattern": "^\\\\d+(?:\\\\.\\\\d{1,4})?$"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "const": "INR"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Webhook receipt accepted or deduplicated"
+          },
+          "400": {
+            "description": "Invalid event payload"
+          },
+          "401": {
+            "description": "Invalid, expired or missing signature"
+          },
+          "409": {
+            "description": "Provider event ID reused with a different payload"
+          },
+          "503": {
+            "description": "Webhook signing secret is not configured"
           }
         }
       }
