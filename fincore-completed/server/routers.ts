@@ -8,6 +8,8 @@ import { LedgerError } from "./ledger";
 import { persistentLedger } from "./persistent-ledger";
 import { sdk } from "./_core/sdk";
 import { paymentOperations } from "./payment-operations";
+import { paymentService } from "./payment-service";
+import { getReadiness } from "./health";
 
 const transferInput = z.object({
   idempotencyKey: z.string().min(1).max(255),
@@ -136,6 +138,8 @@ export const appRouter = router({
   }),
   operations: router({
     snapshot: adminProcedure.query(async () => persistentLedger.getOperationsSnapshot()),
+    readiness: adminProcedure.query(async () => getReadiness()),
+    paymentIntents: adminProcedure.query(async () => paymentService.listPaymentIntentsAdmin(100)),
     refunds: adminProcedure.query(async () => paymentOperations.listRefunds()),
     disputes: adminProcedure.query(async () => paymentOperations.listDisputes()),
     reviewDispute: adminProcedure.input(z.object({
