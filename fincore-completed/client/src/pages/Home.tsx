@@ -109,6 +109,10 @@ export default function Home() {
   const [selectedTransfer, setSelectedTransfer] = useState<Transfer | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [riskReviewNotes, setRiskReviewNotes] = useState<Record<string, string>>({});
+  const [disputeReviewNotes, setDisputeReviewNotes] = useState<Record<string, string>>({});
+  const [deadLetterNotes, setDeadLetterNotes] = useState<Record<string, string>>({});
+  const [reconciliationDraft, setReconciliationDraft] = useState('[\n  { "externalReference": "sbx_payment_reference", "recordType": "PAYMENT", "amount": "25.00", "currency": "INR", "status": "SETTLED" }\n]');
+  const [selectedReconciliationRun, setSelectedReconciliationRun] = useState("");
   const [form, setForm] = useState({ source: "wlt_anna", destination: "wlt_rohan", amount: "", reason: "Operations transfer" });
   const [formError, setFormError] = useState("");
   const utils = trpc.useUtils();
@@ -125,12 +129,59 @@ export default function Home() {
   const integrityQuery = trpc.ledger.integrity.useQuery(undefined, { refetchInterval: 15000 });
   const riskAssessmentsQuery = trpc.risk.assessments.useQuery(undefined, { refetchInterval: 30000 });
   const operationsSnapshotQuery = trpc.operations.snapshot.useQuery(undefined, { refetchInterval: 15000 });
+  const readinessQuery = trpc.operations.readiness.useQuery(undefined, { refetchInterval: 15000 });
+  const paymentIntentsQuery = trpc.operations.paymentIntents.useQuery(undefined, { refetchInterval: 10000 });
+  const refundsQuery = trpc.operations.refunds.useQuery(undefined, { refetchInterval: 15000 });
+  const disputesQuery = trpc.operations.disputes.useQuery(undefined, { refetchInterval: 15000 });
+  const reconciliationRunsQuery = trpc.operations.reconciliationRuns.useQuery(undefined, { refetchInterval: 15000 });
+  const reconciliationDetailQuery = trpc.operations.reconciliationRun.useQuery(
+    { id: selectedReconciliationRun },
+    { enabled: Boolean(selectedReconciliationRun) },
+  );
+  const outboxDeliveriesQuery = trpc.operations.outboxDeliveries.useQuery(undefined, { refetchInterval: 10000 });
+  const operationsAuditQuery = trpc.operations.auditEvents.useQuery(undefined, { refetchInterval: 15000 });
   const holdsQuery = trpc.ledger.holds.useQuery(undefined, { refetchInterval: 15000 });
   const createTransferMutation = trpc.ledger.transfer.useMutation();
   const cancelTransferMutation = trpc.ledger.cancel.useMutation();
   const reverseTransferMutation = trpc.ledger.reverse.useMutation();
   const createHoldMutation = trpc.ledger.hold.useMutation();
   const releaseHoldMutation = trpc.ledger.releaseHold.useMutation();
+  const reviewDisputeMutation = trpc.operations.reviewDispute.useMutation({
+    onSuccess: async (dispute) => {
+      setDisputeReviewNotes((current) => ({ ...current, [dispute.id]: "" }));
+      toast.success("Dispute updated: " + dispute.status);
+      await Promise.all([utils.operations.disputes.invalidate(), utils.operations.auditEvents.invalidate()]);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const simulateSandboxEventMutation = trpc.operations.simulateSandboxPaymentEvent.useMutation({
+    onSuccess: async (result) => {
+      toast.success("Sandbox event processed: " + result.processingStatus);
+      await Promise.all([
+        utils.operations.paymentIntents.invalidate(),
+        utils.operations.snapshot.invalidate(),
+        utils.operations.auditEvents.invalidate(),
+        utils.operations.outboxDeliveries.invalidate(),
+      ]);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const reconcileSandboxMutation = trpc.operations.reconcileSandbox.useMutation({
+    onSuccess: async (result) => {
+      setSelectedReconciliationRun(result.id);
+      toast.success("Reconciliation completed: " + result.exceptionItems + " exceptions");
+      await Promise.all([utils.operations.reconciliationRuns.invalidate(), utils.operations.auditEvents.invalidate()]);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const retryDeadLetterMutation = trpc.operations.retryDeadLetter.useMutation({
+    onSuccess: async (result) => {
+      setDeadLetterNotes((current) => ({ ...current, [result.id]: "" }));
+      toast.success("Delivery returned to the pending queue");
+      await Promise.all([utils.operations.outboxDeliveries.invalidate(), utils.operations.auditEvents.invalidate()]);
+    },
+    onError: (error) => toast.error(error.message),
+  });
   const assessRiskMutation = trpc.risk.assessTransfer.useMutation({
     onSuccess: async (assessment) => {
       toast.success(assessment.assessmentStatus === "SUCCEEDED"
