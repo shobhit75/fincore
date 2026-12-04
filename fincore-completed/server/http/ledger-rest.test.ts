@@ -14,9 +14,29 @@ vi.mock("../persistent-ledger", () => ({
     reviewRiskAssessment: vi.fn(),
   },
 }));
+vi.mock("../payment-service", () => ({
+  paymentService: { listPaymentIntentsAdmin: vi.fn() },
+}));
+vi.mock("../payment-operations", () => ({
+  paymentOperations: {
+    listRefunds: vi.fn(),
+    listDisputes: vi.fn(),
+    listDisputeEvents: vi.fn(),
+    reviewDispute: vi.fn(),
+    reconcileSandboxBatch: vi.fn(),
+    listReconciliationRuns: vi.fn(),
+    getReconciliationRun: vi.fn(),
+    simulateSandboxPaymentEvent: vi.fn(),
+    listOutboxDeliveries: vi.fn(),
+    listAuditEvents: vi.fn(),
+    retryDeadLetter: vi.fn(),
+  },
+}));
 
 import { sdk } from "../_core/sdk";
 import { persistentLedger } from "../persistent-ledger";
+import { paymentService } from "../payment-service";
+import { paymentOperations } from "../payment-operations";
 import { ledgerRestRouter } from "./ledger-rest";
 
 describe("canonical REST facade", () => {
@@ -61,6 +81,18 @@ describe("canonical REST facade", () => {
       amount: "1.00",
       status: "COMPLETED",
     } as never);
+    vi.mocked(paymentService.listPaymentIntentsAdmin).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.listRefunds).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.listDisputes).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.listDisputeEvents).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.reviewDispute).mockResolvedValue({ id: "dsp_1", status: "UNDER_REVIEW" } as never);
+    vi.mocked(paymentOperations.reconcileSandboxBatch).mockResolvedValue({ id: "1", reference: "rec_1", status: "MATCHED", totalItems: 1, matchedItems: 1, exceptionItems: 0, items: [] } as never);
+    vi.mocked(paymentOperations.listReconciliationRuns).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.getReconciliationRun).mockResolvedValue({ id: "1", items: [] } as never);
+    vi.mocked(paymentOperations.simulateSandboxPaymentEvent).mockResolvedValue({ processingStatus: "PROCESSED", paymentStatus: "SUCCEEDED", sandboxOnly: true } as never);
+    vi.mocked(paymentOperations.listOutboxDeliveries).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.listAuditEvents).mockResolvedValue([] as never);
+    vi.mocked(paymentOperations.retryDeadLetter).mockResolvedValue({ id: "9", status: "PENDING" } as never);
   });
 
   afterAll(async () => {
@@ -122,6 +154,71 @@ describe("canonical REST facade", () => {
     vi.mocked(sdk.authenticateRequest).mockRejectedValue(new Error("invalid session"));
     const response = await fetch(`${baseUrl}/api/v1/ledger/transfers`);
     expect(response.status).toBe(401);
+  });
+
+  it("exposes payment operations only through the administrator router and derives the actor from session", async () => {
+    const paymentIntents = await fetch(`${baseUrl}/api/v1/operations/payment-intents`);
+    expect(paymentIntents.status).toBe(200);
+    expect(paymentService.listPaymentIntentsAdmin).toHaveBeenCalledWith(100);
+
+    const review = await fetch(`${baseUrl}/api/v1/operations/disputes/dsp_1/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "UNDER_REVIEW", note: "Reviewed customer evidence" }),
+    });
+    expect(review.status).toBe(200);
+    expect(paymentOperations.reviewDispute).toHaveBeenCalledWith(
+      42, "dsp_1", "UNDER_REVIEW", "Reviewed customer evidence",
+    );
+
+    const reconcile = await fetch(`${baseUrl}/api/v1/operations/reconciliation`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sourceFileName: "settlement.json",
+        records: [{
+          externalReference: "sandbox_payment_1",
+          recordType: "PAYMENT",
+          amount: "10.00",
+          currency: "INR",
+          status: "SETTLED",
+        }],
+      }),
+    });
+    expect(reconcile.status).toBe(201);
+    expect(paymentOperations.reconcileSandboxBatch).toHaveBeenCalledWith(42, expect.objectContaining({
+      sourceFileName: "settlement.json",
+      records: [{ externalReference: "sandbox_payment_1", recordType: "PAYMENT", amount: "10.00", currency: "INR", status: "SETTLED" }],
+    }));
+
+    const invalidReconcile = await fetch(`${baseUrl}/api/v1/operations/reconciliation`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        records: [{ externalReference: "sandbox_payment_1", recordType: "PAYMENT", amount: 10, currency: "INR", status: "SETTLED" }],
+      }),
+    });
+    expect(invalidReconcile.status).toBe(400);
+    expect(paymentOperations.reconcileSandboxBatch).toHaveBeenCalledTimes(1);
+
+    const retry = await fetch(`${baseUrl}/api/v1/operations/outbox/deliveries/9/retry`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: "Downstream service recovered; retrying delivery" }),
+    });
+    expect(retry.status).toBe(200);
+    expect(paymentOperations.retryDeadLetter).toHaveBeenCalledWith(
+      42, "9", "Downstream service recovered; retrying delivery",
+    );
+  });
+
+  it("blocks all payment operations for non-administrators", async () => {
+    vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 43, role: "user" } as never);
+    const response = await fetch(`${baseUrl}/api/v1/operations/reconciliation`, {
+      method: "GET",
+    });
+    expect(response.status).toBe(403);
+    expect(paymentOperations.listReconciliationRuns).not.toHaveBeenCalled();
   });
 
   it("requires an idempotency header and derives its principal from the authenticated user", async () => {
