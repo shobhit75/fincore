@@ -49,7 +49,7 @@ pnpm build
 pnpm dev
 ```
 
-The canonical ledger initializes four clearly identified demo wallets on first use. Set `DATABASE_URL` to a persistent MySQL database; the production ledger refuses to silently fall back to process memory. `pnpm worker` runs the durable outbox consumer separately from the API. `scripts/backup-mysql.sh`, `scripts/restore-mysql.sh` and `scripts/backup-restore-drill.sh` provide encrypted MySQL backup, guarded restore and disposable restore verification; protect the passphrase separately from backup files.
+The canonical ledger initializes four clearly identified demo wallets on first use. Set `DATABASE_URL` to a persistent MySQL database; the production ledger refuses to silently fall back to process memory. `pnpm worker` runs the durable outbox consumer separately from the API. Run the recovery scripts with `bash scripts/backup-mysql.sh`, `bash scripts/restore-mysql.sh <backup.sql.enc>` and `bash scripts/backup-restore-drill.sh`. They provide AES-256 encrypted MySQL backup (PBKDF2), SHA-256 plus HMAC-SHA256 verification, guarded empty-schema restore and disposable restore verification across payment/ledger tables and balanced-posting integrity. Keep the backup passphrase separately from the backup files.
 
 ## Run the Python risk service
 
