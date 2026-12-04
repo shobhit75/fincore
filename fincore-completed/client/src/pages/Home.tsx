@@ -39,9 +39,10 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
+import WalletOwnershipRecovery from "@/pages/WalletOwnershipRecovery";
 
 type TransferStatus = "completed" | "processing" | "pending" | "cancelled" | "reversed" | "reversal_pending";
-type Section = "overview" | "transfers" | "ledger" | "controls" | "risk" | "operations";
+type Section = "overview" | "transfers" | "ledger" | "controls" | "risk" | "operations" | "ownership";
 
 type Wallet = {
   id: string;
@@ -423,6 +424,7 @@ export default function Home() {
     { id: "controls", label: "Controls", icon: SlidersHorizontal },
     { id: "risk", label: "Risk & analytics", icon: Gauge },
     { id: "operations", label: "Payment operations", icon: CreditCard },
+    { id: "ownership", label: "Wallet recovery", icon: History },
   ];
 
   return (
@@ -767,6 +769,8 @@ export default function Home() {
               </article>
             </section>
           )}
+
+          {activeSection === "ownership" && <WalletOwnershipRecovery />}
 
           {activeSection === "controls" && <section className="section-page"><div className="section-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> Guardrails & evidence</div><h1>Controls<span className="headline-dot">.</span></h1><p className="hero-copy">The rules that make every transfer safe to retry, inspect, and reverse.</p></div><button className="button button-secondary" onClick={async () => { const result = await integrityQuery.refetch(); if (result.data?.balancedTransactions) toast.success("Ledger integrity verified"); else toast.error("Ledger integrity could not be verified"); }}><ClipboardCheck size={15} /> Run review</button></div><div className="control-grid"><ControlCard icon={<RefreshCw size={18} />} title="Idempotency" value="Active" label="Persistent idempotency records" tone="green" copy="Same key + same payload returns the original result. Different payloads fail with a conflict." action="View transfers" onClick={() => { setQuery(""); setActiveSection("transfers"); }} /><ControlCard icon={<LockKeyhole size={18} />} title="Active holds" value={formatINR(totalHeld)} label={`${activeHolds.length} active reservations`} tone="blue" copy="Available balance is ledger balance minus active holds. Holds reserve funds without posting ledger entries." action="Manage holds" onClick={openHoldManager} /><ControlCard icon={<RotateCcw size={18} />} title="Reversals" value={String(transfers.filter((transfer) => transfer.status === "reversed").length).padStart(2, "0")} label="Reversals in loaded history" tone="purple" copy="Corrections create a new compensating transaction and keep the original history intact." action="Review reversals" onClick={() => { setQuery("rev"); setActiveSection("transfers"); }} /><ControlCard icon={<FileText size={18} />} title="Statements" value="Live" label="Statement API" tone="amber" copy="Current balances and posting lines come from the ledger API. Date-range statement exports are not implemented." action="Open statement" onClick={() => setActiveSection("ledger")} /></div><article className="panel audit-panel"><div className="panel-header"><div><div className="panel-kicker">Evidence trail</div><h2>Recent control events</h2></div><button className="text-button" onClick={() => toast.info("Audit log export is not implemented yet")}>Export log <ArrowRight size={14} /></button></div><div className="audit-list"><div className="audit-row"><span className="audit-status audit-pass"><Check size={13} /></span><div><strong>Double-entry invariant</strong><span>{integrityQuery.data?.balancedTransactions ? "Every posted transaction has matching debits and credits" : "Ledger verification is loading or has failed"}</span></div><span className="audit-time">Live</span></div><div className="audit-row"><span className="audit-status audit-info"><History size={13} /></span><div><strong>Posted ledger transactions</strong><span>{integrityQuery.data?.postedTransactions ?? "—"} persisted transactions</span></div><span className="audit-time">Live</span></div><div className="audit-row"><span className="audit-status audit-info"><LockKeyhole size={13} /></span><div><strong>Idempotency protection</strong><span>Keys are scoped to the authenticated operator and stored with the transfer</span></div><span className="audit-time">Enabled</span></div><div className="audit-row"><span className="audit-status audit-warn"><CircleAlert size={13} /></span><div><strong>Outbox delivery</strong><span>{integrityQuery.data?.outboxPending ?? "—"} events await a dispatcher; delivery is not yet implemented</span></div><span className="audit-time">Open gap</span></div></div></article></section>}
         </div>
