@@ -223,6 +223,9 @@ export async function runOutboxWorkerOnce(workerId = `fincore-worker-${process.p
   const dispatched = await dispatchOutboxBatch();
   const processed = await processOutboxDeliveryBatch(workerId);
   const pool = await getPool();
+  // Expired JWTs are rejected by their exp claim even after their denylist row is removed.
+  // A bounded delete prevents unbounded growth without monopolizing the worker connection.
+  await pool.execute("DELETE FROM session_revocations WHERE expires_at <= NOW() LIMIT 500");
   await pool.execute(
     "INSERT INTO worker_heartbeats (worker_name, last_seen_at, last_error, processed_count) VALUES (?, NOW(), NULL, 0) ON DUPLICATE KEY UPDATE last_seen_at = NOW(), last_error = NULL",
     [workerId],
