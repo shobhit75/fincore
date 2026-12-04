@@ -7,6 +7,7 @@ import { z } from "zod";
 import { LedgerError } from "./ledger";
 import { persistentLedger } from "./persistent-ledger";
 import { sdk } from "./_core/sdk";
+import { paymentOperations } from "./payment-operations";
 
 const transferInput = z.object({
   idempotencyKey: z.string().min(1).max(255),
@@ -135,6 +136,31 @@ export const appRouter = router({
   }),
   operations: router({
     snapshot: adminProcedure.query(async () => persistentLedger.getOperationsSnapshot()),
+    refunds: adminProcedure.query(async () => paymentOperations.listRefunds()),
+    disputes: adminProcedure.query(async () => paymentOperations.listDisputes()),
+    reviewDispute: adminProcedure.input(z.object({
+      disputeId: z.string().trim().min(1).max(96),
+      status: z.enum(["UNDER_REVIEW", "RESOLVED", "REJECTED"]),
+      note: z.string().trim().min(1).max(1000),
+    })).mutation(async ({ input, ctx }) => paymentOperations.reviewDispute(ctx.user.id, input.disputeId, input.status, input.note)),
+    reconciliationRuns: adminProcedure.query(async () => paymentOperations.listReconciliationRuns()),
+    reconciliationRun: adminProcedure.input(z.object({ id: z.string().trim().min(1).max(96) })).query(async ({ input }) => paymentOperations.getReconciliationRun(input.id)),
+    outboxDeliveries: adminProcedure.query(async () => paymentOperations.listOutboxDeliveries(100)),
+    retryDeadLetter: adminProcedure.input(z.object({ deliveryId: z.string().trim().min(1).max(32) })).mutation(async ({ input }) => paymentOperations.retryDeadLetter(input.deliveryId)),
+    reconcileSandbox: adminProcedure.input(z.object({
+      sourceFileName: z.string().trim().max(255).optional(),
+      records: z.array(z.object({
+        externalReference: z.string().trim().min(1).max(128),
+        recordType: z.enum(["PAYMENT", "REFUND"]),
+        amount: z.string().trim().min(1).max(32),
+        currency: z.string().trim().length(3),
+        status: z.enum(["SETTLED", "FAILED"]),
+      }).strict()).min(1).max(2000),
+    }).strict()).mutation(async ({ input, ctx }) => paymentOperations.reconcileSandboxBatch(ctx.user.id, input)),
+    simulateSandboxPaymentEvent: adminProcedure.input(z.object({
+      paymentReference: z.string().trim().min(1).max(96),
+      type: z.enum(["payment.succeeded", "payment.failed"]),
+    })).mutation(async ({ input, ctx }) => paymentOperations.simulateSandboxPaymentEvent(ctx.user.id, input.paymentReference, input.type)),
   }),
   ledger: router({
     integrity: adminProcedure.query(async () => persistentLedger.integrity()),
