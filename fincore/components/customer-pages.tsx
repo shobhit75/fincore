@@ -5,7 +5,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   addCustomerBeneficiary,
+  approveCustomerBeneficiaryRequest,
+  confirmCustomerOwnershipRecovery,
   createCustomerTransfer,
+  declineCustomerOwnershipRecovery,
+  getCustomerBeneficiaryRequests,
+  getCustomerOwnershipHistory,
+  getCustomerOwnershipRecoveryRequests,
+  rejectCustomerBeneficiaryRequest,
+  releaseCustomerWalletOwnership,
   getCustomerBeneficiaries,
   getCustomerStatement,
   getCustomerWalletBalance,
@@ -177,13 +185,187 @@ export function CustomerDashboard() {
 }
 
 export function CustomerWalletsPage() {
+  const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["fincore", "customer-wallets"], queryFn: getCustomerWallets, retry: false });
+  const recoveryQuery = useQuery({
+    queryKey: ["fincore", "customer-wallet-ownership-recovery"],
+    queryFn: getCustomerOwnershipRecoveryRequests,
+    retry: false,
+  });
+  const historyQuery = useQuery({
+    queryKey: ["fincore", "customer-wallet-ownership-history"],
+    queryFn: getCustomerOwnershipHistory,
+    retry: false,
+  });
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [declineReasons, setDeclineReasons] = useState<Record<string, string>>({});
+  const [releaseWalletId, setReleaseWalletId] = useState<string | null>(null);
+  const [releaseReason, setReleaseReason] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const refreshOwnershipData = async () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-wallets"] }),
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-wallet-ownership-recovery"] }),
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-wallet-ownership-history"] }),
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiaries"] }),
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiary-requests"] }),
+  ]);
+
+  const confirmRecovery = async (requestId: string) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setPendingAction(requestId);
+    try {
+      await confirmCustomerOwnershipRecovery(requestId);
+      await refreshOwnershipData();
+      setActionSuccess("Wallet ownership confirmed. Previous beneficiary approvals have been invalidated; senders must request your approval again.");
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Wallet recovery could not be confirmed");
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  const declineRecovery = async (requestId: string) => {
+    const reason = declineReasons[requestId]?.trim() ?? "";
+    if (reason.length < 3 || reason.length > 255) {
+      setActionError("Enter a decline reason between 3 and 255 characters.");
+      return;
+    }
+    setActionError(null);
+    setActionSuccess(null);
+    setPendingAction(requestId);
+    try {
+      await declineCustomerOwnershipRecovery(requestId, reason);
+      await refreshOwnershipData();
+      setDeclineReasons((current) => ({ ...current, [requestId]: "" }));
+      setActionSuccess("Wallet recovery request declined. No ownership change was made.");
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Wallet recovery could not be declined");
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  const releaseOwnership = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!releaseWalletId) return;
+    const reason = releaseReason.trim();
+    if (reason.length < 3 || reason.length > 255) {
+      setActionError("Enter a release reason between 3 and 255 characters.");
+      return;
+    }
+    setActionError(null);
+    setActionSuccess(null);
+    setPendingAction(releaseWalletId);
+    try {
+      await releaseCustomerWalletOwnership(releaseWalletId, reason);
+      await refreshOwnershipData();
+      setActionSuccess("Wallet ownership released. Its previous beneficiary approvals were invalidated.");
+      setReleaseWalletId(null);
+      setReleaseReason("");
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Wallet ownership could not be released");
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
   return (
     <div className="animate-in">
-      <PageHeading title="Wallets" eyebrow="Money spaces" description="Only wallets assigned to your verified customer identity are shown." />
-      {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
-        query.data.length ? <div className="grid gap-4 lg:grid-cols-2">{query.data.map((wallet) => <WalletCard key={wallet.walletId} wallet={wallet} />)}</div> :
-        <EmptyState title="No wallets yet" detail="Ask an operations administrator to provision a wallet for this customer." />}
+      <PageHeading title="Wallets" eyebrow="Money spaces" description="Only wallets assigned to your verified customer identity are shown. Ownership recovery requires your confirmation; voluntary release is allowed only when the wallet is empty and has no active holds or in-flight transfers." />
+      {actionError && <p role="alert" className="mb-4 rounded-xl border border-[#f0c9c4] bg-white p-3 text-xs text-[#a33f36]">{actionError}</p>}
+      {actionSuccess && <div className="mb-4"><SuccessNote>{actionSuccess}</SuccessNote></div>}
+
+      <section className="mb-8">
+        <div className="mb-4">
+          <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Your current wallets</p>
+          <h2 className="mt-1 text-xl font-semibold text-ink">Wallet ownership</h2>
+        </div>
+        {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
+          query.data.length ? <div className="grid gap-4 lg:grid-cols-2">{query.data.map((wallet) => (
+            <div key={wallet.walletId} className="space-y-3">
+              <WalletCard wallet={wallet} />
+              <div className="flex justify-end">
+                <Button type="button" size="sm" variant="secondary" disabled={pendingAction !== null} onClick={() => {
+                  setActionError(null);
+                  setReleaseWalletId((current) => current === wallet.walletId ? null : wallet.walletId);
+                  setReleaseReason("");
+                }}>
+                  {releaseWalletId === wallet.walletId ? "Cancel release" : "Release ownership"}
+                </Button>
+              </div>
+              {releaseWalletId === wallet.walletId && (
+                <form onSubmit={releaseOwnership} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+                  <h3 className="text-sm font-semibold text-ink">Release {wallet.walletId}</h3>
+                  <p className="mt-1 text-xs leading-5 text-[#71808c]">The server will refuse release unless the ledger balance is zero, no active holds remain, and no transfer is in flight. This does not delete the wallet or its ledger history.</p>
+                  <label className="mt-3 block text-xs font-semibold text-ink">Reason
+                    <textarea value={releaseReason} onChange={(event) => setReleaseReason(event.target.value)} minLength={3} maxLength={255} required rows={2} className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" placeholder="Closing an unused wallet" />
+                  </label>
+                  <div className="mt-3 flex justify-end">
+                    <Button type="submit" size="sm" variant="danger" disabled={pendingAction !== null || releaseReason.trim().length < 3}>
+                      {pendingAction === wallet.walletId ? "Releasing..." : "Confirm release"}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ))}</div> : <EmptyState title="No wallets yet" detail="Ask an operations administrator to provision a wallet for this customer." />}
+      </section>
+
+      <section className="mb-8">
+        <div className="mb-4">
+          <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Account recovery</p>
+          <h2 className="mt-1 text-xl font-semibold text-ink">Confirm wallet ownership</h2>
+          <p className="mt-1 text-xs leading-5 text-[#71808c]">A recovery is reviewed by a second administrator. The proposed new owner must then confirm it from this authenticated customer account.</p>
+        </div>
+        {recoveryQuery.isPending ? <LoadingState /> : recoveryQuery.isError ? <ApiError message={recoveryQuery.error.message} retry={() => { void recoveryQuery.refetch(); }} /> :
+          recoveryQuery.data.length ? <div className="space-y-3">{recoveryQuery.data.map((request) => (
+            <article key={request.requestId} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono-ui text-sm font-semibold text-ink">{request.walletId}</p>
+                  <p className="mt-1 text-xs text-[#71808c]">Previous owner: {request.previousOwnerName} · Requested by {request.requestedByAdminName}</p>
+                  <p className="mt-2 text-xs leading-5 text-[#52616a]">{request.reason}</p>
+                  <p className="mt-1 text-[10px] text-[#89949b]">Created {formatCustomerDate(request.createdAt)}{request.approvedAt ? " · Approved " + formatCustomerDate(request.approvedAt) : ""}</p>
+                </div>
+                <StatusBadge status="PENDING_CONFIRMATION" label="Awaiting your confirmation" />
+              </div>
+              <label className="mt-4 block text-xs font-semibold text-ink">Decline reason (only required when declining)
+                <input value={declineReasons[request.requestId] ?? ""} onChange={(event) => setDeclineReasons((current) => ({ ...current, [request.requestId]: event.target.value }))} maxLength={255} className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" placeholder="I did not request this wallet" />
+              </label>
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                <Button type="button" size="sm" variant="danger" disabled={pendingAction !== null || (declineReasons[request.requestId]?.trim().length ?? 0) < 3} onClick={() => { void declineRecovery(request.requestId); }}>
+                  {pendingAction === request.requestId ? "Saving..." : "Decline recovery"}
+                </Button>
+                <Button type="button" size="sm" variant="lime" disabled={pendingAction !== null} onClick={() => { void confirmRecovery(request.requestId); }}>
+                  {pendingAction === request.requestId ? "Confirming..." : "Confirm ownership"}
+                </Button>
+              </div>
+            </article>
+          ))}</div> : <EmptyState title="No recovery requests" detail="If operations initiates a reviewed recovery for one of your wallets, the confirmation will appear here." />}
+      </section>
+
+      <section>
+        <div className="mb-4">
+          <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Immutable ownership log</p>
+          <h2 className="mt-1 text-xl font-semibold text-ink">Ownership history</h2>
+        </div>
+        {historyQuery.isPending ? <LoadingState /> : historyQuery.isError ? <ApiError message={historyQuery.error.message} retry={() => { void historyQuery.refetch(); }} /> :
+          historyQuery.data.length ? <div className="overflow-hidden rounded-2xl border border-[#dfe1da] bg-white shadow-soft">
+            {historyQuery.data.map((event) => (
+              <div key={event.eventId} className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eef0ea] p-4 last:border-0">
+                <div>
+                  <p className="text-sm font-semibold text-ink">{event.eventType.replaceAll("_", " ")}</p>
+                  <p className="font-mono-ui mt-1 text-[10px] text-[#89949b]">{event.walletId} · {formatCustomerDate(event.createdAt)}</p>
+                  <p className="mt-1 text-xs text-[#71808c]">{event.reason}</p>
+                </div>
+                <StatusBadge status={event.eventType} />
+              </div>
+            ))}
+          </div> : <EmptyState title="No ownership changes recorded" detail="Initial assignment, release and recovery actions will appear here as immutable audit events." />}
+      </section>
     </div>
   );
 }
@@ -376,11 +558,14 @@ export function CustomerTransferForm() {
 export function CustomerBeneficiariesPage() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["fincore", "customer-beneficiaries"], queryFn: getCustomerBeneficiaries, retry: false });
+  const requestsQuery = useQuery({ queryKey: ["fincore", "customer-beneficiary-requests"], queryFn: getCustomerBeneficiaryRequests, retry: false });
   const [walletId, setWalletId] = useState("");
   const [alias, setAlias] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [respondingId, setRespondingId] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
 
   const add = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -392,38 +577,92 @@ export function CustomerBeneficiariesPage() {
     }
     setSubmitting(true);
     try {
-      await addCustomerBeneficiary({ walletId: walletId.trim(), alias: alias.trim() });
-      setSaved(true);
+      const result = await addCustomerBeneficiary({ walletId: walletId.trim(), alias: alias.trim() });
+      setSaved(!result.alreadyAdded);
       setWalletId("");
       setAlias("");
-      await queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiaries"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiaries"] }),
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiary-requests"] }),
+      ]);
+      if (result.alreadyAdded) setError("This beneficiary has already been approved.");
+      else if (result.alreadyPending) setSaved(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Beneficiary could not be saved");
+      setError(cause instanceof Error ? cause.message : "Beneficiary request could not be submitted");
     } finally {
       setSubmitting(false);
     }
   };
 
+  const respond = async (requestId: string, approve: boolean) => {
+    setRequestError(null);
+    setRespondingId(requestId);
+    try {
+      if (approve) await approveCustomerBeneficiaryRequest(requestId);
+      else await rejectCustomerBeneficiaryRequest(requestId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiaries"] }),
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiary-requests"] }),
+      ]);
+    } catch (cause) {
+      setRequestError(cause instanceof Error ? cause.message : "Beneficiary decision could not be saved");
+    } finally {
+      setRespondingId(null);
+    }
+  };
+
   return (
     <div className="animate-in">
-      <PageHeading title="Beneficiaries" eyebrow="Saved destinations" description="The server validates each internal wallet handle before it can be used for transfers." />
+      <PageHeading title="Beneficiaries" eyebrow="Recipient-approved destinations" description="A beneficiary request stays pending until the authenticated owner of the destination wallet approves it." />
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-        <section>
-          <p className="font-mono-ui mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Server-owned beneficiary list</p>
-          <h2 className="mb-4 text-xl font-semibold text-ink">Your beneficiaries</h2>
-          {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
-            query.data.length ? <div className="space-y-3">{query.data.map((item) => (
-              <div key={item.walletId} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
-                <p className="text-sm font-semibold text-ink">{item.alias}</p>
-                <p className="font-mono-ui mt-1 text-[10px] text-[#7b8790]">{item.walletId}</p>
-                <div className="mt-3 flex items-center justify-between text-xs"><span className="text-[#71808c]">{item.currency}</span><StatusBadge status={item.status} /></div>
-              </div>
-            ))}</div> : <EmptyState title="No beneficiaries yet" detail="Register an active internal wallet handle to enable a customer transfer." />}
-        </section>
+        <div className="space-y-7">
+          <section>
+            <p className="font-mono-ui mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Requests to your wallets</p>
+            <h2 className="mb-4 text-xl font-semibold text-ink">Incoming approval requests</h2>
+            {requestsQuery.isPending ? <LoadingState /> : requestsQuery.isError ? <ApiError message={requestsQuery.error.message} retry={() => { void requestsQuery.refetch(); }} /> :
+              requestsQuery.data.length ? <div className="space-y-3">{requestsQuery.data.map((item) => (
+                <div key={item.requestId} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-ink">{item.requesterName} requested access as a beneficiary</p>
+                      <p className="mt-1 text-xs text-[#71808c]">Alias: {item.alias} · {item.currency}</p>
+                      <p className="font-mono-ui mt-1 text-[10px] text-[#89949b]">{item.walletId} · {formatCustomerDate(item.createdAt)}</p>
+                    </div>
+                    <StatusBadge status="PENDING" />
+                  </div>
+                  <div className="mt-4 flex flex-wrap justify-end gap-2">
+                    <Button type="button" variant="secondary" disabled={respondingId !== null} onClick={() => { void respond(item.requestId, false); }}>
+                      {respondingId === item.requestId ? "Saving..." : "Reject"}
+                    </Button>
+                    <Button type="button" variant="lime" disabled={respondingId !== null} onClick={() => { void respond(item.requestId, true); }}>
+                      Approve request
+                    </Button>
+                  </div>
+                </div>
+              ))}</div> : <EmptyState title="No approval requests" detail="Requests for wallets you own will appear here. Approving a request authorizes that customer to send internal sandbox transfers to your wallet." />}
+            {requestError && <p role="alert" className="mt-3 rounded-xl border border-[#f0c9c4] bg-white p-3 text-xs text-[#a33f36]">{requestError}</p>}
+          </section>
+          <section>
+            <p className="font-mono-ui mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Server-owned beneficiary list</p>
+            <h2 className="mb-4 text-xl font-semibold text-ink">Your beneficiaries</h2>
+            {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
+              query.data.length ? <div className="space-y-3">{query.data.map((item) => (
+                <div key={item.walletId} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+                  <p className="text-sm font-semibold text-ink">{item.alias}</p>
+                  <p className="font-mono-ui mt-1 text-[10px] text-[#7b8790]">{item.walletId}</p>
+                  <div className="mt-3 flex items-center justify-between text-xs">
+                    <span className="text-[#71808c]">{item.currency}</span>
+                    <StatusBadge status={item.status} />
+                  </div>
+                  {item.verifiedAt && <p className="mt-2 text-[10px] text-[#89949b]">Approved {formatCustomerDate(item.verifiedAt)}</p>}
+                </div>
+              ))}</div> : <EmptyState title="No beneficiaries yet" detail="Submit an internal wallet ID. The wallet owner must approve it before you can send a transfer." />}
+          </section>
+        </div>
         <section className="rounded-3xl border border-[#dfe1da] bg-white p-5 shadow-card">
           <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">New destination</p>
-          <h2 className="mt-1 text-lg font-semibold text-ink">Register beneficiary</h2>
-          <p className="mt-2 text-xs leading-5 text-[#71808c]">Enter an existing active wallet ID from the sandbox. This does not verify a real-world bank or UPI recipient.</p>
+          <h2 className="mt-1 text-lg font-semibold text-ink">Request beneficiary approval</h2>
+          <p className="mt-2 text-xs leading-5 text-[#71808c]">Enter an existing active internal wallet ID. Its authenticated owner must approve the request before it can receive your customer transfers.</p>
           <form onSubmit={add} className="mt-5 space-y-4">
             <label className="block text-xs font-semibold text-ink">Internal wallet ID
               <input value={walletId} onChange={(event) => setWalletId(event.target.value)} maxLength={64} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm outline-none focus:border-ink" placeholder="wallet_reference" />
@@ -432,9 +671,10 @@ export function CustomerBeneficiariesPage() {
               <input value={alias} onChange={(event) => setAlias(event.target.value)} maxLength={80} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" placeholder="Rent / Family / Savings" />
             </label>
             {error && <p role="alert" className="rounded-xl border border-[#f0c9c4] bg-[#fff3f1] p-3 text-xs text-[#a33f36]">{error}</p>}
-            {saved && <SuccessNote>Beneficiary saved by the API.</SuccessNote>}
-            <div className="flex justify-end"><Button type="submit" variant="lime" disabled={submitting}>{submitting ? "Saving..." : <>Save beneficiary <ArrowRight size={15} /></>}</Button></div>
+            {saved && <SuccessNote>Approval request submitted. The destination owner must approve it before it can be used.</SuccessNote>}
+            <div className="flex justify-end"><Button type="submit" variant="lime" disabled={submitting}>{submitting ? "Submitting..." : <>Request approval <ArrowRight size={15} /></>}</Button></div>
           </form>
+          <p className="mt-5 border-t border-[#eef0ea] pt-4 text-[10px] leading-5 text-[#89949b]">Approval verifies control of the internal FinCore wallet through its authenticated owner. It does not verify a real-world bank account, UPI ID, or recipient identity.</p>
         </section>
       </div>
     </div>
