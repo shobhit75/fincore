@@ -139,7 +139,7 @@ function NavItem({ href, label, icon: Icon, count, pathname }: { href: string; l
 
 function sessionInitials(session: CustomerSession): string {
   return session.displayName
-    .split(/[\\s@._-]+/)
+    .split(/[\s@._-]+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0])
@@ -478,15 +478,16 @@ export function PortalApp({ initialPath }: { initialPath: string }) {
   const pathname = pathnameFromRouter || initialPath;
   const [menuOpen, setMenuOpen] = useState(false);
   const [dataMode, setDataMode] = useState<"live" | "loading" | "empty" | "error">("live");
+  const isAuth = pathname.startsWith("/auth");
   const sessionQuery = useQuery({
     queryKey: ["fincore", "customer-session"],
     queryFn: getCustomerSession,
     retry: false,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
+    enabled: !isAuth,
   });
 
-  const isAuth = pathname.startsWith("/auth");
   const isOperations = pathname.startsWith("/operations");
   const header = useMemo(() => getTitle(pathname), [pathname]);
 
