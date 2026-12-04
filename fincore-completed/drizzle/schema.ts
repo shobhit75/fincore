@@ -156,7 +156,21 @@ export const outboxEvents = mysqlTable("outbox_events", {
   payload: text("payload").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   publishedAt: timestamp("published_at"),
-});
+  attemptCount: int("attempt_count").notNull().default(0),
+  nextAttemptAt: timestamp("next_attempt_at").defaultNow().notNull(),
+  lockedUntil: timestamp("locked_until"),
+  leaseToken: varchar("lease_token", { length: 64 }),
+  lastError: varchar("last_error", { length: 64 }),
+  deadLetteredAt: timestamp("dead_lettered_at"),
+}, table => ({
+  deliveryDue: index("outbox_delivery_due_idx").on(
+    table.publishedAt,
+    table.deadLetteredAt,
+    table.nextAttemptAt,
+    table.lockedUntil,
+    table.id,
+  ),
+}));
 
 export const authSessions = mysqlTable("auth_sessions", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
