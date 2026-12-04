@@ -340,12 +340,14 @@ async function respondToBeneficiaryRequest(
     // Read the wallet handle first without a lock, then acquire locks in the
     // same order as request creation: account -> wallet owner -> beneficiary.
     // Re-read and validate the request under lock before changing its state.
-    const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
+    const candidate = (await rows<RowDataPacket & { wallet_id: string; user_id: number }>(
       connection,
-      "SELECT wallet_id FROM wallet_beneficiaries WHERE id = ? AND recipient_user_id = ? LIMIT 1",
+      "SELECT wallet_id, user_id FROM wallet_beneficiaries WHERE id = ? AND recipient_user_id = ? LIMIT 1",
       [requestId, recipientUserId],
     ))[0];
-    if (!candidate) throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
+    if (!candidate || Number(candidate.user_id) === recipientUserId) {
+      throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
+    }
 
     const account = (await rows<AccountRow>(
       connection,
@@ -367,13 +369,19 @@ async function respondToBeneficiaryRequest(
       id: number;
       wallet_id: string;
       recipient_user_id: number | null;
+      user_id: number;
       status: "PENDING" | "ACTIVE" | "REJECTED";
     }>(
       connection,
-      "SELECT id, wallet_id, recipient_user_id, status FROM wallet_beneficiaries WHERE id = ? AND recipient_user_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT id, wallet_id, recipient_user_id, user_id, status FROM wallet_beneficiaries WHERE id = ? AND recipient_user_id = ? LIMIT 1 FOR UPDATE",
       [requestId, recipientUserId],
     ))[0];
-    if (!request || request.wallet_id !== candidate.wallet_id) {
+    if (
+      !request ||
+      request.wallet_id !== candidate.wallet_id ||
+      Number(request.user_id) !== Number(candidate.user_id) ||
+      Number(request.user_id) === recipientUserId
+    ) {
       throw new LedgerError("NOT_FOUND", "Beneficiary request not found");
     }
 
@@ -611,7 +619,7 @@ export const persistentLedger = {
         created_at: Date | string;
       }>(
         connection,
-        "SELECT beneficiary.id, beneficiary.wallet_id, beneficiary.alias, account.currency, NULLIF(TRIM(requester.name), '') AS requester_name, beneficiary.created_at FROM wallet_beneficiaries beneficiary JOIN ledger_accounts account ON account.wallet_id = beneficiary.wallet_id JOIN users requester ON requester.id = beneficiary.user_id JOIN wallet_owners owner ON owner.wallet_id = beneficiary.wallet_id AND owner.user_id = beneficiary.recipient_user_id WHERE beneficiary.recipient_user_id = ? AND beneficiary.status = 'PENDING' AND account.status = 'ACTIVE' ORDER BY beneficiary.created_at ASC, beneficiary.id ASC",
+        "SELECT beneficiary.id, beneficiary.wallet_id, beneficiary.alias, account.currency, NULLIF(TRIM(requester.name), '') AS requester_name, beneficiary.created_at FROM wallet_beneficiaries beneficiary JOIN ledger_accounts account ON account.wallet_id = beneficiary.wallet_id JOIN users requester ON requester.id = beneficiary.user_id JOIN wallet_owners owner ON owner.wallet_id = beneficiary.wallet_id AND owner.user_id = beneficiary.recipient_user_id WHERE beneficiary.recipient_user_id = ? AND beneficiary.user_id <> beneficiary.recipient_user_id AND beneficiary.status = 'PENDING' AND account.status = 'ACTIVE' ORDER BY beneficiary.created_at ASC, beneficiary.id ASC",
         [recipientUserId],
       );
       return found.map((request) => ({
