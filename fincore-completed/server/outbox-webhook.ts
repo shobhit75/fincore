@@ -94,7 +94,7 @@ export function signOutboxWebhookEvent(
   signingSecret: string,
   timestampSeconds: number,
 ): string {
-  const signedContent = `${timestampSeconds}.${event.id}.${event.type}.${event.payload}`;
+  const signedContent = `${timestampSeconds}.${event.outboxEventId}.${event.type}.${event.payload}`;
   const digest = createHmac("sha256", signingSecret).update(signedContent, "utf8").digest("hex");
   return `t=${timestampSeconds},v1=${digest}`;
 }
@@ -128,7 +128,7 @@ export async function deliverClaimedOutboxWebhookEvent(
       headers: {
         "Content-Type": "application/json",
         "Accept": "application/json",
-        "X-FinCore-Event-Id": String(delivery.id),
+        "X-FinCore-Event-Id": String(delivery.outboxEventId),
         "X-FinCore-Event-Type": delivery.type,
         "X-FinCore-Timestamp": String(timestampSeconds),
         "X-FinCore-Signature": signature,
