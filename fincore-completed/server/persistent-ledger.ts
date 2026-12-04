@@ -839,6 +839,10 @@ export const persistentLedger = {
         aggregateId: event.aggregateId,
         createdAt: event.createdAt,
         publishedAt: null,
+        attemptCount: 0,
+        nextAttemptAt: event.createdAt,
+        lastError: null,
+        deadLetteredAt: null,
         status: "PENDING" as const,
       }));
     }
@@ -850,8 +854,12 @@ export const persistentLedger = {
         aggregate_id: string;
         created_at: Date | string;
         published_at: Date | string | null;
+        attempt_count: number;
+        next_attempt_at: Date | string;
+        last_error: string | null;
+        dead_lettered_at: Date | string | null;
       }>(connection,
-        "SELECT id, type, aggregate_id, created_at, published_at FROM outbox_events ORDER BY created_at DESC, id DESC LIMIT ?",
+        "SELECT id, type, aggregate_id, created_at, published_at, attempt_count, next_attempt_at, last_error, dead_lettered_at FROM outbox_events ORDER BY created_at DESC, id DESC LIMIT ?",
         [boundedLimit]);
       return found.map((event) => ({
         id: String(event.id),
@@ -859,7 +867,15 @@ export const persistentLedger = {
         aggregateId: event.aggregate_id,
         createdAt: asIso(event.created_at),
         publishedAt: event.published_at ? asIso(event.published_at) : null,
-        status: event.published_at ? "PUBLISHED" as const : "PENDING" as const,
+        attemptCount: Number(event.attempt_count),
+        nextAttemptAt: asIso(event.next_attempt_at),
+        lastError: event.last_error,
+        deadLetteredAt: event.dead_lettered_at ? asIso(event.dead_lettered_at) : null,
+        status: event.dead_lettered_at
+          ? "DEAD_LETTER" as const
+          : event.published_at
+            ? "PUBLISHED" as const
+            : "PENDING" as const,
       }));
     } finally {
       connection.release();
