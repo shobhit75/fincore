@@ -170,8 +170,8 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
       expect(snapshot.paymentIntents).toBe(0);
       expect(snapshot.transfers.some((item) => item.id === transfer.id)).toBe(true);
       expect(snapshot.recentOutbox.some((event) => event.aggregateId === transfer.id)).toBe(true);
-      expect(snapshot.providerRails).toBe("NOT_CONNECTED");
-      expect(snapshot.webhookDispatcher).toBe("NOT_IMPLEMENTED");
+      expect(snapshot.providerRails).toBe("SANDBOX_ONLY");
+      expect(snapshot.webhookDispatcher).toBe("DURABLE_OUTBOX_WORKER");
       expect((await persistentLedger.integrity()).balancedTransactions).toBe(beforeIntegrity.balancedTransactions);
       expect((await persistentLedger.getWalletBalance(input.sourceWalletId)).ledger).toBe(beforeSource.ledger);
       expect((await persistentLedger.getWalletBalance(input.destinationWalletId)).ledger).toBe(beforeDestination.ledger);
