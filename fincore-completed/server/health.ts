@@ -1,7 +1,7 @@
 import type { RowDataPacket } from "mysql2/promise";
 import { getSqlPool } from "./db";
 
-// Migration 0009 adds the persistent customer session registry required by authenticated customer requests.
+// Migration 0010 adds the optional signed webhook delivery lane.
 const EXPECTED_MIGRATION_EPOCH_MS = 1796414401000;
 
 export type ReadinessResult = {
