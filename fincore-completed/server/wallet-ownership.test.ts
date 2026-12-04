@@ -43,6 +43,17 @@ it("binds customer wallet operations to the authenticated user, never a client-s
     idempotencyKey: "idem-test",
   };
 
+  const beneficiary = {
+    walletId: "wlt_recipient",
+    alias: "Recipient",
+    currency: "INR",
+    status: "ACTIVE",
+    createdAt: new Date().toISOString(),
+  };
+  const beneficiariesSpy = vi.spyOn(persistentLedger, "listBeneficiariesForUser").mockResolvedValue([beneficiary] as never);
+  const addBeneficiarySpy = vi.spyOn(persistentLedger, "addBeneficiaryForUser").mockResolvedValue({
+    userId: 41, walletId: "wlt_recipient", alias: "Recipient", alreadyAdded: false,
+  } as never);
   const listSpy = vi.spyOn(persistentLedger, "listWalletsForUser").mockResolvedValue([wallet] as never);
   const balanceSpy = vi.spyOn(persistentLedger, "getWalletBalanceForUser").mockResolvedValue(wallet as never);
   const statementSpy = vi.spyOn(persistentLedger, "getStatementForUser").mockResolvedValue(statement as never);
@@ -50,6 +61,8 @@ it("binds customer wallet operations to the authenticated user, never a client-s
 
   const caller = appRouter.createCaller(context({ id: 41, role: "user" }));
 
+  expect(await caller.wallet.beneficiaries()).toEqual([beneficiary]);
+  await caller.wallet.addBeneficiary({ walletId: "wlt_recipient", alias: "Recipient" });
   expect(await caller.wallet.list()).toEqual([wallet]);
   expect(await caller.wallet.balance({ walletId: "wlt_customer_1" })).toEqual(wallet);
   expect(await caller.wallet.statement({ walletId: "wlt_customer_1" })).toEqual(statement);
@@ -61,6 +74,8 @@ it("binds customer wallet operations to the authenticated user, never a client-s
     reason: "test",
   });
 
+  expect(beneficiariesSpy).toHaveBeenCalledWith(41);
+  expect(addBeneficiarySpy).toHaveBeenCalledWith(41, "wlt_recipient", "Recipient");
   expect(listSpy).toHaveBeenCalledWith(41);
   expect(balanceSpy).toHaveBeenCalledWith(41, "wlt_customer_1");
   expect(statementSpy).toHaveBeenCalledWith(41, "wlt_customer_1");
