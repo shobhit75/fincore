@@ -305,7 +305,7 @@ async function respondToBeneficiaryRequest(
 
     const owner = (await rows<RowDataPacket & { user_id: number }>(
       connection,
-      "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
       [candidate.wallet_id],
     ))[0];
     if (!owner || Number(owner.user_id) !== recipientUserId) {
@@ -386,7 +386,7 @@ async function latestWalletOwnershipTransitionEventId(
 ): Promise<number | null> {
   const latest = (await rows<RowDataPacket & { id: number }>(
     connection,
-    "SELECT id FROM wallet_ownership_events WHERE wallet_id = ? AND event_type IN ('ASSIGNED', 'RELEASED', 'RECOVERED') ORDER BY id DESC LIMIT 1 FOR UPDATE",
+    "SELECT id FROM wallet_ownership_events WHERE wallet_id = ? AND event_type IN ('ASSIGNED', 'RELEASED', 'RECOVERED') ORDER BY id DESC LIMIT 1",
     [walletId],
   ))[0];
   return latest ? Number(latest.id) : null;
@@ -587,7 +587,7 @@ export const persistentLedger = {
 
       const recipient = (await rows<RowDataPacket & { user_id: number }>(
         connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
         [walletId],
       ))[0];
       if (!recipient) throw new LedgerError("NOT_FOUND", "Beneficiary wallet not found");
@@ -770,7 +770,7 @@ export const persistentLedger = {
 
         const current = (await rows<RowDataPacket & { user_id: number }>(
           connection,
-          "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
           [walletId],
         ))[0];
         if (current) {
@@ -783,7 +783,7 @@ export const persistentLedger = {
 
         const history = (await rows<RowDataPacket & { id: number }>(
           connection,
-          "SELECT id FROM wallet_ownership_events WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+          "SELECT id FROM wallet_ownership_events WHERE wallet_id = ? LIMIT 1",
           [walletId],
         ))[0];
         if (history) {
@@ -842,7 +842,7 @@ export const persistentLedger = {
 
       const owner = (await rows<RowDataPacket & { user_id: number }>(
         connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
         [walletId],
       ))[0];
       if (!owner || Number(owner.user_id) !== userId) throw new LedgerError("NOT_FOUND", "Wallet not found");
@@ -908,7 +908,7 @@ export const persistentLedger = {
       const target = await requireCustomerTarget(connection, targetUserId);
       const owner = (await rows<RowDataPacket & { user_id: number }>(
         connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
         [walletId],
       ))[0];
       const previousOwnerUserId = owner ? Number(owner.user_id) : null;
@@ -919,7 +919,7 @@ export const persistentLedger = {
 
       const pending = (await rows<RowDataPacket & { id: number }>(
         connection,
-        "SELECT id FROM wallet_ownership_recovery_requests WHERE wallet_id = ? AND status IN ('PENDING_APPROVAL', 'PENDING_RECIPIENT_CONFIRMATION') LIMIT 1 FOR UPDATE",
+        "SELECT id FROM wallet_ownership_recovery_requests WHERE wallet_id = ? AND status IN ('PENDING_APPROVAL', 'PENDING_RECIPIENT_CONFIRMATION') LIMIT 1",
         [walletId],
       ))[0];
       if (pending) throw new LedgerError("CONFLICT", "A wallet ownership recovery request is already open");
@@ -1031,7 +1031,7 @@ export const persistentLedger = {
       if (!account || account.status !== "ACTIVE") throw new LedgerError("NOT_FOUND", "Wallet not found");
       const currentOwner = (await rows<RowDataPacket & { user_id: number }>(
         connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
         [candidate.wallet_id],
       ))[0];
       const actor = await requireAdministratorActor(connection, actorAdminId);
@@ -1214,7 +1214,7 @@ export const persistentLedger = {
       if (!account || account.status !== "ACTIVE") throw new LedgerError("NOT_FOUND", "Wallet not found");
       const currentOwner = (await rows<RowDataPacket & { user_id: number }>(
         connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
         [candidate.wallet_id],
       ))[0];
       const target = await requireCustomerTarget(connection, targetUserId);
