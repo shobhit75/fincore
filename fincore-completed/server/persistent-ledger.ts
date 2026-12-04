@@ -750,63 +750,76 @@ export const persistentLedger = {
     }
     const pool = await acquirePool();
     if (!pool) throw new Error("DATABASE_URL is required for wallet provisioning");
-    const connection = await pool.getConnection();
-    try {
-      await connection.beginTransaction();
-      const account = (await rows<AccountRow>(
-        connection,
-        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
-        [walletId],
-      ))[0];
-      if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
-      const actor = await requireAdministratorActor(connection, actorUserId);
-      const user = await requireCustomerTarget(connection, userId);
 
-      const current = (await rows<RowDataPacket & { user_id: number }>(
-        connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
-        [walletId],
-      ))[0];
-      if (current) {
-        if (Number(current.user_id) !== userId) {
-          throw new LedgerError("CONFLICT", "Wallet is already assigned to another user; use the recovery workflow");
+    // Concurrent provisioning may contend on InnoDB unique-index/gap locks.
+    // Retry the whole transaction on a deadlock; never retry validation,
+    // authorization, or duplicate-owner conflicts.
+    let attempt = 0;
+    while (true) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const account = (await rows<AccountRow>(
+          connection,
+          "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+          [walletId],
+        ))[0];
+        if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
+        const actor = await requireAdministratorActor(connection, actorUserId);
+        const user = await requireCustomerTarget(connection, userId);
+
+        const current = (await rows<RowDataPacket & { user_id: number }>(
+          connection,
+          "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+          [walletId],
+        ))[0];
+        if (current) {
+          if (Number(current.user_id) !== userId) {
+            throw new LedgerError("CONFLICT", "Wallet is already assigned to another user; use the recovery workflow");
+          }
+          await connection.commit();
+          return { userId, walletId, assigned: true, alreadyAssigned: true };
         }
+
+        const history = (await rows<RowDataPacket & { id: number }>(
+          connection,
+          "SELECT id FROM wallet_ownership_events WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+          [walletId],
+        ))[0];
+        if (history) {
+          throw new LedgerError("CONFLICT", "This wallet has prior ownership history; use the maker-checker recovery workflow");
+        }
+
+        await execute(
+          connection,
+          "INSERT INTO wallet_owners (user_id, wallet_id, created_at) VALUES (?, ?, NOW())",
+          [userId, walletId],
+        );
+        await writeWalletOwnershipEvent(connection, {
+          walletId,
+          previousOwnerUserId: null,
+          newOwnerUserId: userId,
+          actorUserId: Number(actor.id),
+          eventType: "ASSIGNED",
+          reason: normalizedReason,
+        });
         await connection.commit();
-        return { userId, walletId, assigned: true, alreadyAssigned: true };
+        return { userId: Number(user.id), walletId, assigned: true, alreadyAssigned: false };
+      } catch (error) {
+        await connection.rollback();
+        const mysqlError = error as { code?: string; errno?: number; sqlState?: string };
+        const isDeadlock = mysqlError.code === "ER_LOCK_DEADLOCK" || mysqlError.errno === 1213 || mysqlError.sqlState === "40001";
+        if (isDeadlock && attempt < 2) {
+          attempt += 1;
+          continue;
+        }
+        if (mysqlError.code === "ER_DUP_ENTRY") {
+          throw new LedgerError("CONFLICT", "Wallet ownership changed concurrently; retry the operation");
+        }
+        throw error;
+      } finally {
+        connection.release();
       }
-
-      const history = (await rows<RowDataPacket & { id: number }>(
-        connection,
-        "SELECT id FROM wallet_ownership_events WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
-        [walletId],
-      ))[0];
-      if (history) {
-        throw new LedgerError("CONFLICT", "This wallet has prior ownership history; use the maker-checker recovery workflow");
-      }
-
-      await execute(
-        connection,
-        "INSERT INTO wallet_owners (user_id, wallet_id, created_at) VALUES (?, ?, NOW())",
-        [userId, walletId],
-      );
-      await writeWalletOwnershipEvent(connection, {
-        walletId,
-        previousOwnerUserId: null,
-        newOwnerUserId: userId,
-        actorUserId: Number(actor.id),
-        eventType: "ASSIGNED",
-        reason: normalizedReason,
-      });
-      await connection.commit();
-      return { userId: Number(user.id), walletId, assigned: true, alreadyAssigned: false };
-    } catch (error) {
-      await connection.rollback();
-      if ((error as { code?: string })?.code === "ER_DUP_ENTRY") {
-        throw new LedgerError("CONFLICT", "Wallet ownership changed concurrently; retry the operation");
-      }
-      throw error;
-    } finally {
-      connection.release();
     }
   },
 
