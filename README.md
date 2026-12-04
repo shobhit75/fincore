@@ -16,7 +16,7 @@ fincore/
 └── fincoreops/          Payment operations prototype
 ```
 
-The folders are retained so that earlier assessment work is not silently deleted. They are **not yet one fully unified deployable application**: Project 1 and Project 2 still have separate stores and contracts; Risk/Analytics and the second operations UI are still synthetic prototypes. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md).
+The folders are retained so that earlier assessment work is not silently deleted. The canonical app now includes ledger-backed Risk and Payment Operations read views, but Project 1 and Project 2 still have separate stores/contracts and their original folders remain prototypes. Provider settlement and customer ownership integration are not complete. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md).
 
 ## Run the canonical ledger/operator app
 
@@ -31,7 +31,8 @@ docker compose up --build
 ```
 
 4. Open `http://localhost:3000`. Health endpoint: `http://localhost:3000/api/health`.
-5. Stop with `docker compose down`. Use `docker compose down -v` only when you intentionally want to delete the local database volume.
+5. Swagger UI is at `http://localhost:3000/api/docs/`; the REST API is under `/api/v1` and the tRPC API is under `/api/trpc`.
+6. Stop with `docker compose down`. Use `docker compose down -v` only when you intentionally want to delete the local database volume.
 
 For a local Node development session:
 
@@ -64,7 +65,8 @@ It listens on `http://localhost:3001`. The OpenAPI 3.1 file is served at `/opena
 
 ## Current integration state
 
-- The operator dashboard calls the ledger tRPC procedures for balances, statements, transfers, holds/reversals and integrity.
+- The operator dashboard calls ledger tRPC procedures for balances, statements, transfers, holds/reversals and integrity, and also has ledger-derived Risk and Payment Operations views.
+- An authenticated administrator REST v1 facade is documented with OpenAPI 3.1, Swagger UI and a Postman collection.
 - Ledger procedures require an authenticated administrator. A customer-scoped wallet ownership service is still a required integration task before customer transfers are exposed.
 - With `DATABASE_URL`, posting, idempotency claims, holds, reversals and outbox rows are committed through MySQL transactions and row locks. Without a database, local non-production runs use the in-memory test/demo adapter.
 - The identity prototype has a separate Express API and in-memory store. It is not yet the identity provider for the canonical ledger app.
