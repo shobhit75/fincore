@@ -27,6 +27,7 @@ jobs:
         image: mysql:8.4
         env:
           MYSQL_ROOT_PASSWORD: fincore_root_test
+          MYSQL_ROOT_HOST: "%"
           MYSQL_DATABASE: fincore_test
           MYSQL_USER: fincore
           MYSQL_PASSWORD: fincore_test
@@ -55,8 +56,12 @@ jobs:
           cache-dependency-path: fincore-completed/pnpm-lock.yaml
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Apply database migrations
+      - name: Apply database migrations and install immutable audit triggers
         run: pnpm db:migrate
+        env:
+          # Schema/trigger DDL needs a privileged migration identity. Tests
+          # and runtime checks continue using the restricted fincore user.
+          DATABASE_URL: mysql://root:fincore_root_test@127.0.0.1:3306/fincore_test
       - name: Typecheck
         run: pnpm check
       - name: Unit and API tests
