@@ -124,6 +124,33 @@ describe("persistent session revocation", () => {
     ).resolves.toBe(0);
   });
 
+  it("does not list or revoke a session owned by another customer", async () => {
+    const foreignOpenId = `phase6-foreign-${randomUUID()}`;
+    await upsertUser({ openId: foreignOpenId, name: "Foreign Session Test", role: "user" });
+    const foreignUser = await getUserByOpenId(foreignOpenId);
+    if (!foreignUser) throw new Error("Foreign test user was not persisted");
+
+    try {
+      const callerToken = await sdk.createPersistentSessionToken(openId, userId, { expiresInMs: 60_000 });
+      const foreignToken = await sdk.createPersistentSessionToken(foreignOpenId, foreignUser.id, { expiresInMs: 60_000 });
+      const foreignSessionId = (await sdk.verifySession(foreignToken))?.jti;
+      if (!foreignSessionId) throw new Error("Foreign session ID was not issued");
+
+      const callerSessions = await sdk.listRequestSessions(requestFor(callerToken), userId);
+      expect(callerSessions.some((session) => session.sessionId === foreignSessionId)).toBe(false);
+      await expect(
+        sdk.revokeOtherRequestSession(requestFor(callerToken), userId, foreignSessionId),
+      ).resolves.toBe(false);
+      await expect(sdk.authenticateRequest(requestFor(foreignToken))).resolves.toMatchObject({ id: foreignUser.id });
+    } finally {
+      const pool = await getSqlPool();
+      if (pool) {
+        await pool.execute("DELETE FROM auth_sessions WHERE user_id = ?", [foreignUser.id]);
+        await pool.execute("DELETE FROM users WHERE id = ?", [foreignUser.id]);
+      }
+    }
+  });
+
   it("rejects legacy signed JWTs that have no persistent session identifier", async () => {
     const legacyToken = await sdk.signSession({
       openId,
