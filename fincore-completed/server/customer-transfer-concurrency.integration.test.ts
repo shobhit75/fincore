@@ -24,8 +24,6 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
       `concurrent-transfer-b-${suffix}`,
     ];
     let userId: number | null = null;
-    let transferId: string | null = null;
-    let transferReference: string | null = null;
     const connection = await pool.getConnection();
 
     try {
@@ -86,8 +84,6 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
         id: string;
         reference: string;
       }>).value;
-      transferId = successfulTransfer.id;
-      transferReference = successfulTransfer.reference;
 
       expect((await persistentLedger.getWalletBalanceForUser(userId, sourceWalletId)).ledger)
         .toBe("5");
@@ -103,12 +99,22 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
         await connection.rollback();
         await connection.beginTransaction();
 
-        if (transferId) {
-          await connection.execute("DELETE FROM outbox_events WHERE aggregate_id = ?", [transferId]);
+        // Capture all transfer IDs before deleting them, including both
+        // successful transfers when a concurrency assertion fails.
+        const [relatedTransfers] = await connection.query<(RowDataPacket & { id: number })[]>(
+          "SELECT id FROM transfers WHERE source_wallet_id IN (?, ?) OR destination_wallet_id IN (?, ?)",
+          [sourceWalletId, destinationWalletId, sourceWalletId, destinationWalletId],
+        );
+        const transferIds = relatedTransfers.map((transfer) => String(transfer.id));
+        if (transferIds.length > 0) {
+          const transferPlaceholders = transferIds.map(() => "?").join(", ");
+          await connection.execute(
+            `DELETE FROM outbox_events WHERE aggregate_id IN (${transferPlaceholders})`,
+            transferIds,
+          );
         }
-        // A transfer references both wallet accounts. Delete by the isolated
-        // wallet pair as well as by ID so cleanup remains correct even if a
-        // later assertion fails before the returned transfer ID is captured.
+        // A transfer references both wallet accounts, so remove all transfer
+        // rows tied to this isolated wallet pair before deleting either account.
         await connection.execute(
           "DELETE FROM transfers WHERE source_wallet_id IN (?, ?) OR destination_wallet_id IN (?, ?)",
           [sourceWalletId, destinationWalletId, sourceWalletId, destinationWalletId],
@@ -141,16 +147,29 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
           );
         }
 
-        const references = [seedReference, ...(transferReference ? [transferReference] : [])];
-        const placeholders = references.map(() => "?").join(", ");
-        await connection.execute(
-          `DELETE FROM ledger_entries WHERE transaction_id IN (SELECT id FROM ledger_transactions WHERE reference IN (${placeholders}))`,
-          references,
-        );
-        await connection.execute(
-          `DELETE FROM ledger_transactions WHERE reference IN (${placeholders})`,
-          references,
-        );
+        // Delete complete postings that touch these test-only accounts. This
+        // removes counterpart entries too (for example the platform-cash side
+        // of the opening seed) and prevents orphaned POSTED transactions from
+        // making other integration tests report a false ledger-integrity alert.
+        if (accountIds.length > 0) {
+          const accountPlaceholders = accountIds.map(() => "?").join(", ");
+          const [postingRows] = await connection.query<(RowDataPacket & { transaction_id: number })[]>(
+            `SELECT DISTINCT transaction_id FROM ledger_entries WHERE account_id IN (${accountPlaceholders})`,
+            accountIds,
+          );
+          const transactionIds = postingRows.map((posting) => Number(posting.transaction_id));
+          if (transactionIds.length > 0) {
+            const transactionPlaceholders = transactionIds.map(() => "?").join(", ");
+            await connection.execute(
+              `DELETE FROM ledger_entries WHERE transaction_id IN (${transactionPlaceholders})`,
+              transactionIds,
+            );
+            await connection.execute(
+              `DELETE FROM ledger_transactions WHERE id IN (${transactionPlaceholders})`,
+              transactionIds,
+            );
+          }
+        }
         await connection.execute(
           "DELETE FROM ledger_accounts WHERE wallet_id IN (?, ?)",
           [sourceWalletId, destinationWalletId],
