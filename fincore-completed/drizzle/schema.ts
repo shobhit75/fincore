@@ -158,5 +158,21 @@ export const outboxEvents = mysqlTable("outbox_events", {
   publishedAt: timestamp("published_at"),
 });
 
+export const authSessions = mysqlTable("auth_sessions", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  sessionId: varchar("session_id", { length: 64 }).notNull(),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  issuedAt: timestamp("issued_at").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  revokedAt: timestamp("revoked_at"),
+  revocationReason: varchar("revocation_reason", { length: 32 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  sessionIdUnique: uniqueIndex("auth_sessions_session_id_unique").on(table.sessionId),
+  tokenHashUnique: uniqueIndex("auth_sessions_token_hash_unique").on(table.tokenHash),
+  userStatusLookup: index("auth_sessions_user_status_idx").on(table.userId, table.revokedAt, table.expiresAt),
+}));
+
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
