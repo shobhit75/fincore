@@ -99,6 +99,11 @@ customerRestRouter.get("/customer/wallets/:walletId/statement", endpoint(async (
   return persistentLedger.getStatementForUser(user.id, walletId);
 }));
 
+customerRestRouter.get("/customer/transfers", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return persistentLedger.listTransfersForUser(user.id);
+}));
+
 customerRestRouter.get("/customer/beneficiaries", endpoint(async (_request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
   return persistentLedger.listBeneficiariesForUser(user.id);
