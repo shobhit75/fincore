@@ -49,6 +49,9 @@ export function authenticate(request: AuthenticatedRequest, _response: Response,
   const session = store.sessions.get(payload.sessionId);
   const user = store.getAccess(payload.userId);
   if (!session || !user || session.revokedAt || session.expiresAt <= Date.now() || session.userId !== user.id || user.status !== "ACTIVE") return next(new HttpError(401, "UNAUTHENTICATED", "Authentication required"));
+  const mfaRequired = store.profiles.get(user.id)?.mfaEnabled === true && session.mfaVerified !== true;
+  const isMfaEndpoint = request.originalUrl.includes("/auth/mfa/challenge") || request.originalUrl.includes("/auth/mfa/verify");
+  if (mfaRequired && !isMfaEndpoint) return next(new HttpError(403, "MFA_REQUIRED", "Complete the MFA challenge before accessing protected resources"));
   request.auth = { user, session };
   next();
 }
