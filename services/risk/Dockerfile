@@ -1,5 +1,10 @@
 FROM python:3.12-slim
 
+# Refresh Debian package metadata and apply available security fixes at image build time.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
