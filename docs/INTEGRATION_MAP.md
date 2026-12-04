@@ -72,6 +72,23 @@ flowchart LR
 - OpenAPI 3.1 and Postman artifacts now include customer routes.
 - The separate Next.js Project 1 portal remains mock-data-driven and is not yet connected. Its current persona toggle is demo UI, not authentication. Safe integration requires an agreed same-origin deployment or explicitly trusted cross-origin session/cookie topology.
 
+## Customer portal integration — Phase 4
+
+- Draft PR #4 adds a Next.js same-origin, allowlisted API proxy to the canonical Express customer REST API and OAuth callback.
+- The portal reuses the canonical OAuth state/nonce flow and HTTP-only session cookie. Customer identity is loaded from `GET /api/v1/customer/me`; client-side Customer/Operations persona switching is removed.
+- Dashboard wallets, wallet list/detail, balances, statement lines, beneficiary list/create, transfer history and transfer creation use the customer REST API.
+- Customer transfer history and create responses are privacy-limited; they do not expose counterparty wallet IDs, ledger transaction IDs or internal idempotency metadata.
+- The transfer form uses a decimal-string amount and keeps the same idempotency key after uncertain responses.
+- Disputes, profile/security and staff operations remain prototype surfaces. Cookie clearing on logout does not revoke a copied stateless JWT; server-side session revocation remains open.
+- PR #4 is stacked on PR #3; merge order is PR #2, then #3, then #4.
+
+## Python Decimal and risk analytics — Phase 5
+
+- `services/risk/` contains a separate FastAPI service with strict decimal-string validation, INR scale checks, bounded synthetic activity counters, internal bearer-token authentication and health/readiness probes.
+- The deterministic ruleset returns a capped 0–100 score, reason codes and an advisory `APPROVE`, `REVIEW` or `DECLINE` recommendation. It does not mutate the ledger or automatically block transfers.
+- Docker Compose runs the risk service on the private FinCore network; port 8000 is not published to the host. The server-to-server credential is supplied through `RISK_SERVICE_API_KEY`.
+- Risk unit/API tests and container build run in a separate GitHub Actions workflow. The Node application has not yet been wired to consume and persist risk results; that is a subsequent integration step.
+
 ## Deliberately not claimed as complete
 
 - Project 1 customer UI is not yet using Project 2 identity plus the canonical ledger API.
