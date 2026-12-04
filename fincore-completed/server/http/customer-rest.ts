@@ -6,6 +6,7 @@ import { sdk } from "../_core/sdk";
 import { getSessionCookieOptions } from "../_core/cookies";
 import { COOKIE_NAME } from "../../shared/const";
 import { paymentService } from "../payment-service";
+import { paymentOperations } from "../payment-operations";
 
 export const customerRestRouter = Router();
 
@@ -13,6 +14,11 @@ const walletIdSchema = z.string().trim().min(1).max(64);
 const paymentIntentSchema = z.object({
   amount: z.string().trim().min(1).max(32),
 }).strict();
+const refundSchema = z.object({
+  amount: z.string().trim().min(1).max(32),
+  reason: z.string().trim().min(1).max(255),
+}).strict();
+const disputeSchema = z.object({ reason: z.string().trim().min(1).max(500) }).strict();
 const beneficiarySchema = z.object({
   walletId: walletIdSchema,
   alias: z.string().trim().min(1).max(80),
@@ -113,6 +119,42 @@ customerRestRouter.post("/customer/logout", endpoint(async (request, response) =
   response.clearCookie(COOKIE_NAME, getSessionCookieOptions(request));
   await sdk.revokeSession(request);
   return { signedOut: true, revoked: true };
+}));
+
+customerRestRouter.post("/customer/payment-intents/:reference/refunds", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const body = refundSchema.parse(request.body);
+  const idempotencyKey = request.header("Idempotency-Key")?.trim();
+  if (!idempotencyKey || idempotencyKey.length > 255) {
+    throw new LedgerError("VALIDATION", "A valid Idempotency-Key header is required");
+  }
+  return paymentOperations.createRefund(user.id, request.params.reference, body.amount, body.reason, idempotencyKey);
+}, 201));
+
+customerRestRouter.post("/customer/payment-intents/:reference/disputes", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const body = disputeSchema.parse(request.body);
+  return paymentOperations.createDispute(user.id, request.params.reference, body.reason);
+}, 201));
+
+customerRestRouter.get("/customer/disputes", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return paymentOperations.listDisputes(user.id);
+}));
+
+customerRestRouter.get("/customer/refunds", endpoint(async (_request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return paymentOperations.listRefunds(user.id);
+}));
+
+customerRestRouter.get("/customer/notifications", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return paymentOperations.listNotifications(user.id);
+}));
+
+customerRestRouter.post("/customer/notifications/:id/read", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return paymentOperations.markNotificationRead(user.id, request.params.id);
 }));
 
 customerRestRouter.get("/customer/wallets", endpoint(async (_request, response) => {
