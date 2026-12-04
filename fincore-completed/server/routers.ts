@@ -11,7 +11,7 @@ const transferInput = z.object({
   idempotencyKey: z.string().min(1).max(255),
   sourceWalletId: z.string().min(1),
   destinationWalletId: z.string().min(1),
-  amount: z.union([z.string(), z.number()]),
+  amount: z.string().trim().min(1).max(32),
   reason: z.string().max(255).optional(),
 });
 
