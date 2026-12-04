@@ -1640,49 +1640,64 @@ export const persistentLedger = {
   async reverseTransfer(id: string, reason: string) {
     const pool = await acquirePool();
     if (!pool) return demoLedger.reverseTransfer(id, reason);
-    const connection = await pool.getConnection();
-    try {
-      await connection.beginTransaction();
-      const transfer = await findTransfer(connection, id);
-      if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
-      if (transfer.status === "REVERSED") {
-        await connection.commit();
-        return mapTransfer(transfer);
-      }
-      if (transfer.status !== "COMPLETED" && transfer.status !== "REVERSAL_PENDING") throw new LedgerError("INVALID_STATE", "Only completed or reversal-pending transfers can be reversed");
-      const accounts = await accountRowsForWallets(connection, [transfer.source_wallet_id, transfer.destination_wallet_id]);
-      const source = accounts.find((account) => account.wallet_id === transfer.source_wallet_id);
-      const destination = accounts.find((account) => account.wallet_id === transfer.destination_wallet_id);
-      if (!source || !destination) throw new LedgerError("NOT_FOUND", "Transfer wallet account was not found");
-      const amount = parseMoney(String(transfer.amount));
-      const destinationBalance = await balanceAndHolds(connection, destination.id);
-      if (destinationBalance.ledger - destinationBalance.held < amount) {
-        await execute(connection, "UPDATE transfers SET status = 'REVERSAL_PENDING', updated_at = NOW() WHERE id = ?", [transfer.id]);
+
+    // A competing posting can deadlock while this transaction moves from the
+    // transfer row to the ordered wallet-account rows. InnoDB rolls the whole
+    // transaction back, so retrying the complete idempotent operation is safe.
+    let attempt = 0;
+    while (true) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const transfer = await findTransfer(connection, id);
+        if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
+        if (transfer.status === "REVERSED") {
+          await connection.commit();
+          return mapTransfer(transfer);
+        }
+        if (transfer.status !== "COMPLETED" && transfer.status !== "REVERSAL_PENDING") {
+          throw new LedgerError("INVALID_STATE", "Only completed or reversal-pending transfers can be reversed");
+        }
+        const accounts = await accountRowsForWallets(connection, [transfer.source_wallet_id, transfer.destination_wallet_id]);
+        const source = accounts.find((account) => account.wallet_id === transfer.source_wallet_id);
+        const destination = accounts.find((account) => account.wallet_id === transfer.destination_wallet_id);
+        if (!source || !destination) throw new LedgerError("NOT_FOUND", "Transfer wallet account was not found");
+        const amount = parseMoney(String(transfer.amount));
+        const destinationBalance = await balanceAndHolds(connection, destination.id);
+        if (destinationBalance.ledger - destinationBalance.held < amount) {
+          await execute(connection, "UPDATE transfers SET status = 'REVERSAL_PENDING', updated_at = NOW() WHERE id = ?", [transfer.id]);
+          await execute(connection,
+            "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversal_pending', ?, ?, NOW())",
+            [String(transfer.id), JSON.stringify({ reason })]);
+          await connection.commit();
+          return { ...mapTransfer(transfer), status: "REVERSAL_PENDING" as const };
+        }
+        const reversalReference = `rev_${transfer.reference}`;
+        const transactionId = await writePosting(connection, reversalReference, "REVERSAL", [
+          { accountId: destination.id, entryType: "DEBIT", amount },
+          { accountId: source.id, entryType: "CREDIT", amount },
+        ]);
         await execute(connection,
-          "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversal_pending', ?, ?, NOW())",
-          [String(transfer.id), JSON.stringify({ reason })]);
+          "INSERT INTO reversals (transfer_id, reason, status, ledger_transaction_id, created_at) VALUES (?, ?, 'POSTED', ?, NOW())",
+          [transfer.id, reason, transactionId]);
+        await execute(connection, "UPDATE transfers SET status = 'REVERSED', updated_at = NOW() WHERE id = ?", [transfer.id]);
+        await execute(connection,
+          "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversed', ?, ?, NOW())",
+          [String(transfer.id), JSON.stringify({ reason, ledgerTransactionId: String(transactionId) })]);
         await connection.commit();
-        return { ...mapTransfer(transfer), status: "REVERSAL_PENDING" as const };
+        return { ...mapTransfer(transfer), status: "REVERSED" as const };
+      } catch (error) {
+        await connection.rollback();
+        const mysqlError = error as { code?: string; errno?: number; sqlState?: string };
+        const isDeadlock = mysqlError.code === "ER_LOCK_DEADLOCK" || mysqlError.errno === 1213 || mysqlError.sqlState === "40001";
+        if (isDeadlock && attempt < 2) {
+          attempt += 1;
+          continue;
+        }
+        throw error;
+      } finally {
+        connection.release();
       }
-      const reversalReference = `rev_${transfer.reference}`;
-      const transactionId = await writePosting(connection, reversalReference, "REVERSAL", [
-        { accountId: destination.id, entryType: "DEBIT", amount },
-        { accountId: source.id, entryType: "CREDIT", amount },
-      ]);
-      await execute(connection,
-        "INSERT INTO reversals (transfer_id, reason, status, ledger_transaction_id, created_at) VALUES (?, ?, 'POSTED', ?, NOW())",
-        [transfer.id, reason, transactionId]);
-      await execute(connection, "UPDATE transfers SET status = 'REVERSED', updated_at = NOW() WHERE id = ?", [transfer.id]);
-      await execute(connection,
-        "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversed', ?, ?, NOW())",
-        [String(transfer.id), JSON.stringify({ reason, ledgerTransactionId: String(transactionId) })]);
-      await connection.commit();
-      return { ...mapTransfer(transfer), status: "REVERSED" as const };
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
     }
   },
 
