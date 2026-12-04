@@ -37,7 +37,7 @@ async function loginOperatorDirectly(context: BrowserContext): Promise<Page> {
   await context.addCookies([{
     name: "__Host-oauth_state",
     value: nonce,
-    url: API_ORIGIN,
+    url: `${API_ORIGIN}/`,
     secure: true,
     sameSite: "None",
     httpOnly: false,
