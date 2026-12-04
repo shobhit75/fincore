@@ -128,6 +128,19 @@ export class LedgerEngine {
   cancelTransfer(id: string) { const transfer = this.transfers.get(id); if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found"); if (!["PENDING", "PROCESSING"].includes(transfer.status)) throw new LedgerError("INVALID_STATE", "Only pending or processing transfers can be cancelled"); transfer.status = "CANCELLED"; this.outbox.push({ id: randomUUID(), type: "transfer.cancelled", aggregateId: transfer.id, payload: { reason: "operator_cancelled" }, createdAt: new Date().toISOString() }); return this.serializeTransfer(transfer); }
   reverseTransfer(id: string, reason: string) { const transfer = this.transfers.get(id); if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found"); if (transfer.status !== "COMPLETED") throw new LedgerError("INVALID_STATE", "Only completed transfers can be reversed"); const source = this.walletAccount(transfer.sourceWalletId); const destination = this.walletAccount(transfer.destinationWalletId); if (this.balance(destination) - this.held(destination) < transfer.amount) { transfer.status = "REVERSAL_PENDING"; return this.serializeTransfer(transfer); } this.post("REVERSAL", `rev_${transfer.reference}`, [{ accountId: destination, type: "DEBIT", amount: transfer.amount }, { accountId: source, type: "CREDIT", amount: transfer.amount }]); transfer.status = "REVERSED"; this.outbox.push({ id: randomUUID(), type: "transfer.reversed", aggregateId: transfer.id, payload: { reason }, createdAt: new Date().toISOString() }); return this.serializeTransfer(transfer); }
   createHold(walletId: string, amount: string | number, reason?: string) { const accountId = this.walletAccount(walletId); const value = parseMoney(amount); if (this.balance(accountId) - this.held(accountId) < value) throw new LedgerError("INSUFFICIENT_FUNDS", "Insufficient available balance for hold"); const hold = { id: randomUUID(), accountId, amount: value, status: "ACTIVE" as const, reason }; this.holds.set(hold.id, hold); return { ...hold, walletId, amount: formatMoney(value) }; }
+  listHolds() {
+    return [...this.holds.values()].map(hold => {
+      const account = this.accounts.get(hold.accountId);
+      return {
+        id: hold.id,
+        walletId: account?.walletId ?? "",
+        amount: formatMoney(hold.amount),
+        status: hold.status,
+        reason: hold.reason ?? null,
+        expiresAt: hold.expiresAt ?? null,
+      };
+    }).sort((a, b) => a.id.localeCompare(b.id));
+  }
   releaseHold(id: string) { const hold = this.holds.get(id); if (!hold) throw new LedgerError("NOT_FOUND", "Hold not found"); if (hold.status !== "ACTIVE") throw new LedgerError("INVALID_STATE", "Only active holds can be released"); hold.status = "RELEASED"; return hold; }
   getStatement(walletId: string) { const accountId = this.walletAccount(walletId); return { walletId, currency: "INR", openingBalance: "0", closingBalance: formatMoney(this.balance(accountId)), lines: this.transactions.filter(t => t.entries.some(e => e.accountId === accountId)).map(t => ({ reference: t.reference, amount: formatMoney(t.entries.find(e => e.accountId === accountId)!.type === "CREDIT" ? t.entries.find(e => e.accountId === accountId)!.amount : -t.entries.find(e => e.accountId === accountId)!.amount), createdAt: t.createdAt })) }; }
   integrity() { return { balancedTransactions: this.transactions.every(t => { const d = t.entries.filter(e => e.type === "DEBIT").reduce((s, e) => s + e.amount, 0n); const c = t.entries.filter(e => e.type === "CREDIT").reduce((s, e) => s + e.amount, 0n); return d === c && t.entries.length >= 2; }), postedTransactions: this.transactions.length, outboxPending: this.outbox.length }; }
