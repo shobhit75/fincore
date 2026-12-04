@@ -1,0 +1,52 @@
+name: FinCore Python Risk Service CI
+
+on:
+  pull_request:
+    branches: [main, "integration/**", "work/**"]
+    paths:
+      - "services/risk/**"
+      - "fincore-completed/compose.yaml"
+      - ".github/workflows/risk-service.yml"
+  push:
+    branches: [main, "integration/**", "work/**"]
+    paths:
+      - "services/risk/**"
+      - "fincore-completed/compose.yaml"
+      - ".github/workflows/risk-service.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    name: Decimal validation, risk API tests and container build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/risk
+    env:
+      RISK_SERVICE_API_KEY: fincore-risk-ci-only-secret
+      RISK_RULESET_VERSION: heuristics-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/risk/requirements-dev.txt
+      - name: Install service and test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run risk service tests
+        run: python -m pytest -q
+      - name: Build non-root risk service image
+        run: docker build --tag fincore-risk:ci .
+      - name: Scan Python risk-service image (HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: fincore-risk:ci
+          format: table
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          exit-code: "1"

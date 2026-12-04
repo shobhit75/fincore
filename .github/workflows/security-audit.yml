@@ -1,0 +1,48 @@
+name: Dependency security audit
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ["integration/**"]
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fincore-completed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: fincore-completed/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Fail on high or critical advisories
+        run: pnpm audit --audit-level high
+
+  identity-audit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fincore (1)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install reproducible identity API dependencies
+        run: npm ci
+      - name: Fail on high or critical identity API advisories
+        run: npm audit --audit-level high

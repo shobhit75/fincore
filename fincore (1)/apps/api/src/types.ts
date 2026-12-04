@@ -21,6 +21,7 @@ export interface Session {
   userAgent: string;
   expiresAt: number;
   revokedAt?: number;
+  mfaVerified?: boolean;
   createdAt: string;
 }
 

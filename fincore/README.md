@@ -2,7 +2,7 @@
 
 FinCore is a responsive educational simulation of a digital wallet. This repository contains the Project 1 frontend: a customer portal and an operations portal built with Next.js App Router, TypeScript, Tailwind CSS, TanStack Query, React Hook Form, and Zod.
 
-The portal intentionally does not handle real money. Balances and events are deterministic mock fixtures that mirror the future API shape, while the UI keeps status, validation, loading, empty, network-error, and role-boundary states visible.
+The portal intentionally does not handle real money. Its customer sign-in, wallet list, balances, statement lines, beneficiaries and transfer workflows now use the canonical FinCore customer REST API when configured. Disputes, profile/security screens and operations workflows remain prototype screens; they must not be treated as account records.
 
 ## Run locally
 
@@ -13,11 +13,31 @@ pnpm dev
 
 Then open `http://localhost:3000/dashboard`.
 
+## Authenticated API mode
+
+Create `.env.local` from `.env.example` and configure:
+
+```dotenv
+FINCORE_API_ORIGIN=http://localhost:3001
+NEXT_PUBLIC_MANUS_PROJECT_ID=your-public-application-id
+NEXT_PUBLIC_MANUS_OAUTH_PORTAL_URL=https://your-identity-provider
+```
+
+Run the canonical API on port 3001 and the Next.js portal on port 3000. From the repository root, start the backend in one terminal with `cd fincore-completed` then `PORT=3001 pnpm dev` (PowerShell: `$env:PORT=3001; pnpm dev`). Start the portal in another terminal with `cd fincore` then `pnpm dev`. The browser calls the portal's same-origin `/api/v1/customer/*` routes; a Next.js route handler forwards only allowlisted customer API paths and the OAuth callback to `FINCORE_API_ORIGIN`. Mutating browser requests must carry the portal's same-origin `Origin`. The API origin is server-only and must not be prefixed with `NEXT_PUBLIC_`.
+
+Sign-in reuses the canonical OAuth state/nonce and the API's HTTP-only `webdev_app_session` cookie. The portal does not store session bearer tokens in browser storage and does not allow a local Customer/Operations persona switch. The API's customer middleware remains the authority for wallet ownership.
+
+API-backed screens: dashboard, wallet list/detail, transfer list/create, beneficiary list/create and wallet statements. The `/transactions` route currently shows transfer activity only. Disputes, profile/security and operations routes remain prototypes.
+
+**Logout limitation:** the current API clears the browser cookie, but the session token is a stateless signed JWT. A copied token is not server-revoked until expiry; persistent session revocation is still required for a stronger security model.
+
+The portal requires an already provisioned customer account with role `user` and at least one wallet assignment to create transfers. Beneficiaries are existing internal wallet handles in this sandbox; they do not represent verified real-world bank or UPI recipients.
+
 ## Demo walkthrough
 
-Start at the dashboard. Use the left rail to explore wallets, activity, beneficiaries, statements, disputes, and security. The **Demo state** control on customer pages switches between live, loading, empty, and error states. The transfer flow at `/transfers/new` validates the amount, destination, and note before a review step; confirming shows a processing result and a stable demo idempotency key.
+After the identity provider returns you to the portal, use the dashboard to inspect the wallets assigned to your account. Add an existing sandbox wallet handle as a beneficiary, then create a transfer. The transfer form reuses the same idempotency key after an uncertain response; a changed request receives a new key.
 
-Use the persona switcher in the left rail to change from Customer to Operations. Operations routes intentionally show a 403-style access-denied surface while the Customer persona is active. The Operations persona unlocks risk alerts, dispute review, reconciliation, settlement status, audit log, reports, customer search, and transaction investigation.
+Prototype-only screens are explicitly labelled. Operations routes are denied to customer sessions; staff operations require their separate authenticated API integration.
 
 ## Project structure
 
@@ -29,6 +49,3 @@ Use the persona switcher in the left rail to change from Customer to Operations.
 - `docs/assessments/01-frontend.md` explains the design and known limitations.
 - `public/manus-routes.json` lists the implemented routes for managed preview tooling.
 
-## Future API integration
-
-Replace `lib/mock-data.ts` with an API client under `/api/v1` and keep the same UI contracts. The production integration should use secure HTTP-only cookies, CSRF protection for state-changing requests, server-enforced permissions, request IDs in friendly errors, and one idempotency key per transfer request reused on retry. The frontend must never calculate authoritative balances or show a transfer as completed before the API confirms it.

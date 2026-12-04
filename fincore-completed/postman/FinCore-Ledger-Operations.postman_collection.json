@@ -1,0 +1,916 @@
+{
+  "info": {
+    "_postman_id": "3f89b6b5-bab8-40a5-bd9c-1a3d2e4a1001",
+    "name": "FinCore — Customer, Ledger, Risk & Operations REST API",
+    "description": "Customer and administrator requests for the canonical FinCore REST facade. Customer requests use a customer session token and are scoped to its wallet ownership. Admin requests use an administrator session token. Educational internal wallet simulation; no external provider is connected.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{sessionToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "sessionToken",
+      "value": ""
+    },
+    {
+      "key": "walletId",
+      "value": "wlt_anna"
+    },
+    {
+      "key": "destinationWalletId",
+      "value": "wlt_rohan"
+    },
+    {
+      "key": "transferId",
+      "value": ""
+    },
+    {
+      "key": "holdId",
+      "value": ""
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "replace-with-a-new-unique-key"
+    },
+    {
+      "key": "customerSessionToken",
+      "value": ""
+    },
+    {
+      "key": "customerWalletId",
+      "value": ""
+    },
+    {
+      "key": "customerBeneficiaryWalletId",
+      "value": ""
+    },
+    {
+      "key": "customerIdempotencyKey",
+      "value": "replace-with-a-new-customer-transfer-key"
+    },
+    {
+      "key": "paymentAmount",
+      "value": "25.00"
+    },
+    {
+      "key": "paymentIntentIdempotencyKey",
+      "value": "replace-with-a-new-payment-intent-key"
+    },
+    {
+      "key": "paymentReference",
+      "value": ""
+    },
+    {
+      "key": "providerPaymentId",
+      "value": ""
+    },
+    {
+      "key": "webhookEventId",
+      "value": "evt_replace_with_unique_id"
+    },
+    {
+      "key": "sandboxWebhookSecret",
+      "value": ""
+    },
+    {
+      "key": "refundAmount",
+      "value": "5.00"
+    },
+    {
+      "key": "refundReason",
+      "value": "Customer requested partial refund"
+    },
+    {
+      "key": "refundIdempotencyKey",
+      "value": "replace-with-unique-refund-key"
+    },
+    {
+      "key": "disputeReason",
+      "value": "Sandbox dispute test"
+    },
+    {
+      "key": "disputeId",
+      "value": ""
+    },
+    {
+      "key": "disputeReviewNote",
+      "value": "Reviewed sandbox evidence"
+    },
+    {
+      "key": "disputeResolutionNote",
+      "value": "Sandbox case resolved after review"
+    },
+    {
+      "key": "notificationId",
+      "value": ""
+    },
+    {
+      "key": "reconciliationRunId",
+      "value": ""
+    },
+    {
+      "key": "outboxDeliveryId",
+      "value": ""
+    },
+    {
+      "key": "deadLetterRetryNote",
+      "value": "Retry after confirming downstream condition is repaired"
+    }
+  ],
+  "item": [
+    {
+      "name": "Wallets",
+      "item": [
+        {
+          "name": "Get wallet balance",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/wallets/{{walletId}}/balance"
+          }
+        },
+        {
+          "name": "Get wallet statement",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/wallets/{{walletId}}/statement"
+          }
+        },
+        {
+          "name": "List holds",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/holds"
+          }
+        },
+        {
+          "name": "Place hold",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"25.00\",\n  \"reason\": \"Postman assurance check\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/ledger/wallets/{{walletId}}/holds"
+          }
+        },
+        {
+          "name": "Release hold",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/v1/ledger/holds/{{holdId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Transfers",
+      "item": [
+        {
+          "name": "List transfers",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/transfers"
+          }
+        },
+        {
+          "name": "Create internal transfer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceWalletId\": \"{{walletId}}\",\n  \"destinationWalletId\": \"{{destinationWalletId}}\",\n  \"amount\": \"1.00\",\n  \"reason\": \"Postman integration check\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/ledger/transfers"
+          }
+        },
+        {
+          "name": "Get transfer",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/transfers/{{transferId}}"
+          }
+        },
+        {
+          "name": "Request reversal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman reversal assurance check\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/ledger/transfers/{{transferId}}/reversals"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Risk & Operations",
+      "item": [
+        {
+          "name": "List persisted risk assessments",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/risk/assessments"
+          }
+        },
+        {
+          "name": "Assess transfer risk",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{riskIdempotencyKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Runs the private FastAPI assessment for an existing transfer. Reuse the same key to retry a failed call; a successful stored result is returned for the same key.",
+            "url": "{{baseUrl}}/api/v1/ledger/transfers/{{transferId}}/risk-assessments"
+          }
+        },
+        {
+          "name": "Review risk assessment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVED\",\n  \"note\": \"Reviewed synthetic risk indicators\"\n}"
+            },
+            "description": "Administrator-only. Only successful assessments in PENDING_REVIEW can be decided. Review is recorded with the signed-in admin identity and does not change the transfer or ledger.",
+            "url": "{{baseUrl}}/api/v1/risk/assessments/{{assessmentId}}/review"
+          }
+        },
+        {
+          "name": "Operations snapshot",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/operations/snapshot"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Customer Wallet API",
+      "description": "Use a real customer session token in customerSessionToken. The API derives the customer ID from the signed session; do not send a user ID in request bodies. Before creating a transfer, add the destination wallet as a beneficiary. All operations remain simulated internal-wallet operations.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{customerSessionToken}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "List my wallets",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/wallets"
+          }
+        },
+        {
+          "name": "List my transfers",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/transfers"
+          }
+        },
+        {
+          "name": "Get my wallet balance",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/wallets/{{customerWalletId}}/balance"
+          }
+        },
+        {
+          "name": "Get my wallet statement",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/wallets/{{customerWalletId}}/statement"
+          }
+        },
+        {
+          "name": "List my beneficiaries",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/beneficiaries"
+          }
+        },
+        {
+          "name": "Add beneficiary",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"walletId\": \"{{customerBeneficiaryWalletId}}\",\n  \"alias\": \"Test recipient\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/customer/beneficiaries"
+          }
+        },
+        {
+          "name": "Create customer transfer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{customerIdempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceWalletId\": \"{{customerWalletId}}\",\n  \"destinationWalletId\": \"{{customerBeneficiaryWalletId}}\",\n  \"amount\": \"1.00\",\n  \"reason\": \"Customer REST assurance check\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/customer/transfers"
+          }
+        },
+        {
+          "name": "Request partial sandbox refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{refundIdempotencyKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/customer/payment-intents/{{paymentReference}}/refunds",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"{{refundAmount}}\",\n  \"reason\": \"{{refundReason}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Open dispute for sandbox payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/customer/payment-intents/{{paymentReference}}/disputes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"{{disputeReason}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List my refunds",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/customer/refunds"
+          }
+        },
+        {
+          "name": "List my disputes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/customer/disputes"
+          }
+        },
+        {
+          "name": "List my notifications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/customer/notifications"
+          }
+        },
+        {
+          "name": "Mark notification read",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/customer/notifications/{{notificationId}}/read",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sandbox Payments",
+      "description": "Educational sandbox-only wallet funding. No actual provider or real money. Before testing the webhook, set sandboxWebhookSecret to the same random secret configured on the app server.",
+      "item": [
+        {
+          "name": "Create sandbox payment intent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{paymentIntentIdempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"{{paymentAmount}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/v1/customer/wallets/{{customerWalletId}}/payment-intents"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = pm.environment.get('paymentIntentIdempotencyKey');",
+                  "if (!key || key.includes('replace-with')) pm.environment.set('paymentIntentIdempotencyKey', 'topup-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('sandbox intent created', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "  pm.environment.set('webhookEventId', 'evt_' + Date.now());",
+                  "  const body = pm.response.json().data;",
+                  "  pm.environment.set('paymentReference', body.reference);",
+                  "  pm.environment.set('providerPaymentId', body.providerPaymentId);",
+                  "  pm.environment.set('paymentAmount', body.amount);",
+                  "  pm.test('sandbox-only provider response', function () { pm.expect(body.provider).to.eql('sandbox'); pm.expect(body.checkoutReference).to.match(/^sandbox:\\/\\/checkout\\//); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List my sandbox payment intents",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/wallets/{{customerWalletId}}/payment-intents"
+          }
+        },
+        {
+          "name": "Send signed sandbox payment success webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{webhookEventId}}\",\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"payment_id\": \"{{providerPaymentId}}\",\n    \"payment_reference\": \"{{paymentReference}}\",\n    \"amount\": \"{{paymentAmount}}\",\n    \"currency\": \"INR\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/v1/webhooks/sandbox",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('sandboxWebhookSecret');",
+                  "if (!secret || secret.length < 32) throw new Error('Set sandboxWebhookSecret to the same 32+ character value configured on the server.');",
+                  "const payload = {",
+                  "  id: pm.environment.get('webhookEventId'),",
+                  "  type: 'payment.succeeded',",
+                  "  data: {",
+                  "    payment_id: pm.environment.get('providerPaymentId'),",
+                  "    payment_reference: pm.environment.get('paymentReference'),",
+                  "    amount: pm.environment.get('paymentAmount'),",
+                  "    currency: 'INR'",
+                  "  }",
+                  "};",
+                  "const rawBody = JSON.stringify(payload, null, 2);",
+                  "pm.request.body.update({ mode: 'raw', raw: rawBody });",
+                  "const timestamp = Math.floor(Date.now() / 1000).toString();",
+                  "const signature = CryptoJS.HmacSHA256(timestamp + '.' + rawBody, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });",
+                  "pm.request.headers.upsert({ key: 'X-Sandbox-Timestamp', value: timestamp });",
+                  "pm.request.headers.upsert({ key: 'X-Sandbox-Signature', value: 'v1=' + signature });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('signed webhook accepted', function () { pm.response.to.have.status(202); });",
+                  "if (pm.response.code === 202) pm.test('payment was posted or deduplicated', function () { pm.expect(pm.response.json().data.processingStatus).to.be.oneOf(['PROCESSED', 'IGNORED']); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replay same success webhook (must not credit twice)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{webhookEventId}}\",\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"payment_id\": \"{{providerPaymentId}}\",\n    \"payment_reference\": \"{{paymentReference}}\",\n    \"amount\": \"{{paymentAmount}}\",\n    \"currency\": \"INR\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/v1/webhooks/sandbox",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('sandboxWebhookSecret');",
+                  "if (!secret || secret.length < 32) throw new Error('Set sandboxWebhookSecret to the same 32+ character value configured on the server.');",
+                  "const payload = {",
+                  "  id: pm.environment.get('webhookEventId'),",
+                  "  type: 'payment.succeeded',",
+                  "  data: {",
+                  "    payment_id: pm.environment.get('providerPaymentId'),",
+                  "    payment_reference: pm.environment.get('paymentReference'),",
+                  "    amount: pm.environment.get('paymentAmount'),",
+                  "    currency: 'INR'",
+                  "  }",
+                  "};",
+                  "const rawBody = JSON.stringify(payload, null, 2);",
+                  "pm.request.body.update({ mode: 'raw', raw: rawBody });",
+                  "const timestamp = Math.floor(Date.now() / 1000).toString();",
+                  "const signature = CryptoJS.HmacSHA256(timestamp + '.' + rawBody, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });",
+                  "pm.request.headers.upsert({ key: 'X-Sandbox-Timestamp', value: timestamp });",
+                  "pm.request.headers.upsert({ key: 'X-Sandbox-Signature', value: 'v1=' + signature });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('duplicate webhook is acknowledged', function () { pm.response.to.have.status(202); });",
+                  "if (pm.response.code === 202) pm.test('duplicate inbox event not re-applied', function () { pm.expect(pm.response.json().data.duplicate).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify wallet balance after sandbox top-up",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/wallets/{{customerWalletId}}/balance"
+          }
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{customerSessionToken}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Payment Operations Admin",
+      "description": "Administrator-only sandbox operations. Uses the sessionToken administrator bearer. Never submit real financial settlement files; the reconciliation adapter accepts simulator exports only.",
+      "item": [
+        {
+          "name": "List sandbox payment intents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/payment-intents"
+          }
+        },
+        {
+          "name": "Simulate signed sandbox success callback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/sandbox/payments/{{paymentReference}}/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"payment.succeeded\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Simulate signed sandbox failed callback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/sandbox/payments/{{paymentReference}}/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"payment.failed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List refund operations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/refunds"
+          }
+        },
+        {
+          "name": "List dispute queue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/disputes"
+          }
+        },
+        {
+          "name": "Read dispute event history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/disputes/{{disputeId}}/events"
+          }
+        },
+        {
+          "name": "Start dispute review",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/disputes/{{disputeId}}/review",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"UNDER_REVIEW\",\n  \"note\": \"{{disputeReviewNote}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Resolve dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/disputes/{{disputeId}}/review",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"RESOLVED\",\n  \"note\": \"{{disputeResolutionNote}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reject dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/disputes/{{disputeId}}/review",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"REJECTED\",\n  \"note\": \"{{disputeResolutionNote}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Import and reconcile sandbox settlement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/reconciliation",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceFileName\": \"sandbox-settlement.json\",\n  \"records\": [\n    {\n      \"externalReference\": \"{{providerPaymentId}}\",\n      \"recordType\": \"PAYMENT\",\n      \"amount\": \"{{paymentAmount}}\",\n      \"currency\": \"INR\",\n      \"status\": \"SETTLED\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List reconciliation runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/reconciliation"
+          }
+        },
+        {
+          "name": "Read reconciliation run",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/reconciliation/{{reconciliationRunId}}"
+          }
+        },
+        {
+          "name": "List outbox deliveries",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/outbox/deliveries"
+          }
+        },
+        {
+          "name": "Retry dead-letter delivery",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/outbox/deliveries/{{outboxDeliveryId}}/retry",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"{{deadLetterRetryNote}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List administrator audit events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/audit"
+          }
+        }
+      ]
+    }
+  ]
+}

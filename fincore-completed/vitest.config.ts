@@ -15,5 +15,9 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["server/**/*.test.ts", "server/**/*.spec.ts"],
+    // Integration tests share one MySQL database and several legacy fixtures.
+    // Running files concurrently can interleave ledger transactions and create
+    // artificial row-lock deadlocks unrelated to production request handling.
+    fileParallelism: false,
   },
 });

@@ -12,19 +12,36 @@ import { auditRouter } from "./modules/audit/routes.js";
 import { store } from "./store.js";
 
 const webRoot = join(process.cwd(), "apps/web");
+const allowedOrigins = new Set(
+  (process.env.CORS_ORIGINS ?? "http://localhost:3000")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+);
 
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
   app.use(requestContext);
   app.use(demoHeaders);
-  app.use(cors({ origin: true, credentials: true, methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"], allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token", "X-Action-Confirmation"] }));
+  app.use(cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+      return callback(new HttpError(403, "CORS_ORIGIN_DENIED", "Origin is not allowed"));
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token", "X-Action-Confirmation"],
+  }));
   app.use(express.json({ limit: "64kb" }));
   app.use(cookieParser());
   app.use("/api", apiRateLimit);
 
   app.get("/health", (_request: Request, response: Response) => response.json({ status: "ok", service: "fincore-api", mode: "educational-simulation" }));
-  app.get("/api/v1/demo/overview", (_request: Request, response: Response) => response.json({ success: true, data: store.overview() }));
+  app.get("/api/v1/demo/overview", (_request: Request, response: Response, next: NextFunction) => {
+    if (process.env.NODE_ENV === "production") return next(new HttpError(404, "NOT_FOUND", "Demo data routes are disabled in production"));
+    response.json({ success: true, data: store.overview() });
+  });
   app.get("/api/v1/demo/routes", (_request: Request, response: Response) => response.json({ success: true, data: { routes: ["/auth/register", "/auth/login", "/auth/refresh", "/auth/logout", "/auth/mfa/challenge", "/auth/mfa/verify", "/customers/me", "/wallets", "/wallets/:id", "/wallets/:id/balance", "/beneficiaries", "/beneficiaries/:id", "/operations/audit-logs"] } }));
 
   app.use("/api/v1/auth", authRouter);

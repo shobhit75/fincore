@@ -12,16 +12,17 @@ export const authRouter = Router();
 const ACCESS_COOKIE = "fincore_access";
 const REFRESH_COOKIE = "fincore_refresh";
 const CSRF_COOKIE = "fincore_csrf";
-const cookieBase = { httpOnly: true, secure: true, sameSite: "none" as const, path: "/" };
+const isProduction = process.env.NODE_ENV === "production";
+const cookieBase = { httpOnly: true, secure: isProduction, sameSite: (isProduction ? "none" : "lax") as "none" | "lax", path: "/" };
 
 function setAuthCookies(response: Parameters<Parameters<typeof authRouter.post>[1]>[1], userId: string, sessionId: string, refresh: string, csrf: string): void {
   response.cookie(ACCESS_COOKIE, issueAccessToken({ userId, sessionId }), { ...cookieBase, maxAge: 15 * 60 * 1000 });
   response.cookie(REFRESH_COOKIE, refresh, { ...cookieBase, maxAge: 7 * 24 * 60 * 60 * 1000 });
-  response.cookie(CSRF_COOKIE, csrf, { httpOnly: false, secure: true, sameSite: "none", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000 });
+  response.cookie(CSRF_COOKIE, csrf, { httpOnly: false, secure: isProduction, sameSite: isProduction ? "none" : "lax", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000 });
 }
 
 function clearAuthCookies(response: Parameters<Parameters<typeof authRouter.post>[1]>[1]): void {
-  for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, CSRF_COOKIE]) response.clearCookie(name, { ...cookieBase, httpOnly: name !== CSRF_COOKIE, secure: true, sameSite: "none", path: "/" });
+  for (const name of [ACCESS_COOKIE, REFRESH_COOKIE, CSRF_COOKIE]) response.clearCookie(name, { ...cookieBase, httpOnly: name !== CSRF_COOKIE });
 }
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -33,9 +34,10 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 function createSession(userId: string, userAgent: string) {
   const sessionId = randomUUID();
   const refresh = randomToken();
-  const session = { id: sessionId, userId, userAgent, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, createdAt: store.now() };
+  const session = { id: sessionId, userId, userAgent, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, mfaVerified: store.profiles.get(userId)?.mfaEnabled !== true, createdAt: store.now() };
   store.sessions.set(sessionId, session);
-  store.refreshTokens.set(randomUUID(), { id: randomUUID(), sessionId, tokenHash: hashToken(refresh), expiresAt: session.expiresAt });
+  const refreshId = randomUUID();
+  store.refreshTokens.set(refreshId, { id: refreshId, sessionId, tokenHash: hashToken(refresh), expiresAt: session.expiresAt });
   return { session, refresh };
 }
 
@@ -126,6 +128,7 @@ authRouter.post("/mfa/verify", authenticate, requireCsrf, (request: Authenticate
     throw new HttpError(401, "MFA_INVALID", "MFA code is invalid");
   }
   challenge.verifiedAt = Date.now();
+  request.auth!.session.mfaVerified = true;
   const profile = store.profiles.get(request.auth!.user.id);
   if (profile) { profile.mfaEnabled = true; profile.updatedAt = store.now(); }
   store.audit(request.auth!.user.id, "MFA_VERIFIED", "mfa_challenge", challenge.id, request.requestId, {});

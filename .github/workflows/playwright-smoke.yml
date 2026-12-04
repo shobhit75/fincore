@@ -1,0 +1,32 @@
+name: Playwright deployment smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: Deployed FinCore base URL (https://...)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  playwright-smoke:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fincore-completed
+    env:
+      FINCORE_BASE_URL: ${{ inputs.target_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: npm install --no-save --package-lock=false playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run browser smoke
+        run: node tests/e2e/smoke.mjs

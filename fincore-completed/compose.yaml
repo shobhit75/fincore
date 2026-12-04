@@ -1,0 +1,114 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-fincore}
+      MYSQL_USER: ${MYSQL_USER:-fincore}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - fincore_mysql:/var/lib/mysql
+    ports:
+      - "127.0.0.1:${MYSQL_EXPOSED_PORT:-3306}:3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [fincore]
+
+  migrate:
+    image: ${FINCORE_IMAGE:-fincore:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "dist/migrate.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: mysql://${MYSQL_USER:-fincore}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [fincore]
+    restart: "no"
+
+  risk:
+    image: ${FINCORE_RISK_IMAGE:-fincore-risk:local}
+    build:
+      context: ../services/risk
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      RISK_SERVICE_API_KEY: ${RISK_SERVICE_API_KEY:?Set RISK_SERVICE_API_KEY in .env}
+      RISK_RULESET_VERSION: ${RISK_RULESET_VERSION:-heuristics-1.0.0}
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [fincore]
+
+  worker:
+    image: ${FINCORE_IMAGE:-fincore:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "dist/worker.js"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: mysql://${MYSQL_USER:-fincore}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
+      OUTBOX_POLL_MS: 1000
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [fincore]
+
+  app:
+    image: ${FINCORE_IMAGE:-fincore:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "dist/index.js"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: mysql://${MYSQL_USER:-fincore}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
+      MANUS_PROJECT_ID: ${MANUS_PROJECT_ID:-}
+      MANUS_JWT_SECRET: ${MANUS_JWT_SECRET:-}
+      MANUS_OAUTH_API_URL: ${MANUS_OAUTH_API_URL:-}
+      OWNER_OPEN_ID: ${OWNER_OPEN_ID:-}
+      MANUS_API_URL: ${MANUS_API_URL:-}
+      MANUS_API_KEY: ${MANUS_API_KEY:-}
+      RISK_SERVICE_URL: http://risk:8000
+      RISK_SERVICE_API_KEY: ${RISK_SERVICE_API_KEY:?Set RISK_SERVICE_API_KEY in .env}
+      RISK_RULESET_VERSION: ${RISK_RULESET_VERSION:-heuristics-1.0.0}
+      SANDBOX_WEBHOOK_SECRET: ${SANDBOX_WEBHOOK_SECRET:-}
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      risk:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+    networks: [fincore]
+
+volumes:
+  fincore_mysql:
+
+networks:
+  fincore:
+    driver: bridge

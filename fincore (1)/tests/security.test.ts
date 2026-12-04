@@ -67,4 +67,33 @@ describe("FinCore Project 2 security controls", () => {
     await request(app).post("/api/v1/auth/mfa/verify").set("Cookie", cookies).set("X-CSRF-Token", csrf).send({ challengeId: challenge.body.data.challengeId, code: challenge.body.data.simulationCode }).expect(200);
     await request(app).post("/api/v1/auth/mfa/verify").set("Cookie", cookies).set("X-CSRF-Token", csrf).send({ challengeId: challenge.body.data.challengeId, code: challenge.body.data.simulationCode }).expect(401);
   });
+
+  it("requires MFA on new sessions after the user enrolls MFA", async () => {
+    const email = `mfa-gate-${Date.now()}@fincore.test`;
+    const registration = await request(app).post("/api/v1/auth/register").send({
+      email, password: "DemoPass123!", fullName: "MFA Gate", phone: "+1 415 555 0133",
+    }).expect(201);
+    const firstCookies = registration.headers["set-cookie"];
+    const firstCsrf = registration.body.data.csrfToken;
+    const firstChallenge = await request(app).post("/api/v1/auth/mfa/challenge")
+      .set("Cookie", firstCookies).set("X-CSRF-Token", firstCsrf).send({}).expect(201);
+    await request(app).post("/api/v1/auth/mfa/verify")
+      .set("Cookie", firstCookies).set("X-CSRF-Token", firstCsrf)
+      .send({ challengeId: firstChallenge.body.data.challengeId, code: firstChallenge.body.data.simulationCode }).expect(200);
+
+    const nextLogin = await request(app).post("/api/v1/auth/login")
+      .send({ email, password: "DemoPass123!" }).expect(200);
+    expect(nextLogin.body.data.mfaRequired).toBe(true);
+    const blocked = await request(app).get("/api/v1/customers/me")
+      .set("Cookie", nextLogin.headers["set-cookie"]).expect(403);
+    expect(blocked.body.error.code).toBe("MFA_REQUIRED");
+
+    const csrf = nextLogin.body.data.csrfToken;
+    const nextChallenge = await request(app).post("/api/v1/auth/mfa/challenge")
+      .set("Cookie", nextLogin.headers["set-cookie"]).set("X-CSRF-Token", csrf).send({}).expect(201);
+    await request(app).post("/api/v1/auth/mfa/verify")
+      .set("Cookie", nextLogin.headers["set-cookie"]).set("X-CSRF-Token", csrf)
+      .send({ challengeId: nextChallenge.body.data.challengeId, code: nextChallenge.body.data.simulationCode }).expect(200);
+    await request(app).get("/api/v1/customers/me").set("Cookie", nextLogin.headers["set-cookie"]).expect(200);
+  });
 });

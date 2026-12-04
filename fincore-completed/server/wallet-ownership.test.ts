@@ -1,0 +1,132 @@
+import { afterEach, expect, it, vi } from "vitest";
+import type { PoolConnection } from "mysql2/promise";
+import { appRouter } from "./routers";
+import { assertWalletOwnership, persistentLedger } from "./persistent-ledger";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const context = (user: unknown) => ({
+  req: {} as never,
+  res: {} as never,
+  user: user as never,
+});
+
+it("binds customer wallet operations to the authenticated user, never a client-supplied owner id", async () => {
+  const wallet = {
+    walletId: "wlt_customer_1",
+    status: "ACTIVE",
+    ledger: "120.00",
+    held: "5.00",
+    available: "115.00",
+    currency: "INR",
+  };
+  const statement = {
+    walletId: "wlt_customer_1",
+    currency: "INR",
+    openingBalance: "0",
+    closingBalance: "120",
+    availableBalance: "115",
+    lines: [],
+  };
+  const transfer = {
+    id: "1",
+    reference: "trf_test",
+    sourceWalletId: "wlt_customer_1",
+    destinationWalletId: "wlt_recipient",
+    amount: "1.00",
+    reason: "test",
+    status: "COMPLETED",
+    ledgerTransactionId: "99",
+    createdAt: new Date().toISOString(),
+    idempotencyKey: "idem-test",
+  };
+
+  const beneficiary = {
+    walletId: "wlt_recipient",
+    alias: "Recipient",
+    currency: "INR",
+    status: "ACTIVE",
+    createdAt: new Date().toISOString(),
+  };
+  const beneficiariesSpy = vi.spyOn(persistentLedger, "listBeneficiariesForUser").mockResolvedValue([beneficiary] as never);
+  const addBeneficiarySpy = vi.spyOn(persistentLedger, "addBeneficiaryForUser").mockResolvedValue({
+    userId: 41, walletId: "wlt_recipient", alias: "Recipient", alreadyAdded: false,
+  } as never);
+  const transfersSpy = vi.spyOn(persistentLedger, "listTransfersForUser").mockResolvedValue([transfer] as never);
+  const listSpy = vi.spyOn(persistentLedger, "listWalletsForUser").mockResolvedValue([wallet] as never);
+  const balanceSpy = vi.spyOn(persistentLedger, "getWalletBalanceForUser").mockResolvedValue(wallet as never);
+  const statementSpy = vi.spyOn(persistentLedger, "getStatementForUser").mockResolvedValue(statement as never);
+  const transferSpy = vi.spyOn(persistentLedger, "createTransfer").mockResolvedValue(transfer as never);
+
+  const caller = appRouter.createCaller(context({ id: 41, role: "user" }));
+
+  expect(await caller.wallet.beneficiaries()).toEqual([beneficiary]);
+  await caller.wallet.addBeneficiary({ walletId: "wlt_recipient", alias: "Recipient" });
+  expect(await caller.wallet.list()).toEqual([wallet]);
+  expect(await caller.wallet.transfers()).toEqual([transfer]);
+  expect(await caller.wallet.balance({ walletId: "wlt_customer_1" })).toEqual(wallet);
+  expect(await caller.wallet.statement({ walletId: "wlt_customer_1" })).toEqual(statement);
+  await caller.wallet.transfer({
+    idempotencyKey: "idem-test",
+    sourceWalletId: "wlt_customer_1",
+    destinationWalletId: "wlt_recipient",
+    amount: "1.00",
+    reason: "test",
+  });
+  await expect(caller.wallet.transfer({
+    idempotencyKey: "idem-numeric",
+    sourceWalletId: "wlt_customer_1",
+    destinationWalletId: "wlt_recipient",
+    amount: 1.25,
+  })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+  expect(transferSpy).toHaveBeenCalledTimes(1);
+  expect(beneficiariesSpy).toHaveBeenCalledWith(41);
+  expect(addBeneficiarySpy).toHaveBeenCalledWith(41, "wlt_recipient", "Recipient");
+  expect(listSpy).toHaveBeenCalledWith(41);
+  expect(transfersSpy).toHaveBeenCalledWith(41);
+  expect(balanceSpy).toHaveBeenCalledWith(41, "wlt_customer_1");
+  expect(statementSpy).toHaveBeenCalledWith(41, "wlt_customer_1");
+  expect(transferSpy).toHaveBeenCalledWith({
+    idempotencyKey: "idem-test",
+    sourceWalletId: "wlt_customer_1",
+    destinationWalletId: "wlt_recipient",
+    amount: "1.00",
+    reason: "test",
+    principalId: "41",
+    ownerUserId: 41,
+  });
+});
+
+it("rejects anonymous customer wallet access and keeps provisioning admin-only", async () => {
+  const anonymous = appRouter.createCaller(context(null));
+  await expect(anonymous.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+  const customer = appRouter.createCaller(context({ id: 41, role: "user" }));
+  const administrator = appRouter.createCaller(context({ id: 1, role: "admin" }));
+  const cron = appRouter.createCaller(context({ id: -1, role: "user" }));
+  await expect(administrator.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(cron.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+  await expect(customer.administration.walletOwnership.assign({
+    userId: 42,
+    walletId: "wlt_someone_else",
+  })).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+it("uses a parameterized ownership query and fails closed for unowned or non-owned wallets", async () => {
+  const query = vi.fn().mockResolvedValue([[{ id: 7 }], []]);
+  const connection = { query } as unknown as PoolConnection;
+
+  await expect(assertWalletOwnership(connection, 41, "wlt_customer_1")).resolves.toBeUndefined();
+  expect(query).toHaveBeenCalledWith(
+    "SELECT id FROM wallet_owners WHERE user_id = ? AND wallet_id = ? LIMIT 1",
+    [41, "wlt_customer_1"],
+  );
+
+  query.mockResolvedValueOnce([[], []]);
+  await expect(assertWalletOwnership(connection, 42, "wlt_customer_1"))
+    .rejects.toMatchObject({ code: "NOT_FOUND", message: "Wallet not found" });
+});

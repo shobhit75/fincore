@@ -1,6 +1,8 @@
 import { AXIOS_TIMEOUT_MS, COOKIE_NAME, ONE_YEAR_MS, decodeOAuthState } from "@shared/const";
 import { ForbiddenError } from "@shared/_core/errors";
 import axios, { type AxiosInstance } from "axios";
+import type { RowDataPacket } from "mysql2/promise";
+import { randomUUID } from "node:crypto";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
@@ -192,6 +194,7 @@ class SDKServer {
       appId: payload.appId,
       name: payload.name,
     })
+      .setJti(randomUUID())
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
       .setIssuedAt(Math.floor(issuedAt / 1000))
       .setExpirationTime(expirationSeconds)
@@ -200,7 +203,7 @@ class SDKServer {
 
   async verifySession(
     cookieValue: string | undefined | null
-  ): Promise<{ openId: string; appId: string; name: string } | null> {
+  ): Promise<{ openId: string; appId: string; name: string; jti: string | null; expiresAt: number | null } | null> {
     if (!cookieValue) {
       console.warn("[Auth] Missing session cookie");
       return null;
@@ -222,10 +225,15 @@ class SDKServer {
         return null;
       }
 
+      const jti = typeof payload.jti === "string" && payload.jti.length > 0 ? payload.jti : null;
+      const expiresAt = typeof payload.exp === "number" ? payload.exp : null;
+      if (!jti && !openId.startsWith(CRON_OPEN_ID_PREFIX)) return null;
       return {
         openId,
         appId,
         name,
+        jti,
+        expiresAt,
       };
     } catch (error) {
       console.warn("[Auth] Session verification failed", String(error));
@@ -257,6 +265,38 @@ class SDKServer {
     } as GetUserInfoWithJwtResponse;
   }
 
+  private async isSessionRevoked(jti: string): Promise<boolean> {
+    const pool = await db.getSqlPool();
+    if (!pool) throw new Error("Session revocation store is unavailable; authentication is failing closed");
+    const [found] = await pool.execute<RowDataPacket[]>(
+      "SELECT jti FROM session_revocations WHERE jti = ? AND expires_at > NOW() LIMIT 1",
+      [jti],
+    );
+    return found.length > 0;
+  }
+
+  /** Persistently revoke the current app-issued session before clearing its cookie. */
+  async revokeSession(req: Request): Promise<boolean> {
+    const cookies = this.parseCookies(req.headers.cookie);
+    let token = cookies.get(COOKIE_NAME);
+    if (!token) {
+      const authorization = req.headers.authorization;
+      if (typeof authorization === "string" && authorization.startsWith("Bearer ")) {
+        token = authorization.slice(7);
+      }
+    }
+    if (!token) return false;
+    const session = await this.verifySession(token);
+    if (!session?.jti || !session.expiresAt) return false;
+    const pool = await db.getSqlPool();
+    if (!pool) throw new Error("Session revocation store is unavailable");
+    await pool.execute(
+      "INSERT INTO session_revocations (jti, open_id, expires_at, revoked_at) VALUES (?, ?, FROM_UNIXTIME(?), NOW()) ON DUPLICATE KEY UPDATE jti = VALUES(jti)",
+      [session.jti, session.openId, session.expiresAt],
+    );
+    return true;
+  }
+
   async authenticateRequest(req: Request): Promise<AuthenticatedUser> {
     // 1. Prefer the session cookie (regular OAuth login).
     const cookies = this.parseCookies(req.headers.cookie);
@@ -281,6 +321,10 @@ class SDKServer {
 
     if (!session) {
       throw ForbiddenError("Invalid session cookie");
+    }
+    if (!session.openId.startsWith(CRON_OPEN_ID_PREFIX)) {
+      if (!session.jti) throw ForbiddenError("Session token is missing a revocation identifier");
+      if (await this.isSessionRevoked(session.jti)) throw ForbiddenError("Session has been revoked");
     }
 
     if (session.openId.startsWith(CRON_OPEN_ID_PREFIX)) {

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import mysql from "mysql2/promise";
+import mysql, { type Pool } from "mysql2/promise";
 import { InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
@@ -45,10 +45,12 @@ function createDb(uri: string) {
     Object.assign(pool, { [method]: runWithRetry });
   }
 
+  _pool = pool;
   return drizzle(pool);
 }
 
 let _db: ReturnType<typeof createDb> | null = null;
+let _pool: Pool | null = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
@@ -134,3 +136,9 @@ export async function getUserByOpenId(openId: string) {
 }
 
 // TODO: add feature queries here as your schema grows.
+
+/** Raw pool access for explicit, multi-statement ledger transactions. */
+export async function getSqlPool(): Promise<Pool | null> {
+  if (!_pool && process.env.DATABASE_URL) await getDb();
+  return _pool;
+}

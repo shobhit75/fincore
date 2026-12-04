@@ -1,6 +1,10 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 
-const APP_SECRET = process.env.APP_SECRET ?? "fincore-educational-simulation-secret";
+const configuredSecret = process.env.APP_SECRET;
+if (process.env.NODE_ENV === "production" && (!configuredSecret || Buffer.byteLength(configuredSecret) < 32)) {
+  throw new Error("APP_SECRET must be configured with at least 32 bytes in production.");
+}
+const APP_SECRET = configuredSecret ?? "fincore-local-development-secret-not-for-production";
 
 function base64url(value: string | Buffer): string {
   return Buffer.from(value).toString("base64url");
@@ -53,5 +57,5 @@ export function randomToken(bytes = 48): string {
 }
 
 export function randomMfaCode(): string {
-  return String(Math.floor(100000 + Math.random() * 900000));
+  return String(randomInt(100000, 1000000));
 }
