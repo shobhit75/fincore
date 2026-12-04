@@ -491,12 +491,13 @@ export function CustomerPaymentsPage() {
   const intentsQuery = useQuery({
     queryKey: ["fincore", "payment-intents", walletId || (walletsQuery.data?.[0]?.walletId ?? "")],
     queryFn: () => getCustomerPaymentIntents(walletId || (walletsQuery.data?.[0]?.walletId ?? "")),
+    refetchInterval: 10000,
     enabled: Boolean(walletId || walletsQuery.data?.[0]?.walletId),
     retry: false,
   });
   const refundsQuery = useQuery({ queryKey: ["fincore", "customer-refunds"], queryFn: getCustomerRefunds, retry: false });
   const disputesQuery = useQuery({ queryKey: ["fincore", "customer-disputes"], queryFn: getCustomerDisputes, retry: false });
-  const notificationsQuery = useQuery({ queryKey: ["fincore", "customer-notifications"], queryFn: getCustomerNotifications, retry: false });
+  const notificationsQuery = useQuery({ queryKey: ["fincore", "customer-notifications"], queryFn: getCustomerNotifications, retry: false, refetchInterval: 10000 });
 
   const topUp = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
