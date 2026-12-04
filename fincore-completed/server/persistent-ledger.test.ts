@@ -123,7 +123,11 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
     vi.stubGlobal("fetch", fetchMock);
 
     try {
-      const assessment = await persistentLedger.assessTransferRisk(transfer.id, `risk-request-${randomUUID()}`);
+      const riskRequestKey = `risk-request-${randomUUID()}`;
+      const assessment = await persistentLedger.assessTransferRisk(transfer.id, riskRequestKey);
+      const idempotentRetry = await persistentLedger.assessTransferRisk(transfer.id, riskRequestKey);
+      expect(idempotentRetry.id).toBe(assessment.id);
+      expect(idempotentRetry.score).toBe(assessment.score);
       expect(assessment).toMatchObject({
         transferId: transfer.id,
         transferReference: transfer.reference,
