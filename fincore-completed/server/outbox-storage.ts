@@ -217,8 +217,12 @@ export async function requeueDeadLetterOutboxEvent(
     if (event.published_at !== null || event.dead_lettered_at === null) {
       throw new LedgerError("INVALID_STATE", "Only dead-lettered unpublished events can be requeued");
     }
-    if (event.lease_token !== null && event.locked_until !== null
-      && new Date(event.locked_until).getTime() > now.getTime()) {
+    const lockedUntilMs = event.locked_until instanceof Date
+      ? event.locked_until.getTime()
+      : event.locked_until === null
+        ? 0
+        : new Date(event.locked_until).getTime();
+    if (event.lease_token !== null && lockedUntilMs > now.getTime()) {
       throw new LedgerError("CONFLICT", "Outbox event still has an active delivery lease");
     }
 
