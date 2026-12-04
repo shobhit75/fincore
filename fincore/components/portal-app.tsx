@@ -21,6 +21,7 @@ import {
   CustomerTransferForm,
   CustomerBeneficiariesPage,
   CustomerStatementsPage,
+  CustomerSecurityPage,
 } from '@/components/customer-pages';
 import {
   Activity,
@@ -190,8 +191,8 @@ function Sidebar({
       </div>
 
       <div className="mt-auto border-t border-[#2b4055] pt-4">
-        <Link href="/profile" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
-          <Settings2 size={16} /><span>Profile & security</span>
+        <Link href="/security" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
+          <Settings2 size={16} /><span>Security & sessions</span>
         </Link>
         <button onClick={onSignOut} className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
           <LogOut size={16} /><span>Sign out</span>
@@ -218,7 +219,7 @@ function MobileHeader({
         <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-lime font-mono-ui text-xs font-black text-ink">F</span>
         <span className="text-sm font-bold tracking-[-0.03em]">fincore</span>
       </Link>
-      <Link href="/profile" className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-[10px] font-bold text-lime">{sessionInitials(session)}</Link>
+      <Link href="/security" className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-[10px] font-bold text-lime" aria-label="Security and sessions">{sessionInitials(session)}</Link>
     </div>
   );
 }
@@ -533,7 +534,7 @@ export function PortalApp({ initialPath }: { initialPath: string }) {
     : pathname === "/statements" ? <CustomerStatementsPage />
     : pathname === "/disputes" ? <DisputesPage mode={dataMode} setDataMode={setDataMode} />
     : pathname === "/profile" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} />
-    : pathname === "/security" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} security />
+    : pathname === "/security" ? <CustomerSecurityPage />
     : <CustomerDashboard />;
 
   return (

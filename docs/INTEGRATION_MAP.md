@@ -92,4 +92,15 @@ These are release blockers, not cosmetic TODOs.
 - Customer logout revokes the presented session in MySQL before reporting success, then clears the browser cookie. Replaying a copied cookie/bearer token is rejected on the next request.
 - Migration `0006_auth_sessions.sql` and ADR 0004 describe the model. Legacy stateless browser JWTs without a persistent `jti` require fresh OAuth login after rollout.
 - Cron scheduled-task JWTs retain their separate verification path; they are not stored as customer sessions.
-- This phase does not implement account-wide logout, device/session management, or persistence for the separate legacy `fincore (1)` identity prototype.
+- Phase 6 adds a live customer session inventory, one-session revocation and revoke-other-sessions while retaining the current caller session. The UI exposes only observed issue/expiry timestamps; device fingerprint, IP and location collection are not implemented.
+- The existing logout endpoint revokes the current session only. A dedicated account-wide logout operation, administrative session management, cleanup/retention policy and persistence for the separate legacy `fincore (1)` identity prototype remain outstanding.
+
+
+## Customer session management — Phase 6
+
+- `GET /api/v1/customer/sessions` lists the customer's own active sessions (up to 25) and identifies the exact current session.
+- `POST /api/v1/customer/sessions/{sessionId}/revoke` revokes one other session under a `user_id + session_id` predicate. The current session cannot be selected by this operation.
+- `POST /api/v1/customer/sessions/revoke-others` bulk-revokes other active sessions while excluding the exact session ID extracted from the verified request JWT.
+- Session list responses omit token hashes, raw JWTs, network identifiers and device fingerprints. No device or location labels are inferred from browser assumptions.
+- The Next.js security page uses the canonical REST API; mock MFA toggles and fabricated device/location rows are not used for the session inventory.
+- Integration tests cover user-scoped listing, one-session revocation, bulk revocation, current-session preservation, expiry and replay denial.

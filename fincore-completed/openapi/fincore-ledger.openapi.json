@@ -692,6 +692,141 @@
           }
         }
       }
+    },
+    "/v1/customer/sessions": {
+      "get": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "List the authenticated customer's active sessions",
+        "description": "Returns only unexpired, unrevoked sessions belonging to the authenticated customer. The current request session is marked with isCurrent. Session credentials and token hashes are never returned.",
+        "responses": {
+          "200": {
+            "description": "Active sessions for the authenticated customer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CustomerAuthSession"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/sessions/{sessionId}/revoke": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Revoke one of the authenticated customer's other sessions",
+        "description": "Revokes the selected active session only when it belongs to the authenticated customer. The current session cannot be revoked through this operation; use customer logout. Unknown, expired, already-revoked and foreign session IDs are handled without exposing another customer's session state.",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Opaque session identifier returned by the active-session listing."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The selected session was revoked, or was not an active session owned by this customer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerSessionRevocation"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/sessions/revoke-others": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Revoke all other active customer sessions",
+        "description": "Revokes every other active session owned by the authenticated customer while preserving the exact session used for this request. Other devices are denied on their next authenticated API request.",
+        "responses": {
+          "200": {
+            "description": "Number of other sessions revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerSessionsRevoked"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -921,6 +1056,58 @@
           "amount",
           "status",
           "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerAuthSession": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sessionId",
+          "issuedAt",
+          "expiresAt",
+          "isCurrent"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerSessionRevocation": {
+        "type": "object",
+        "properties": {
+          "revoked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerSessionsRevoked": {
+        "type": "object",
+        "properties": {
+          "revokedCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "revokedCount"
         ],
         "additionalProperties": false
       }

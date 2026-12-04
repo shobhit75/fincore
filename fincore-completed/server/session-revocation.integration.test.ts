@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Request } from "express";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   createAuthSession,
   getSqlPool,
@@ -22,6 +22,12 @@ function requestFor(token: string): Request {
 }
 
 describe("persistent session revocation", () => {
+  afterEach(async () => {
+    if (!userId) return;
+    const pool = await getSqlPool();
+    if (pool) await pool.execute("DELETE FROM auth_sessions WHERE user_id = ?", [userId]);
+  });
+
   beforeAll(async () => {
     process.env.MANUS_PROJECT_ID = "fincore-session-test";
     process.env.MANUS_JWT_SECRET = "fincore-session-tests-use-a-long-random-secret";
@@ -67,6 +73,82 @@ describe("persistent session revocation", () => {
 
     await expect(isAuthSessionActive(sessionId, userId, opaqueTokenHash)).resolves.toBe(false);
     await expect(isAuthSessionActive(sessionId, userId, "0".repeat(64))).resolves.toBe(false);
+  });
+
+  it("lists active sessions for one customer and marks the current session", async () => {
+    const currentToken = await sdk.createPersistentSessionToken(openId, userId, { expiresInMs: 60_000 });
+    const otherToken = await sdk.createPersistentSessionToken(openId, userId, { expiresInMs: 60_000 });
+    const currentId = (await sdk.verifySession(currentToken))?.jti;
+    const otherId = (await sdk.verifySession(otherToken))?.jti;
+    if (!currentId || !otherId) throw new Error("Session IDs were not issued");
+
+    const sessions = await sdk.listRequestSessions(requestFor(currentToken), userId);
+    expect(sessions).toHaveLength(2);
+    expect(sessions.find((session) => session.sessionId === currentId)?.isCurrent).toBe(true);
+    expect(sessions.find((session) => session.sessionId === otherId)?.isCurrent).toBe(false);
+    expect(sessions[0]).not.toHaveProperty("tokenHash");
+  });
+
+  it("revokes one other session without affecting the caller's current session", async () => {
+    const currentToken = await sdk.createPersistentSessionToken(openId, userId, { expiresInMs: 60_000 });
+    const otherToken = await sdk.createPersistentSessionToken(openId, userId, { expiresInMs: 60_000 });
+    const otherId = (await sdk.verifySession(otherToken))?.jti;
+    if (!otherId) throw new Error("Other session ID was not issued");
+
+    await expect(
+      sdk.revokeOtherRequestSession(requestFor(currentToken), userId, otherId),
+    ).resolves.toBe(true);
+    await expect(
+      sdk.revokeOtherRequestSession(requestFor(currentToken), userId, otherId),
+    ).resolves.toBe(false);
+
+    await expect(sdk.authenticateRequest(requestFor(currentToken))).resolves.toMatchObject({ id: userId });
+    await expect(sdk.authenticateRequest(requestFor(otherToken))).rejects.toThrow("Session has expired or been revoked");
+  });
+
+  it("revokes every other active session while keeping the current session usable", async () => {
+    const currentToken = await sdk.createPersistentSessionToken(openId, userId, { expiresInMs: 60_000 });
+    const otherTokenA = await sdk.createPersistentSessionToken(openId, userId, { expiresInMs: 60_000 });
+    const otherTokenB = await sdk.createPersistentSessionToken(openId, userId, { expiresInMs: 60_000 });
+
+    await expect(
+      sdk.revokeAllOtherRequestSessions(requestFor(currentToken), userId),
+    ).resolves.toBe(2);
+
+    await expect(sdk.authenticateRequest(requestFor(currentToken))).resolves.toMatchObject({ id: userId });
+    await expect(sdk.authenticateRequest(requestFor(otherTokenA))).rejects.toThrow("Session has expired or been revoked");
+    await expect(sdk.authenticateRequest(requestFor(otherTokenB))).rejects.toThrow("Session has expired or been revoked");
+
+    await expect(
+      sdk.revokeAllOtherRequestSessions(requestFor(currentToken), userId),
+    ).resolves.toBe(0);
+  });
+
+  it("does not list or revoke a session owned by another customer", async () => {
+    const foreignOpenId = `phase6-foreign-${randomUUID()}`;
+    await upsertUser({ openId: foreignOpenId, name: "Foreign Session Test", role: "user" });
+    const foreignUser = await getUserByOpenId(foreignOpenId);
+    if (!foreignUser) throw new Error("Foreign test user was not persisted");
+
+    try {
+      const callerToken = await sdk.createPersistentSessionToken(openId, userId, { expiresInMs: 60_000 });
+      const foreignToken = await sdk.createPersistentSessionToken(foreignOpenId, foreignUser.id, { expiresInMs: 60_000 });
+      const foreignSessionId = (await sdk.verifySession(foreignToken))?.jti;
+      if (!foreignSessionId) throw new Error("Foreign session ID was not issued");
+
+      const callerSessions = await sdk.listRequestSessions(requestFor(callerToken), userId);
+      expect(callerSessions.some((session) => session.sessionId === foreignSessionId)).toBe(false);
+      await expect(
+        sdk.revokeOtherRequestSession(requestFor(callerToken), userId, foreignSessionId),
+      ).resolves.toBe(false);
+      await expect(sdk.authenticateRequest(requestFor(foreignToken))).resolves.toMatchObject({ id: foreignUser.id });
+    } finally {
+      const pool = await getSqlPool();
+      if (pool) {
+        await pool.execute("DELETE FROM auth_sessions WHERE user_id = ?", [foreignUser.id]);
+        await pool.execute("DELETE FROM users WHERE id = ?", [foreignUser.id]);
+      }
+    }
   });
 
   it("rejects legacy signed JWTs that have no persistent session identifier", async () => {

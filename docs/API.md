@@ -21,7 +21,7 @@ Import:
 - `fincore-completed/postman/FinCore-Ledger-Operations.postman_collection.json`
 - `fincore-completed/postman/FinCore-Local.postman_environment.json`
 
-Set `baseUrl` to the app base address and `sessionToken` to a valid administrator session token for the administrator folder. The **Customer Wallet API** folder overrides auth with `customerSessionToken`; set this to a real signed-in customer session, then provide that customer's `customerWalletId` and a destination `customerBeneficiaryWalletId`. The collection includes customer wallet, balance, statement and beneficiary operations plus customer transfer. Change `customerIdempotencyKey` before each new customer transfer; reuse the same key and identical body only when retrying the same uncertain request. The admin folder continues to cover ledger, holds, reversal, Risk and Operations.
+Set `baseUrl` to the app base address and `sessionToken` to a valid administrator session token for the administrator folder. The **Customer Wallet API** folder overrides auth with `customerSessionToken`; set this to a real signed-in customer session, then provide that customer's `customerWalletId` and a destination `customerBeneficiaryWalletId`. For the session-management requests, copy an active `sessionId` from **List my active sessions** into `customerSessionId` before using **Revoke another session**. The collection includes customer wallet, balance, statement and beneficiary operations plus customer transfer. Change `customerIdempotencyKey` before each new customer transfer; reuse the same key and identical body only when retrying the same uncertain request. The admin folder continues to cover ledger, holds, reversal, Risk and Operations.
 
 ## REST endpoints
 
@@ -56,6 +56,9 @@ The following endpoints are served by a separate router from the administrator l
 |---|---|---|
 | GET | `/api/v1/customer/me` | Returns the authenticated customer's ID, display name, email and customer role; does not expose OAuth subject/session claims |
 | POST | `/api/v1/customer/logout` | Revokes the exact presented session in MySQL, then clears the HTTP-only cookie; replay of that token is rejected |
+| GET | `/api/v1/customer/sessions` | Lists only the authenticated customer's active sessions and marks the current session |
+| POST | `/api/v1/customer/sessions/{sessionId}/revoke` | Revokes one of the authenticated customer's other sessions; current session is excluded |
+| POST | `/api/v1/customer/sessions/revoke-others` | Revokes every other active session while preserving the current request session |
 | GET | `/api/v1/customer/wallets` | Lists wallets assigned to the signed-in customer |
 | GET | `/api/v1/customer/transfers` | Lists only a minimal transaction summary for transfers involving the signed-in customer's wallet; returns direction and the customer's own wallet handle, not the counterparty wallet ID, ledger transaction ID, free-form reason, or idempotency key |
 | GET | `/api/v1/customer/wallets/{walletId}/balance` | Requires a matching persistent wallet owner record |
@@ -145,3 +148,13 @@ Payment Operations maps only the internal wallet ledger. Outbox rows are durable
 - Customer logout revokes only the current cookie/bearer session. It does not revoke other devices or sessions for the same user.
 - Existing browser JWTs without a persistent session record are intentionally rejected after rollout; users must complete OAuth login again.
 - This is session revocation for the canonical FinCore API. The separate legacy identity prototype still has its own outstanding persistence work.
+
+
+## Customer session management — Phase 6
+
+- `GET /api/v1/customer/sessions` returns at most 25 active sessions for the authenticated user. The current request session is marked with `isCurrent`. The API never returns token hashes or signed credentials.
+- `POST /api/v1/customer/sessions/{sessionId}/revoke` revokes one other active session only when its `user_id` matches the caller. The current session is deliberately excluded; use `POST /customer/logout` to end it.
+- `POST /api/v1/customer/sessions/revoke-others` revokes all other active sessions but preserves the exact request session. Devices are denied on their next authenticated API request.
+- Unknown, expired, already-revoked and foreign session IDs do not reveal another customer's session state.
+- The security screen displays issue and expiry times only. Device fingerprints, IP addresses and location are not collected by this feature, so the UI does not pretend to identify a device or geographic location.
+- MySQL mutations are user-scoped and use parameterized SQL. Missing database access fails closed.
