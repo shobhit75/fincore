@@ -112,6 +112,9 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
       expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
     } finally {
       try {
+        // Clear any partially-created setup transaction before cleanup. This
+        // also makes cleanup safe when the test fails during fixture creation.
+        await connection.rollback();
         await connection.beginTransaction();
         const walletIds = [sourceWalletId, destinationWalletId];
         await connection.execute(
