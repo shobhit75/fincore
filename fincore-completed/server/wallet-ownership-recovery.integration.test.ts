@@ -53,11 +53,12 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership recovery and immutab
       adminCheckerId = await insertUser(openIds.adminChecker, "Recovery checker", "admin");
 
       await connection.execute(
-        "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE')",
+        "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE')",
         [
           sourceWalletId, `wallet:${sourceWalletId}`,
           releasableWalletId, `wallet:${releasableWalletId}`,
           forcedWalletId, `wallet:${forcedWalletId}`,
+          staleWalletId, `wallet:${staleWalletId}`,
         ],
       );
       const [cashRows] = await connection.query<(RowDataPacket & { id: number })[]>(
