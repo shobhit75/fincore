@@ -216,11 +216,11 @@ export function CustomerWalletDetailPage({ walletId }: { walletId: string }) {
   );
 }
 
-export function CustomerTransfersPage() {
+export function CustomerTransfersPage({ title = "Transfers", eyebrow = "Money movement" }: { title?: string; eyebrow?: string }) {
   const query = useQuery({ queryKey: ["fincore", "customer-transfers"], queryFn: getCustomerTransfers, retry: false });
   return (
     <div className="animate-in">
-      <PageHeading title="Transfers" eyebrow="Money movement" description="Transfer history is scoped to wallets you own. Counterparty wallet identifiers are not exposed." action={<Link href="/transfers/new"><Button variant="lime" size="sm"><Plus size={14} /> New transfer</Button></Link>} />
+      <PageHeading title={title} eyebrow={eyebrow} description="Transfer history is scoped to wallets you own. Counterparty wallet identifiers are not exposed." action={<Link href="/transfers/new"><Button variant="lime" size="sm"><Plus size={14} /> New transfer</Button></Link>} />
       {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> : <TransferRows transfers={query.data} />}
     </div>
   );
