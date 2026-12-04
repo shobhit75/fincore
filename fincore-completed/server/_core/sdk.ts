@@ -1,4 +1,5 @@
 import { AXIOS_TIMEOUT_MS, COOKIE_NAME, ONE_YEAR_MS, decodeOAuthState } from "@shared/const";
+import { createHash, randomUUID } from "node:crypto";
 import { ForbiddenError } from "@shared/_core/errors";
 import axios, { type AxiosInstance } from "axios";
 import { parse as parseCookieHeader } from "cookie";
@@ -18,10 +19,14 @@ import type {
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0;
 
+const hashSessionToken = (token: string): string =>
+  createHash("sha256").update(token, "utf8").digest("hex");
+
 export type SessionPayload = {
   openId: string;
   appId: string;
   name: string;
+  jti?: string;
 };
 
 const EXCHANGE_TOKEN_PATH = `/webdev.v1.WebDevAuthPublicService/ExchangeToken`;
@@ -168,6 +173,8 @@ class SDKServer {
     openId: string,
     options: { expiresInMs?: number; name?: string } = {}
   ): Promise<string> {
+    // Kept for explicitly non-browser/system tokens. Interactive OAuth logins
+    // must use createPersistentSessionToken so every accepted user JWT is revocable.
     return this.signSession(
       {
         openId,
@@ -178,29 +185,70 @@ class SDKServer {
     );
   }
 
+  async createPersistentSessionToken(
+    openId: string,
+    userId: number,
+    options: { expiresInMs?: number; name?: string } = {},
+  ): Promise<string> {
+    if (!isNonEmptyString(openId)) throw new Error("A valid OAuth subject is required");
+    if (!Number.isSafeInteger(userId) || userId < 1) throw new Error("A valid database user is required");
+
+    const issuedAtSeconds = Math.floor(Date.now() / 1000);
+    const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
+    if (!Number.isSafeInteger(expiresInMs) || expiresInMs <= 0) {
+      throw new Error("Session lifetime must be a positive integer number of milliseconds");
+    }
+    const expirationSeconds = Math.floor((issuedAtSeconds * 1000 + expiresInMs) / 1000);
+    if (expirationSeconds <= issuedAtSeconds) throw new Error("Session lifetime must be at least one second");
+
+    const jti = randomUUID();
+    const token = await this.signSession(
+      {
+        openId,
+        appId: ENV.appId,
+        name: options.name || "",
+        jti,
+      },
+      { expiresInMs, issuedAtSeconds, expirationSeconds },
+    );
+
+    // Store the row before returning the token. A database outage must prevent
+    // issuance rather than create a valid-looking, unrevocable browser session.
+    await db.createAuthSession({
+      sessionId: jti,
+      userId,
+      tokenHash: hashSessionToken(token),
+      issuedAt: new Date(issuedAtSeconds * 1000),
+      expiresAt: new Date(expirationSeconds * 1000),
+    });
+    return token;
+  }
+
   async signSession(
     payload: SessionPayload,
-    options: { expiresInMs?: number } = {}
+    options: { expiresInMs?: number; issuedAtSeconds?: number; expirationSeconds?: number } = {}
   ): Promise<string> {
-    const issuedAt = Date.now();
+    const issuedAtSeconds = options.issuedAtSeconds ?? Math.floor(Date.now() / 1000);
     const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
-    const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
+    const expirationSeconds = options.expirationSeconds
+      ?? Math.floor((issuedAtSeconds * 1000 + expiresInMs) / 1000);
     const secretKey = this.getSessionSecret();
 
-    return new SignJWT({
+    const jwt = new SignJWT({
       openId: payload.openId,
       appId: payload.appId,
       name: payload.name,
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
-      .setIssuedAt(Math.floor(issuedAt / 1000))
-      .setExpirationTime(expirationSeconds)
-      .sign(secretKey);
+      .setIssuedAt(issuedAtSeconds)
+      .setExpirationTime(expirationSeconds);
+    if (payload.jti) jwt.setJti(payload.jti);
+    return jwt.sign(secretKey);
   }
 
   async verifySession(
     cookieValue: string | undefined | null
-  ): Promise<{ openId: string; appId: string; name: string } | null> {
+  ): Promise<{ openId: string; appId: string; name: string; jti?: string } | null> {
     if (!cookieValue) {
       console.warn("[Auth] Missing session cookie");
       return null;
@@ -211,7 +259,7 @@ class SDKServer {
       const { payload } = await jwtVerify(cookieValue, secretKey, {
         algorithms: ["HS256"],
       });
-      const { openId, appId, name } = payload as Record<string, unknown>;
+      const { openId, appId, name, jti } = payload as Record<string, unknown>;
 
       if (
         !isNonEmptyString(openId) ||
@@ -226,11 +274,36 @@ class SDKServer {
         openId,
         appId,
         name,
+        jti: isNonEmptyString(jti) ? jti : undefined,
       };
     } catch (error) {
       console.warn("[Auth] Session verification failed", String(error));
       return null;
     }
+  }
+
+
+  /** Revoke the exact customer session presented on this request. */
+  async revokeRequestSession(req: Request, userId: number): Promise<void> {
+    const cookies = this.parseCookies(req.headers.cookie);
+    let sessionToken = cookies.get(COOKIE_NAME);
+    if (!sessionToken) {
+      const authHeader = req.headers.authorization;
+      if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+        sessionToken = authHeader.slice(7);
+      }
+    }
+
+    const session = await this.verifySession(sessionToken);
+    if (!sessionToken || !session?.jti) {
+      throw ForbiddenError("Session is not registered for revocation");
+    }
+    await db.revokeAuthSession({
+      sessionId: session.jti,
+      userId,
+      tokenHash: hashSessionToken(sessionToken),
+      revokedAt: new Date(),
+    });
   }
 
   async getUserInfoWithJwt(
@@ -292,6 +365,12 @@ class SDKServer {
       return buildCronUser(userInfo);
     }
 
+    if (!isNonEmptyString(session.jti)) {
+      // Legacy stateless browser JWTs cannot be revoked centrally. Require a
+      // fresh OAuth login rather than silently retaining replayable sessions.
+      throw ForbiddenError("Session is not registered for revocation");
+    }
+
     const sessionUserId = session.openId;
     const signedInAt = new Date();
     let user = await db.getUserByOpenId(sessionUserId);
@@ -316,6 +395,16 @@ class SDKServer {
 
     if (!user) {
       throw ForbiddenError("User not found");
+    }
+
+    const activeSession = await db.isAuthSessionActive(
+      session.jti,
+      user.id,
+      hashSessionToken(sessionToken ?? ""),
+      signedInAt,
+    );
+    if (!activeSession) {
+      throw ForbiddenError("Session has expired or been revoked");
     }
 
     await db.upsertUser({
