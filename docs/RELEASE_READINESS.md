@@ -32,7 +32,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Read-only risk assessments are derived from persisted transfer history with an explicit demo rule version and visible telemetry limitations.
 - [x] Payment Operations snapshot joins internal transfers, reversals, holds, integrity and outbox metadata.
 - [ ] Persist risk assessment decisions/alerts with human-review workflow before any operational action.
-- [ ] Add provider adapters, webhook signatures, outbox dispatcher, retries/dead-letter queue, settlement reconciliation and external refund/dispute lifecycle.
+- [ ] Add payment-provider adapters and inbound provider-webhook verification, settlement reconciliation and external refund/dispute lifecycle.
 
 ## API documentation
 - [x] Canonical tRPC procedures and posting rules documented.
@@ -45,7 +45,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 
 ## Deployment and incident response
 - [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending and outbox backlog.
-- [x] Add live `/api/ready` endpoint with a MySQL query, required migration watermark and outbox empty/pending state; retain `/api/health` as dependency-independent liveness.
+- [x] Add live `/api/ready` endpoint with a MySQL query, required migration watermark and outbox delivery/dead-letter observability; retain `/api/health` as dependency-independent liveness.
 - [ ] Add metrics/tracing/log correlation, alert thresholds, backups and restore drills.
 - [ ] Test RPO/RTO and database restore from an encrypted backup.
 - [ ] Verify least-privilege database grants, TLS, secret rotation and audit retention.
@@ -71,7 +71,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Connect the customer security screen to the canonical active-session API; do not imply device/IP/location identification without collected telemetry.
 - [ ] Complete wallet reassignment/recovery, beneficiary verification and customer transfer concurrency test coverage.
 - [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
-- [ ] Add payment provider adapters, verified inbound webhooks and a transactional outbox dispatcher.
+- [ ] Add payment-provider adapters, verified inbound provider webhooks, settlement/reconciliation, and external refund/dispute lifecycle.
 
 ## Release gate
 
@@ -91,3 +91,8 @@ The canonical customer portal now provides an active-session inventory, single o
 ## Phase 7 runtime readiness notes
 
 The canonical API now has separate liveness and readiness probes. Readiness confirms a live MySQL query, migration history through the persistent-session schema and outbox observability. Pending outbox events remain an informational state; no dispatcher or external-delivery guarantee is implied. Fresh post-merge CI and deployment-specific probe configuration are still required.
+
+
+## Phase 8 transactional outbox delivery notes
+
+The generic outbound dispatcher is implemented but remains disabled by default until the operator configures an HTTPS target and signing secret. CI must verify migration 0007, lease/claim concurrency, retry/dead-letter behavior, HMAC request signing, typecheck, build and container build. Receiver-side signature verification and event-ID deduplication are required before enabling delivery to a real endpoint. This does not implement provider rails, inbound webhook verification, settlement, reconciliation, refunds or disputes.
