@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS `refunds` (
   `amount` decimal(20,4) NOT NULL,
   `reason` varchar(255) NOT NULL,
   `status` enum('SUCCEEDED','FAILED') NOT NULL,
+  `error_code` varchar(64),
   `idempotency_key` varchar(255) NOT NULL,
   `request_hash` varchar(64) NOT NULL,
   `ledger_transaction_id` bigint,
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS `disputes` (
   CONSTRAINT `disputes_id` PRIMARY KEY(`id`),
   CONSTRAINT `disputes_reference_unique` UNIQUE(`reference`),
   INDEX `disputes_status_updated_idx` (`status`, `updated_at`),
+  CONSTRAINT `disputes_payment_user_unique` UNIQUE(`payment_intent_id`, `user_id`),
   INDEX `disputes_payment_idx` (`payment_intent_id`),
   CONSTRAINT `disputes_payment_fk` FOREIGN KEY (`payment_intent_id`) REFERENCES `payment_intents`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `disputes_user_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE
@@ -104,6 +106,7 @@ CREATE TABLE IF NOT EXISTS `reconciliation_runs` (
   `created_at` timestamp NOT NULL DEFAULT (now()),
   CONSTRAINT `reconciliation_runs_id` PRIMARY KEY(`id`),
   CONSTRAINT `reconciliation_runs_reference_unique` UNIQUE(`reference`),
+  CONSTRAINT `reconciliation_runs_batch_unique` UNIQUE(`batch_id`),
   INDEX `reconciliation_runs_created_idx` (`created_at`),
   CONSTRAINT `reconciliation_runs_batch_fk` FOREIGN KEY (`batch_id`) REFERENCES `provider_settlement_batches`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `reconciliation_runs_creator_fk` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE
