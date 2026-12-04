@@ -105,8 +105,14 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
 
         if (transferId) {
           await connection.execute("DELETE FROM outbox_events WHERE aggregate_id = ?", [transferId]);
-          await connection.execute("DELETE FROM transfers WHERE id = ?", [transferId]);
         }
+        // A transfer references both wallet accounts. Delete by the isolated
+        // wallet pair as well as by ID so cleanup remains correct even if a
+        // later assertion fails before the returned transfer ID is captured.
+        await connection.execute(
+          "DELETE FROM transfers WHERE source_wallet_id IN (?, ?) OR destination_wallet_id IN (?, ?)",
+          [sourceWalletId, destinationWalletId, sourceWalletId, destinationWalletId],
+        );
         if (userId !== null) {
           await connection.execute(
             "DELETE FROM idempotency_records WHERE principal_id = ? AND `key` IN (?, ?)",
