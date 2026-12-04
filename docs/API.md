@@ -55,7 +55,7 @@ The following endpoints are served by a separate router from the administrator l
 | Method | Path | Authorization and invariant |
 |---|---|---|
 | GET | `/api/v1/customer/wallets` | Lists wallets assigned to the signed-in customer |
-| GET | `/api/v1/customer/transfers` | Lists transfers where the signed-in customer owns the source or destination wallet |
+| GET | `/api/v1/customer/transfers` | Lists only a minimal transaction summary for transfers involving the signed-in customer's wallet; returns direction and the customer's own wallet handle, not the counterparty wallet ID, ledger transaction ID, free-form reason, or idempotency key |
 | GET | `/api/v1/customer/wallets/{walletId}/balance` | Requires a matching persistent wallet owner record |
 | GET | `/api/v1/customer/wallets/{walletId}/statement` | Requires a matching persistent wallet owner record |
 | GET | `/api/v1/customer/beneficiaries` | Lists only the signed-in customer's beneficiaries |
