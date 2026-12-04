@@ -1,0 +1,61 @@
+# FinCore — digital wallet, ledger and payment-operations learning platform
+
+FinCore is a multi-project engineering portfolio covering customer wallet journeys, identity and access control, double-entry ledgering, payment operations, risk/analytics, and DevOps assurance. It is an **educational simulation**, not a regulated or production banking service.
+
+## Canonical integration target
+
+The current integration work is centered on `fincore-completed/` because it contains the most developed operator console, tRPC API, MySQL/Drizzle schema, ledger engine and tests.
+
+```text
+fincore/
+├── fincore/             Project 1 — customer + operations portal prototype
+├── fincore (1)/         Project 2 — identity and core API prototype
+├── fincore (2)/         Earlier ledger UI prototype (superseded)
+├── fincore-completed/   Canonical ledger + operator console integration target
+├── fincore (3)/         Risk and analytics prototype
+└── fincoreops/          Payment operations prototype
+```
+
+The folders are retained so that earlier assessment work is not silently deleted. They are **not yet one fully unified deployable application**: Project 1 and Project 2 still have separate stores and contracts; Risk/Analytics and the second operations UI are still synthetic prototypes. See [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md).
+
+## Run the canonical ledger/operator app
+
+Requirements: Docker Engine + Docker Compose, and a valid set of platform OAuth/runtime credentials for interactive login.
+
+1. Open a terminal in `fincore-completed/`.
+2. Copy `.env.example` to `.env` and set unique local MySQL passwords plus the required platform OAuth values.
+3. Run:
+
+```bash
+docker compose up --build
+```
+
+4. Open `http://localhost:3000`. Health endpoint: `http://localhost:3000/api/health`.
+5. Stop with `docker compose down`. Use `docker compose down -v` only when you intentionally want to delete the local database volume.
+
+For a local Node development session:
+
+```bash
+cd fincore-completed
+corepack enable
+pnpm install --frozen-lockfile
+pnpm db:migrate
+pnpm check
+pnpm test
+pnpm build
+pnpm dev
+```
+
+The canonical ledger initializes four clearly identified demo wallets on first use. Set `DATABASE_URL` to a persistent MySQL database in production; the production ledger refuses to silently fall back to process memory.
+
+## Current integration state
+
+- The operator dashboard calls the ledger tRPC procedures for balances, statements, transfers, holds/reversals and integrity.
+- Ledger procedures require an authenticated administrator. A customer-scoped wallet ownership service is still a required integration task before customer transfers are exposed.
+- With `DATABASE_URL`, posting, idempotency claims, holds, reversals and outbox rows are committed through MySQL transactions and row locks. Without a database, local non-production runs use the in-memory test/demo adapter.
+- The identity prototype has a separate Express API and in-memory store. It is not yet the identity provider for the canonical ledger app.
+- The DevOps assurance workflow and runbooks are being built on the integration branch. A green CI run is required before merging.
+
+## Security and data warning
+
+Never put real customer, bank, card, or production credentials into this repository. Use test data only. Do not deploy this prototype to process real funds. Read [SECURITY.md](SECURITY.md) and [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md) before treating any feature as production-ready.
