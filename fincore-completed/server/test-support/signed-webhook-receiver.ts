@@ -106,18 +106,18 @@ export async function startSignedWebhookTestReceiver(options: {
       const signatureHeader = header(request, "x-fincore-signature");
       if (
         !eventId
-        || !/^[1-9]\\d{0,19}$/.test(eventId)
+        || !/^[1-9][0-9]{0,19}$/.test(eventId)
         || !eventType
         || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(eventType)
         || !timestampHeader
-        || !/^\\d{1,12}$/.test(timestampHeader)
+        || !/^[0-9]{1,12}$/.test(timestampHeader)
         || !signatureHeader
       ) {
         respond(response, 401, { error: "INVALID_SIGNATURE" });
         return;
       }
 
-      const signatureMatch = /^t=(\\d{1,12}),v1=([a-f0-9]{64})$/.exec(signatureHeader);
+      const signatureMatch = /^t=([0-9]{1,12}),v1=([a-f0-9]{64})$/.exec(signatureHeader);
       const timestamp = Number(timestampHeader);
       if (
         !Number.isSafeInteger(timestamp)
