@@ -14,6 +14,27 @@ export type CustomerWallet = {
   currency: string;
 };
 
+export type CustomerWalletBalance = {
+  walletId: string;
+  ledger: string;
+  held: string;
+  available: string;
+  currency: string;
+};
+
+export type CustomerStatement = {
+  walletId: string;
+  currency: string;
+  openingBalance: string;
+  closingBalance: string;
+  availableBalance: string;
+  lines: Array<{
+    reference: string;
+    amount: string;
+    createdAt: string;
+  }>;
+};
+
 export type CustomerTransfer = {
   id: string;
   reference: string;
@@ -98,6 +119,18 @@ export function getCustomerSession() {
 
 export function getCustomerWallets() {
   return request<CustomerWallet[]>("/api/v1/customer/wallets");
+}
+
+export function getCustomerWalletBalance(walletId: string) {
+  return request<CustomerWalletBalance>(
+    `/api/v1/customer/wallets/${encodeURIComponent(walletId)}/balance`,
+  );
+}
+
+export function getCustomerStatement(walletId: string) {
+  return request<CustomerStatement>(
+    `/api/v1/customer/wallets/${encodeURIComponent(walletId)}/statement`,
+  );
 }
 
 export function getCustomerTransfers() {
