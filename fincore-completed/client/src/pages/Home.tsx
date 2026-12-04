@@ -108,6 +108,7 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const [selectedTransfer, setSelectedTransfer] = useState<Transfer | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [riskReviewNotes, setRiskReviewNotes] = useState<Record<string, string>>({});
   const [form, setForm] = useState({ source: "wlt_anna", destination: "wlt_rohan", amount: "", reason: "Operations transfer" });
   const [formError, setFormError] = useState("");
   const utils = trpc.useUtils();
@@ -130,6 +131,23 @@ export default function Home() {
   const reverseTransferMutation = trpc.ledger.reverse.useMutation();
   const createHoldMutation = trpc.ledger.hold.useMutation();
   const releaseHoldMutation = trpc.ledger.releaseHold.useMutation();
+  const assessRiskMutation = trpc.risk.assessTransfer.useMutation({
+    onSuccess: async (assessment) => {
+      toast.success(assessment.assessmentStatus === "SUCCEEDED"
+        ? `Risk assessment saved: ${assessment.decision}`
+        : `Assessment failed and was recorded: ${assessment.errorCode ?? "service unavailable"}`);
+      await utils.risk.assessments.invalidate();
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const reviewRiskMutation = trpc.risk.review.useMutation({
+    onSuccess: async (assessment) => {
+      setRiskReviewNotes((current) => ({ ...current, [assessment.id]: "" }));
+      toast.success(`Risk assessment marked ${assessment.reviewStatus.toLowerCase()}`);
+      await utils.risk.assessments.invalidate();
+    },
+    onError: (error) => toast.error(error.message),
+  });
   const idempotencyKeyRef = useRef(`idem_${crypto.randomUUID()}`);
 
   useEffect(() => {
@@ -174,9 +192,11 @@ export default function Home() {
   const currentUserInitials = currentUserName.split(/[\\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "NA";
   const riskAssessments = riskAssessmentsQuery.data ?? [];
   const riskCounts = useMemo(() => ({
-    high: riskAssessments.filter((item) => item.band === "HIGH").length,
-    medium: riskAssessments.filter((item) => item.band === "MEDIUM").length,
-    low: riskAssessments.filter((item) => item.band === "LOW").length,
+    decline: riskAssessments.filter((item) => item.decision === "DECLINE").length,
+    review: riskAssessments.filter((item) => item.decision === "REVIEW").length,
+    approve: riskAssessments.filter((item) => item.decision === "APPROVE").length,
+    pending: riskAssessments.filter((item) => item.reviewStatus === "PENDING_REVIEW").length,
+    failed: riskAssessments.filter((item) => item.assessmentStatus === "FAILED").length,
   }), [riskAssessments]);
 
   const available = totalLedger - totalHeld;
@@ -433,49 +453,107 @@ export default function Home() {
             <section className="section-page">
               <div className="section-heading">
                 <div>
-                  <div className="eyebrow"><span className="eyebrow-line" /> Derived review signals · RV-2026.12-demo</div>
+                  <div className="eyebrow"><span className="eyebrow-line" /> Internal FastAPI service · persisted assessments</div>
                   <h1>Risk & analytics<span className="headline-dot">.</span></h1>
-                  <p className="hero-copy">Read-only heuristics calculated from internal ledger transfer history. They do not block, approve, or label a customer as fraudulent.</p>
+                  <p className="hero-copy">Scores are advisory. REVIEW and DECLINE recommendations require an explicit human decision; no risk result automatically changes a transfer or ledger balance.</p>
                 </div>
                 <button className="button button-secondary" onClick={() => void riskAssessmentsQuery.refetch()}>
                   <RefreshCw size={15} /> Refresh assessments
                 </button>
               </div>
+
               <div className="ledger-summary">
-                <div className="summary-box"><span>Assessments loaded</span><strong>{riskAssessments.length}</strong><small>Most recent internal transfers</small></div>
-                <div className="summary-box"><span>High signal</span><strong>{riskCounts.high}</strong><small>Manual review signal only</small></div>
-                <div className="summary-box"><span>Medium signal</span><strong>{riskCounts.medium}</strong><small>Review recommended</small></div>
-                <div className="summary-box"><span>Low signal</span><strong>{riskCounts.low}</strong><small>No elevated heuristic</small></div>
+                <div className="summary-box"><span>Assessment records</span><strong>{riskAssessments.length}</strong><small>Persisted in MySQL</small></div>
+                <div className="summary-box"><span>Decline recommendations</span><strong>{riskCounts.decline}</strong><small>Advisory · manual review only</small></div>
+                <div className="summary-box"><span>Review recommendations</span><strong>{riskCounts.review}</strong><small>Awaiting an operator decision</small></div>
+                <div className="summary-box"><span>Pending / failed</span><strong>{riskCounts.pending + riskCounts.failed}</strong><small>{riskCounts.pending} review · {riskCounts.failed} service failures</small></div>
               </div>
+
               <article className="panel full-table-panel">
                 <div className="panel-header">
-                  <div><div className="panel-kicker">Explainable scoring</div><h2>Transfer assessments</h2></div>
-                  <span className="live-chip"><span className="live-dot" /> Derived from ledger</span>
+                  <div><div className="panel-kicker">On-demand assessment</div><h2>Assess persisted transfers</h2></div>
+                  <span className="live-chip"><span className="live-dot" /> Server-to-server</span>
                 </div>
-                {riskAssessmentsQuery.isLoading ? <p className="drawer-copy">Loading ledger-derived assessments…</p> :
-                  riskAssessmentsQuery.isError ? <p className="form-error"><CircleAlert size={15} />Risk assessment query failed. Check administrator access and ledger availability.</p> :
-                  riskAssessments.length === 0 ? <p className="drawer-copy">No persisted transfers are available to assess yet.</p> :
+                <p className="panel-copy">The Node API derives recent source-wallet counts and an opaque customer reference, then calls the private Python service. Failed calls are stored visibly and do not reverse or block the completed transfer.</p>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Reference</th><th>Wallet flow</th><th>Amount</th><th>Transfer status</th><th>Risk action</th></tr></thead>
+                    <tbody>
+                      {transfers.slice(0, 20).map((transfer) => (
+                        <tr key={transfer.id}>
+                          <td><span className="reference">{transfer.reference}</span><span className="subtext">{new Date(transfer.createdAt).toLocaleString()}</span></td>
+                          <td><span className="mono-muted">{transfer.source} → {transfer.destination}</span></td>
+                          <td><strong>{formatINR(transfer.amount)}</strong></td>
+                          <td><StatusBadge status={transfer.status} /></td>
+                          <td>
+                            <button
+                              className="button button-secondary"
+                              disabled={assessRiskMutation.isPending}
+                              onClick={() => assessRiskMutation.mutate({
+                                transferId: transfer.id,
+                                idempotencyKey: `risk_${transfer.id}_${crypto.randomUUID()}`,
+                              })}
+                            >
+                              <Gauge size={14} /> {assessRiskMutation.isPending ? "Assessing…" : "Run assessment"}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {transfers.length === 0 && <tr><td colSpan={5}><span className="drawer-copy">No persisted transfers are available to assess.</span></td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article className="panel full-table-panel">
+                <div className="panel-header">
+                  <div><div className="panel-kicker">Explainable, persisted result</div><h2>Transfer assessments</h2></div>
+                  <span className="status-badge status-pending">{riskCounts.pending} pending review</span>
+                </div>
+                {riskAssessmentsQuery.isLoading ? <p className="drawer-copy">Loading stored risk assessments…</p> :
+                  riskAssessmentsQuery.isError ? <p className="form-error"><CircleAlert size={15} />Risk assessment query failed. Check administrator access and database availability.</p> :
+                  riskAssessments.length === 0 ? <p className="drawer-copy">No risk assessments have been requested yet. Run an assessment above.</p> :
                   <div className="table-wrap"><table>
-                    <thead><tr><th>Reference</th><th>Wallet flow</th><th>Amount</th><th>Risk score</th><th>Band</th><th>Top reasons</th></tr></thead>
+                    <thead><tr><th>Reference</th><th>Amount</th><th>Score</th><th>Recommendation</th><th>Assessment</th><th>Review</th></tr></thead>
                     <tbody>{riskAssessments.map((assessment) => (
-                      <tr key={assessment.transferId}>
-                        <td><span className="reference">{assessment.reference}</span><span className="subtext">{new Date(assessment.createdAt).toLocaleString()}</span></td>
-                        <td><span className="mono-muted">{assessment.sourceWalletId} → {assessment.destinationWalletId}</span></td>
+                      <tr key={assessment.id}>
+                        <td><span className="reference">{assessment.transferReference}</span><span className="subtext">{new Date(assessment.createdAt).toLocaleString()}</span><span className="mono-muted">{assessment.rulesetVersion ?? assessment.errorCode ?? "No ruleset result"}</span></td>
                         <td><strong>{formatINR(Number(assessment.amount))}</strong></td>
-                        <td><strong>{(assessment.score * 100).toFixed(1)}%</strong></td>
-                        <td><span className={`risk-badge risk-${assessment.band.toLowerCase()}`}>{assessment.band}</span></td>
-                        <td><span className="subtext">{assessment.reasons.slice(0, 2).join(" · ")}</span></td>
+                        <td><strong>{assessment.score === null ? "—" : `${assessment.score}/100`}</strong></td>
+                        <td><span className={`risk-badge risk-${assessment.decision === "DECLINE" ? "high" : assessment.decision === "REVIEW" ? "medium" : "low"}`}>{assessment.decision ?? "Unavailable"}</span></td>
+                        <td><span className="subtext">{assessment.assessmentStatus}</span>{assessment.errorCode && <span className="form-error">{assessment.errorCode}</span>}<span className="subtext">{assessment.reasons.slice(0, 2).map((reason) => `${reason.description} (+${reason.points})`).join(" · ") || "No reason details returned"}</span></td>
+                        <td>
+                          {assessment.reviewStatus === "PENDING_REVIEW" ? (
+                            <div className="risk-review-actions">
+                              <input
+                                value={riskReviewNotes[assessment.id] ?? ""}
+                                onChange={(event) => setRiskReviewNotes((current) => ({ ...current, [assessment.id]: event.target.value }))}
+                                placeholder="Required review note"
+                                maxLength={500}
+                                aria-label={`Review note for ${assessment.transferReference}`}
+                              />
+                              <div className="risk-review-buttons">
+                                <button className="button button-secondary" disabled={reviewRiskMutation.isPending || !(riskReviewNotes[assessment.id] ?? "").trim()} onClick={() => reviewRiskMutation.mutate({ assessmentId: assessment.id, decision: "APPROVED", note: (riskReviewNotes[assessment.id] ?? "").trim() })}>Approve</button>
+                                <button className="button button-danger" disabled={reviewRiskMutation.isPending || !(riskReviewNotes[assessment.id] ?? "").trim()} onClick={() => reviewRiskMutation.mutate({ assessmentId: assessment.id, decision: "REJECTED", note: (riskReviewNotes[assessment.id] ?? "").trim() })}>Reject</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div><span className="subtext">{assessment.reviewStatus}</span>{assessment.reviewNote && <span className="subtext">{assessment.reviewNote}</span>}</div>
+                          )}
+                        </td>
                       </tr>
                     ))}</tbody>
                   </table></div>}
               </article>
+
               <article className="panel audit-panel">
                 <div className="panel-header"><div><div className="panel-kicker">Model boundary</div><h2>Signals and known gaps</h2></div><span className="status-badge status-pending">Simulation only</span></div>
                 <div className="audit-list">
-                  <div className="audit-row"><span className="audit-status audit-info"><Activity size={13} /></span><div><strong>Velocity</strong><span>Counts prior transfers from the source wallet within a ten-minute window.</span></div></div>
-                  <div className="audit-row"><span className="audit-status audit-info"><Gauge size={13} /></span><div><strong>Amount anomaly</strong><span>Compares the transfer amount with the source wallet's recent median.</span></div></div>
+                  <div className="audit-row"><span className="audit-status audit-info"><Activity size={13} /></span><div><strong>Velocity</strong><span>Counts earlier transfers from the source wallet in ten-minute and 24-hour windows.</span></div></div>
+                  <div className="audit-row"><span className="audit-status audit-info"><Gauge size={13} /></span><div><strong>High-value transfer</strong><span>Uses exact INR decimal thresholds in the Python service.</span></div></div>
                   <div className="audit-row"><span className="audit-status audit-info"><CreditCard size={13} /></span><div><strong>New beneficiary</strong><span>Marks a destination not previously observed for this source wallet.</span></div></div>
-                  <div className="audit-row"><span className="audit-status audit-warn"><CircleAlert size={13} /></span><div><strong>Missing telemetry</strong><span>Customer identity, device/IP, external beneficiary, provider failures and chargeback signals are not available to this rule set.</span></div></div>
+                  <div className="audit-row"><span className="audit-status audit-warn"><CircleAlert size={13} /></span><div><strong>Missing telemetry</strong><span>Failed-attempt counters are currently zero because the ledger does not yet persist customer attempt failures. Device/IP, provider failures and chargeback signals are also unavailable.</span></div></div>
+                  <div className="audit-row"><span className="audit-status audit-warn"><ClipboardCheck size={13} /></span><div><strong>Human review only</strong><span>Review decisions are recorded with reviewer identity, timestamp and mandatory note; they do not alter transfer or ledger status.</span></div></div>
                 </div>
               </article>
             </section>
