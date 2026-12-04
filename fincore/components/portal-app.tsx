@@ -268,7 +268,7 @@ function MobileMenu({
           <Link href="/security" onClick={() => setOpen(false)} className="mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
             <LockKeyhole size={16} /><span>Security & sessions</span>
           </Link>
-          <button onClick={onSignOut> className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
+          <button onClick={onSignOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-[#aeb9c2] hover:bg-[#1a2d41] hover:text-white">
             <LogOut size={16} /><span>Sign out</span>
           </button>
           <p className="mt-4 px-3 font-mono-ui text-[9px] leading-4 text-[#687d8f]">Educational simulation. No real money is handled.</p>
