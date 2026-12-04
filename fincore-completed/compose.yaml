@@ -61,7 +61,6 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: mysql://${MYSQL_USER:-fincore}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
-      OUTBOX_WORKER_ID: fincore-compose-worker
       OUTBOX_POLL_MS: 1000
     depends_on:
       db:
