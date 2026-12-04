@@ -18,21 +18,32 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
     const sourceAccountCode = `wallet:${sourceWalletId}`;
     const destinationAccountCode = `wallet:${destinationWalletId}`;
     const seedReference = `test_concurrent_seed_${suffix}`;
-    const openId = `wallet-concurrency-owner-${suffix}`;
+    const openIds = {
+      admin: `wallet-concurrency-admin-${suffix}`,
+      sourceOwner: `wallet-concurrency-source-${suffix}`,
+      recipientOwner: `wallet-concurrency-recipient-${suffix}`,
+    };
     const idempotencyKeys = [
       `concurrent-transfer-a-${suffix}`,
       `concurrent-transfer-b-${suffix}`,
     ];
+    let adminUserId: number | null = null;
     let userId: number | null = null;
+    let recipientUserId: number | null = null;
     const connection = await pool.getConnection();
 
     try {
       await connection.beginTransaction();
-      const [userResult] = await connection.execute<ResultSetHeader>(
-        "INSERT INTO users (openId, name, role, createdAt, updatedAt, lastSignedIn) VALUES (?, 'Concurrency owner', 'user', NOW(), NOW(), NOW())",
-        [openId],
-      );
-      userId = Number(userResult.insertId);
+      const insertUser = async (openId: string, name: string, role: "user" | "admin") => {
+        const [result] = await connection.execute<ResultSetHeader>(
+          "INSERT INTO users (openId, name, role, createdAt, updatedAt, lastSignedIn) VALUES (?, ?, ?, NOW(), NOW(), NOW())",
+          [openId, name, role],
+        );
+        return Number(result.insertId);
+      };
+      adminUserId = await insertUser(openIds.admin, "Concurrency test administrator", "admin");
+      userId = await insertUser(openIds.sourceOwner, "Concurrency source owner", "user");
+      recipientUserId = await insertUser(openIds.recipientOwner, "Concurrency recipient owner", "user");
 
       await connection.execute(
         "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE')",
@@ -57,8 +68,29 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
       );
       await connection.commit();
 
-      await persistentLedger.assignWalletOwner(userId, sourceWalletId);
-      await persistentLedger.addBeneficiaryForUser(userId, destinationWalletId, "Concurrency destination");
+      // Ownership provisioning is administrator-authorized and emits immutable
+      // audit events. Retain these isolated identities/accounts during cleanup.
+      await persistentLedger.assignWalletOwner(
+        adminUserId!, userId!, sourceWalletId, "Concurrency test source wallet",
+      );
+      await persistentLedger.assignWalletOwner(
+        adminUserId!, recipientUserId!, destinationWalletId, "Concurrency test destination wallet",
+      );
+
+      // PR #41 requires approval by the destination wallet's current owner.
+      await persistentLedger.addBeneficiaryForUser(
+        userId!, destinationWalletId, "Concurrency destination",
+      );
+      const [beneficiaryRows] = await connection.query<
+        (RowDataPacket & { id: number })[]
+      >(
+        "SELECT id FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ? AND recipient_user_id = ? AND status = 'PENDING' LIMIT 1",
+        [userId, destinationWalletId, recipientUserId],
+      );
+      if (!beneficiaryRows[0]) throw new Error("Pending recipient-approved beneficiary request was not created");
+      await persistentLedger.acceptBeneficiaryRequestForUser(
+        recipientUserId!, Number(beneficiaryRows[0].id),
+      );
 
       const attempts = await Promise.allSettled(idempotencyKeys.map((idempotencyKey) =>
         persistentLedger.createTransfer({
@@ -80,22 +112,19 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
         code: "INSUFFICIENT_FUNDS",
       });
 
-      expect((await persistentLedger.getWalletBalanceForUser(userId, sourceWalletId)).ledger)
+      expect((await persistentLedger.getWalletBalanceForUser(userId!, sourceWalletId)).ledger)
         .toBe("5");
-      expect((await persistentLedger.getWalletBalance(destinationWalletId)).ledger)
+      expect((await persistentLedger.getWalletBalanceForUser(recipientUserId!, destinationWalletId)).ledger)
         .toBe("15");
       expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
     } finally {
       try {
-        // The cleanup connection owns no work from the service transactions.
-        // Roll back defensively, then remove only rows belonging to these UUID-
-        // isolated fixtures. Ledger entries are children of both transactions
-        // and accounts, so remove account-linked entries before deleting either.
+        // The audit trail deliberately retains ownership events and therefore
+        // references the isolated users and wallet accounts. Remove only the
+        // transient transfer, outbox, idempotency and ledger-posting fixtures.
         await connection.rollback();
         await connection.beginTransaction();
 
-        // Capture all transfer IDs before deleting them, including both
-        // successful transfers when a concurrency assertion fails.
         const [relatedTransfers] = await connection.query<(RowDataPacket & { id: number })[]>(
           "SELECT id FROM transfers WHERE source_wallet_id IN (?, ?) OR destination_wallet_id IN (?, ?)",
           [sourceWalletId, destinationWalletId, sourceWalletId, destinationWalletId],
@@ -108,8 +137,6 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
             transferIds,
           );
         }
-        // A transfer references both wallet accounts, so remove all transfer
-        // rows tied to this isolated wallet pair before deleting either account.
         await connection.execute(
           "DELETE FROM transfers WHERE source_wallet_id IN (?, ?) OR destination_wallet_id IN (?, ?)",
           [sourceWalletId, destinationWalletId, sourceWalletId, destinationWalletId],
@@ -119,14 +146,6 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
             "DELETE FROM idempotency_records WHERE principal_id = ? AND `key` IN (?, ?)",
             [String(userId), ...idempotencyKeys],
           );
-          await connection.execute("DELETE FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ?", [
-            userId,
-            destinationWalletId,
-          ]);
-          await connection.execute("DELETE FROM wallet_owners WHERE user_id = ? AND wallet_id = ?", [
-            userId,
-            sourceWalletId,
-          ]);
         }
 
         const [accountRows] = await connection.query<(RowDataPacket & { id: number })[]>(
@@ -134,13 +153,11 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
           [sourceWalletId, destinationWalletId],
         );
         const accountIds = accountRows.map((account) => Number(account.id));
-        // Delete complete postings that touch these test-only accounts. This
-        // removes counterpart entries too (for example the platform-cash side
-        // of the opening seed) and prevents orphaned POSTED transactions from
-        // making other integration tests report a false ledger-integrity alert.
         if (accountIds.length > 0) {
           const accountPlaceholders = accountIds.map(() => "?").join(", ");
-          const [postingRows] = await connection.query<(RowDataPacket & { transaction_id: number })[]>(
+          const [postingRows] = await connection.query<
+            (RowDataPacket & { transaction_id: number })[]
+          >(
             `SELECT DISTINCT transaction_id FROM ledger_entries WHERE account_id IN (${accountPlaceholders})`,
             accountIds,
           );
@@ -157,13 +174,10 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
             );
           }
         }
-        await connection.execute(
-          "DELETE FROM ledger_accounts WHERE wallet_id IN (?, ?)",
-          [sourceWalletId, destinationWalletId],
-        );
-        if (userId !== null) {
-          await connection.execute("DELETE FROM users WHERE id = ?", [userId]);
-        }
+
+        // Keep wallet_owners, wallet_ownership_events, users and ledger_accounts:
+        // the append-only audit foreign keys are intentionally restrictive.
+        // Wallet IDs and test users are UUID-isolated and have zero balance.
         await connection.commit();
       } catch (cleanupError) {
         await connection.rollback();
