@@ -46,7 +46,7 @@ export class FinCoreStore {
 
   createUser(email: string, fullName: string, phone: string, password: string, roles: RoleName[]): { user: User; profile: CustomerProfile } {
     const user: User = { id: randomUUID(), email: email.toLowerCase(), passwordHash: hashSecret(password), status: "ACTIVE", failedLoginCount: 0, createdAt: this.now() };
-    const profile: CustomerProfile = { id: randomUUID(), userId: user.id, fullName, phone, mfaEnabled: email !== "ops@fincore.test", createdAt: this.now(), updatedAt: this.now() };
+    const profile: CustomerProfile = { id: randomUUID(), userId: user.id, fullName, phone, mfaEnabled: false, createdAt: this.now(), updatedAt: this.now() };
     this.users.set(user.id, user);
     this.roles.set(user.id, roles);
     this.profiles.set(user.id, profile);
