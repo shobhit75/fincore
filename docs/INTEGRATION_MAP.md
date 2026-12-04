@@ -125,3 +125,13 @@ These are release blockers, not cosmetic TODOs.
 - Retries use capped exponential backoff for transient failures. Permanent HTTP failures and exhausted/crashed final attempts become dead letters.
 - Operations now exposes enabled/disabled state, pending and dead-letter counts, attempts and sanitized last-error codes. It never claims that a durable outbox event was received by a remote system.
 - No real payment-provider adapter, inbound provider-webhook verifier, settlement rail, reconciliation or external refund/dispute workflow is included.
+
+
+## Audited dead-letter recovery — Phase 9
+
+- The operations UI exposes a requeue action only for rows currently marked `DEAD_LETTER`.
+- The tRPC `operations.requeueDeadLetter` mutation is protected by `adminProcedure`. Actor identity is always taken from the authenticated server context; clients cannot supply an actor ID.
+- MySQL migration `0008_outbox_recovery_audit.sql` adds an append-only `outbox_delivery_actions` history with event ID, admin user ID, action, reason, prior attempt count, prior sanitized error and timestamp.
+- Requeue runs in a transaction with a row lock. It applies only to unpublished dead-lettered events, resets retry/lease fields and attempt count, and preserves the stable event ID for receiver deduplication.
+- A repeated request after successful requeue is rejected because the event is no longer dead-lettered. Published events cannot be requeued.
+- The readiness migration watermark advances through migration 0008 so the audit schema is present before the app is considered ready.
