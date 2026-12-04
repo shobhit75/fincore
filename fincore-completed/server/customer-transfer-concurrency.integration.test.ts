@@ -134,14 +134,6 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
           [sourceWalletId, destinationWalletId],
         );
         const accountIds = accountRows.map((account) => Number(account.id));
-        if (accountIds.length > 0) {
-          const accountPlaceholders = accountIds.map(() => "?").join(", ");
-          await connection.execute(
-            `DELETE FROM ledger_entries WHERE account_id IN (${accountPlaceholders})`,
-            accountIds,
-          );
-        }
-
         // Delete complete postings that touch these test-only accounts. This
         // removes counterpart entries too (for example the platform-cash side
         // of the opening seed) and prevents orphaned POSTED transactions from
