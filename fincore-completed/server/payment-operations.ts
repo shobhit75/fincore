@@ -578,6 +578,14 @@ export const paymentOperations = {
         "INSERT INTO reconciliation_runs (reference, batch_id, provider, status, total_items, matched_items, exception_items, created_by, created_at) VALUES (?, ?, 'sandbox', ?, ?, ?, ?, ?, NOW())",
         [runReference, batchId, exceptionItems === 0 ? "MATCHED" : "EXCEPTIONS", items.length, matchedItems, exceptionItems, adminUserId]);
       const runId = Number(runResult.insertId);
+      await recordAudit(
+        connection,
+        adminUserId,
+        "SANDBOX_RECONCILIATION_IMPORTED",
+        "RECONCILIATION",
+        runReference,
+        { batchReference, totalItems: items.length, matchedItems, exceptionItems, sourceFileName: input.sourceFileName ?? null },
+      );
       for (const item of items) {
         await execute(connection,
           "INSERT INTO reconciliation_items (run_id, record_type, external_reference, internal_reference, expected_amount, observed_amount, expected_currency, observed_currency, exception_code, status, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
