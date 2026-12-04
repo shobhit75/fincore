@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import type { ResultSetHeader } from "mysql2/promise";
 import { describe, expect, it, vi } from "vitest";
+import { getSqlPool } from "./db";
 import { persistentLedger } from "./persistent-ledger";
 
 const databaseAvailable = Boolean(process.env.DATABASE_URL);
@@ -125,7 +127,7 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
       expect(assessment).toMatchObject({
         transferId: transfer.id,
         transferReference: transfer.reference,
-        amount: "0.01",
+        amount: "0.0100",
         score: 40,
         decision: "REVIEW",
         assessmentStatus: "SUCCEEDED",
@@ -133,7 +135,7 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
         rulesetVersion: "integration-test-v1",
         isAdvisory: true,
       });
-      expect(assessment.customerReference).toMatch(/^customer_\\d+$/);
+      expect(assessment.customerReference).toBe("wallet_wlt_anna");
       expect(assessment.reasons).toHaveLength(1);
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -144,11 +146,19 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
         reviewStatus: "PENDING_REVIEW",
       });
 
+      const pool = await getSqlPool();
+      if (!pool) throw new Error("MySQL pool is required for the risk review integration test");
+      const reviewerOpenId = `risk-reviewer-${randomUUID()}`;
+      const [reviewerInsert] = await pool.execute<ResultSetHeader>(
+        "INSERT INTO users (openId, name, role, createdAt, updatedAt, lastSignedIn) VALUES (?, 'Risk reviewer', 'admin', NOW(), NOW(), NOW())",
+        [reviewerOpenId],
+      );
+      const reviewerId = Number(reviewerInsert.insertId);
       const reviewed = await persistentLedger.reviewRiskAssessment(
-        assessment.id, 1, "APPROVED", "Reviewed synthetic risk indicators",
+        assessment.id, reviewerId, "APPROVED", "Reviewed synthetic risk indicators",
       );
       expect(reviewed.reviewStatus).toBe("APPROVED");
-      expect(reviewed.reviewedBy).toBe("1");
+      expect(reviewed.reviewedBy).toBe(String(reviewerId));
       expect(reviewed.reviewNote).toBe("Reviewed synthetic risk indicators");
 
       const snapshot = await persistentLedger.getOperationsSnapshot();
