@@ -31,14 +31,14 @@ The transactional outbox dispatcher/consumer, retry/backoff and dead-letter work
 
 | Drill | Injected condition | Expected response | Evidence |
 |---|---|---|---|
-| Duplicate sandbox callback | Submit the same signed success payload twice | Same event ID/payload hash is acknowledged; one deposit transaction and one wallet credit | One \`provider_webhook_events\` row, one \`deposit:<paymentReference>\` transaction, unchanged balance after replay |
+| Duplicate sandbox callback | Submit the same signed success payload twice | Same event ID/payload hash is acknowledged; one deposit transaction and one wallet credit | One `provider_webhook_events` row, one `deposit:<paymentReference>` transaction, unchanged balance after replay |
 | Webhook tamper/replay | Modify raw body or submit timestamp older than five minutes | Signature validation fails before payment service invocation | 401 response and no webhook inbox/ledger row |
-| Partial refund | Refund part of a successful sandbox top-up, then repeat with same idempotency key | One compensating posting, repeat returns same refund; cumulative amount above original is rejected | Same refund reference, balanced \`WALLET_REFUND\` transaction, remaining refundable amount |
-| Insufficient refund liquidity | Create active holds so available balance is below refund amount | Refund is persisted as failed; no ledger posting | \`INSUFFICIENT_AVAILABLE_BALANCE\`, unchanged ledger total |
-| Dispute review | Open dispute, move to review, attempt close without note or reopen after close | Required note and state transition rules enforced; each change audited | \`dispute_events\` and \`operations_audit_events\` rows |
+| Partial refund | Refund part of a successful sandbox top-up, then repeat with same idempotency key | One compensating posting, repeat returns same refund; cumulative amount above original is rejected | Same refund reference, balanced `WALLET_REFUND` transaction, remaining refundable amount |
+| Insufficient refund liquidity | Create active holds so available balance is below refund amount | Refund is persisted as failed; no ledger posting | `INSUFFICIENT_AVAILABLE_BALANCE`, unchanged ledger total |
+| Dispute review | Open dispute, move to review, attempt close without note or reopen after close | Required note and state transition rules enforced; each change audited | `dispute_events` and `operations_audit_events` rows |
 | Settlement mismatch | Import wrong amount, duplicate reference, missing provider/internal row | Reconciliation records exception items, no ledger mutation | Exception codes, counts and balanced-ledger check |
-| Dead-letter retry | Force a delivery handler failure through max attempts, then retry as administrator | Row enters \`DEAD_LETTER\`; admin retry with note resets it to \`PENDING\`; consumer deduplicates effects | Delivery attempts/status, audit row, one notification per delivery |
-| Session revocation | Sign in, logout, replay old token | Logout clears cookie and persists JTI; subsequent request rejects token | \`session_revocations\` row and 401/403 on token replay |
-| Backup/restore | Run \`scripts/backup-restore-drill.sh\` on a disposable MySQL schema | Encrypted dump restores to separate empty database and key row counts match | Checksum verification and source/restored user + ledger transaction counts |
+| Dead-letter retry | Force a delivery handler failure through max attempts, then retry as administrator | Row enters `DEAD_LETTER`; admin retry with note resets it to `PENDING`; consumer deduplicates effects | Delivery attempts/status, audit row, one notification per delivery |
+| Session revocation | Sign in, logout, replay old token | Logout clears cookie and persists JTI; subsequent request rejects token | `session_revocations` row and 401/403 on token replay |
+| Backup/restore | Run `scripts/backup-restore-drill.sh` on a disposable MySQL schema | Encrypted dump restores to separate empty database and key row counts match | Checksum verification and source/restored user + ledger transaction counts |
 
 Run backup/restore only with a disposable target schema. Never test restore over a live ledger without a separately approved recovery plan.
