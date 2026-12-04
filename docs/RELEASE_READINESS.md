@@ -1,0 +1,51 @@
+# Release readiness and assurance checklist
+
+Status refers to source inspected on the integration branch. A checked item means code or an automated control exists; it does not mean a production deployment has been independently certified.
+
+## Containers and configuration
+- [x] Canonical app Dockerfile exists.
+- [x] MySQL Compose topology and environment template added.
+- [x] Migrations run as a one-shot container before app startup.
+- [ ] Verify clean install and restart persistence on a fresh Docker host.
+- [ ] Add non-root runtime user, container image scanning and immutable image promotion.
+
+## Git and CI/CD
+- [x] Work on a dedicated integration branch; preserve main.
+- [x] CI workflow for typecheck, unit tests, build and migration startup.
+- [x] Security-audit workflow.
+- [x] k6 public health smoke workflow.
+- [ ] Configure branch protection: PR required, CI required, one approval, stale review dismissal, no force pushes, no direct main pushes.
+- [ ] Add deployment workflow with staging approval, rollback and immutable image tags.
+- [ ] Add dependency update automation and signed release tags.
+
+## Testing
+- [x] Ledger unit tests for balancing, idempotency, holds, reversals and serialized in-memory concurrency.
+- [x] Identity API Supertest security suite.
+- [ ] Add MySQL-backed integration tests for transaction rollback, idempotency races, row locks, reversal replay and restart persistence.
+- [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
+- [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
+
+## API documentation
+- [x] Canonical tRPC procedures and posting rules documented.
+- [x] Existing Project 2 OpenAPI and Postman artifacts retained.
+- [ ] Publish OpenAPI/Swagger for the canonical API (requires a REST gateway or a supported tRPC OpenAPI adapter).
+- [ ] Add environment-aware Postman collection for canonical procedures and authorization cases.
+
+## Deployment and incident response
+- [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending and outbox backlog.
+- [ ] Add live readiness endpoint with DB query, migration version and outbox state.
+- [ ] Add metrics/tracing/log correlation, alert thresholds, backups and restore drills.
+- [ ] Test RPO/RTO and database restore from an encrypted backup.
+- [ ] Verify least-privilege database grants, TLS, secret rotation and audit retention.
+
+## Functional integration
+- [x] Canonical operator UI calls ledger procedures for financial reads and mutations.
+- [ ] Connect Project 1 customer portal to Project 2 identity and canonical ledger under ownership checks.
+- [ ] Move Project 2 identities, sessions, roles and audit trail to persistent storage.
+- [ ] Replace administrator-only wallet access with customer ownership plus operations permissions.
+- [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
+- [ ] Add payment provider adapters, verified inbound webhooks and a transactional outbox dispatcher.
+
+## Release gate
+
+FinCore remains an educational prototype until every uncompleted item affecting authorization, durable financial state, provider settlement, observability, recovery and data protection is closed and independently tested. Do not process real money.
