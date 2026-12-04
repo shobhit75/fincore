@@ -47,8 +47,12 @@ export function registerOAuthRoutes(app: Express) {
         loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
         lastSignedIn: new Date(),
       });
+      const user = await db.getUserByOpenId(userInfo.openId);
+      if (!user) throw new Error("OAuth user could not be persisted");
 
-      const sessionToken = await sdk.createSessionToken(userInfo.openId, {
+      // Persist the exact token hash and owner before sending a browser cookie.
+      // A DB failure aborts login rather than issuing an untracked session.
+      const sessionToken = await sdk.createPersistentSessionToken(userInfo.openId, user.id, {
         name: userInfo.name || "",
         expiresInMs: ONE_YEAR_MS,
       });
