@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const PORTAL_ORIGIN = "http://localhost:3000";
@@ -30,32 +29,21 @@ async function loginThroughPortal(context: BrowserContext, identity: Exclude<Tes
   return page;
 }
 
-async function loginOperatorDirectly(context: BrowserContext): Promise<Page> {
+async function loginOperator(context: BrowserContext): Promise<Page> {
   await setIdentity(context, "operator");
   const page = await context.newPage();
-  const nonce = randomUUID();
-  await context.addCookies([{
-    name: "__Host-oauth_state",
-    value: nonce,
-    url: `${API_ORIGIN}/`,
-    secure: true,
-    sameSite: "None",
-    httpOnly: false,
-  }]);
+  await page.goto(`${PORTAL_ORIGIN}/auth/login`);
+  await expect(page.getByRole("heading", { name: "Sign in securely." })).toBeVisible();
+  await page.getByRole("button", { name: /Continue with FinCore identity/ }).click();
+  await expect(page).toHaveURL(/\\/dashboard$/, { timeout: 45_000 });
 
-  const state = Buffer.from(JSON.stringify({
-    redirectUri: `${API_ORIGIN}/api/oauth/callback`,
-    nonce,
-  })).toString("base64");
-  const authorization = new URL("/app-auth", OAUTH_ORIGIN);
-  authorization.searchParams.set("appId", "fincore-e2e");
-  authorization.searchParams.set("redirectUri", `${API_ORIGIN}/api/oauth/callback`);
-  authorization.searchParams.set("state", state);
-  authorization.searchParams.set("responseType", "code");
+  // The operator is authenticated but must not be accepted by customer-only APIs.
+  // The same host-only session cookie is shared across localhost ports, allowing
+  // the canonical operator app to consume the exact session minted by the portal.
+  const customerApiResponse = await context.request.get(`${PORTAL_ORIGIN}/api/v1/customer/me`);
+  expect(customerApiResponse.status()).toBe(403);
 
-  // The canonical operator app has no separate customer-style login screen.
-  // This uses the same OAuth authorization-code callback and cookie issuance.
-  await page.goto(authorization.toString());
+  await page.goto(`${API_ORIGIN}/`);
   await expect(page.getByText("Operations admin", { exact: true })).toBeVisible({ timeout: 45_000 });
   return page;
 }
@@ -107,7 +95,7 @@ test("customer login, recipient-approved transfer, statement and operator revers
   try {
     const customerPage = await loginThroughPortal(customerContext, "customer");
     const recipientPage = await loginThroughPortal(recipientContext, "recipient");
-    const operatorPage = await loginOperatorDirectly(operatorContext);
+    const operatorPage = await loginOperator(operatorContext);
 
     // Initial customer reads trigger the canonical ledger's idempotent demo-account
     // initialization. Provisioning itself is always performed by the admin-only
