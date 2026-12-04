@@ -1,0 +1,147 @@
+import { randomUUID } from "node:crypto";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { describe, expect, it } from "vitest";
+import { getSqlPool } from "./db";
+import { persistentLedger } from "./persistent-ledger";
+
+const databaseAvailable = Boolean(process.env.DATABASE_URL);
+
+describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () => {
+  it("serializes competing customer debits and prevents the source wallet from overspending", async () => {
+    await persistentLedger.integrity();
+    const pool = await getSqlPool();
+    if (!pool) throw new Error("DATABASE_URL is set but the MySQL pool is unavailable");
+
+    const suffix = randomUUID().replaceAll("-", "");
+    const sourceWalletId = `test_concurrent_src_${suffix}`;
+    const destinationWalletId = `test_concurrent_dst_${suffix}`;
+    const sourceAccountCode = `wallet:${sourceWalletId}`;
+    const destinationAccountCode = `wallet:${destinationWalletId}`;
+    const seedReference = `test_concurrent_seed_${suffix}`;
+    const openId = `wallet-concurrency-owner-${suffix}`;
+    const idempotencyKeys = [
+      `concurrent-transfer-a-${suffix}`,
+      `concurrent-transfer-b-${suffix}`,
+    ];
+    let userId: number | null = null;
+    let transferId: string | null = null;
+    let transferReference: string | null = null;
+    const connection = await pool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+      const [userResult] = await connection.execute<ResultSetHeader>(
+        "INSERT INTO users (openId, name, role, createdAt, updatedAt, lastSignedIn) VALUES (?, 'Concurrency owner', 'user', NOW(), NOW(), NOW())",
+        [openId],
+      );
+      userId = Number(userResult.insertId);
+
+      await connection.execute(
+        "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (?, ?, 'LIABILITY', 'INR', 'ACTIVE'), (?, ?, 'LIABILITY', 'INR', 'ACTIVE')",
+        [sourceWalletId, sourceAccountCode, destinationWalletId, destinationAccountCode],
+      );
+      const [cashRows] = await connection.query<(RowDataPacket & { id: number })[]>(
+        "SELECT id FROM ledger_accounts WHERE account_code = 'system:platform-cash' LIMIT 1",
+      );
+      const [sourceRows] = await connection.query<(RowDataPacket & { id: number })[]>(
+        "SELECT id FROM ledger_accounts WHERE wallet_id = ? LIMIT 1",
+        [sourceWalletId],
+      );
+      if (!cashRows[0] || !sourceRows[0]) throw new Error("Test ledger accounts were not created");
+
+      const [seedResult] = await connection.execute<ResultSetHeader>(
+        "INSERT INTO ledger_transactions (reference, transaction_type, status, currency, created_at, posted_at) VALUES (?, 'SEED', 'POSTED', 'INR', NOW(), NOW())",
+        [seedReference],
+      );
+      await connection.execute(
+        "INSERT INTO ledger_entries (transaction_id, account_id, entry_type, amount, created_at) VALUES (?, ?, 'DEBIT', '20.0000', NOW()), (?, ?, 'CREDIT', '20.0000', NOW())",
+        [seedResult.insertId, cashRows[0].id, seedResult.insertId, sourceRows[0].id],
+      );
+      await connection.commit();
+
+      await persistentLedger.assignWalletOwner(userId, sourceWalletId);
+      await persistentLedger.addBeneficiaryForUser(userId, destinationWalletId, "Concurrency destination");
+
+      const attempts = await Promise.allSettled(idempotencyKeys.map((idempotencyKey) =>
+        persistentLedger.createTransfer({
+          principalId: String(userId),
+          ownerUserId: userId!,
+          idempotencyKey,
+          sourceWalletId,
+          destinationWalletId,
+          amount: "15.00",
+          reason: "concurrent debit assurance",
+        }),
+      ));
+
+      const succeeded = attempts.filter((attempt) => attempt.status === "fulfilled");
+      const failed = attempts.filter((attempt) => attempt.status === "rejected");
+      expect(succeeded).toHaveLength(1);
+      expect(failed).toHaveLength(1);
+      expect((failed[0] as PromiseRejectedResult).reason).toMatchObject({
+        code: "INSUFFICIENT_FUNDS",
+      });
+
+      const successfulTransfer = (succeeded[0] as PromiseFulfilledResult<{
+        id: string;
+        reference: string;
+      }>).value;
+      transferId = successfulTransfer.id;
+      transferReference = successfulTransfer.reference;
+
+      expect((await persistentLedger.getWalletBalanceForUser(userId, sourceWalletId)).ledger)
+        .toBe("5");
+      expect((await persistentLedger.getWalletBalance(destinationWalletId)).ledger)
+        .toBe("15");
+      expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
+    } finally {
+      try {
+        await connection.rollback();
+        await connection.beginTransaction();
+
+        if (transferId) {
+          await connection.execute("DELETE FROM outbox_events WHERE aggregate_id = ?", [transferId]);
+          await connection.execute("DELETE FROM transfers WHERE id = ?", [transferId]);
+        }
+        if (userId !== null) {
+          await connection.execute(
+            "DELETE FROM idempotency_records WHERE principal_id = ? AND `key` IN (?, ?)",
+            [String(userId), ...idempotencyKeys],
+          );
+          await connection.execute("DELETE FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ?", [
+            userId,
+            destinationWalletId,
+          ]);
+          await connection.execute("DELETE FROM wallet_owners WHERE user_id = ? AND wallet_id = ?", [
+            userId,
+            sourceWalletId,
+          ]);
+        }
+
+        const references = [seedReference, ...(transferReference ? [transferReference] : [])];
+        const placeholders = references.map(() => "?").join(", ");
+        await connection.execute(
+          `DELETE FROM ledger_entries WHERE transaction_id IN (SELECT id FROM ledger_transactions WHERE reference IN (${placeholders}))`,
+          references,
+        );
+        await connection.execute(
+          `DELETE FROM ledger_transactions WHERE reference IN (${placeholders})`,
+          references,
+        );
+        await connection.execute(
+          "DELETE FROM ledger_accounts WHERE wallet_id IN (?, ?)",
+          [sourceWalletId, destinationWalletId],
+        );
+        if (userId !== null) {
+          await connection.execute("DELETE FROM users WHERE id = ?", [userId]);
+        }
+        await connection.commit();
+      } catch (cleanupError) {
+        await connection.rollback();
+        throw cleanupError;
+      } finally {
+        connection.release();
+      }
+    }
+  });
+});
