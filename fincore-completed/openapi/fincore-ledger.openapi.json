@@ -690,7 +690,7 @@
           },
           "amount": {
             "type": "string",
-            "pattern": "^\\\\d+(\\\\.\\\\d{1,4})?$",
+            "pattern": "^\\d+(\\.\\d{1,4})?$",
             "description": "Positive INR decimal string, up to four fractional digits."
           },
           "reason": {
