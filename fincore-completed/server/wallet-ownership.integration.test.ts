@@ -196,7 +196,7 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
             await connection.execute("DELETE FROM reversals WHERE transfer_id = ?", [transferRows[0].id]);
             await connection.execute("DELETE FROM transfers WHERE id = ?", [transferRows[0].id]);
           }
-          await connection.execute("DELETE FROM idempotency_records WHERE principal_id IN (?, ?)", userIds.map(String));
+          await connection.execute("DELETE FROM idempotency_records WHERE principal_id IN (?, ?, ?)", userIds.map(String));
         }
 
         const references = [seedReference];
