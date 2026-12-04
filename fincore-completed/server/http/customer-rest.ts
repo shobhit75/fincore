@@ -9,6 +9,7 @@ import { COOKIE_NAME } from "../../shared/const";
 export const customerRestRouter = Router();
 
 const walletIdSchema = z.string().trim().min(1).max(64);
+const sessionIdSchema = z.string().uuid();
 const beneficiarySchema = z.object({
   walletId: walletIdSchema,
   alias: z.string().trim().min(1).max(80),
@@ -98,8 +99,7 @@ customerRestRouter.get("/customer/me", endpoint(async (_request, response) => {
   };
 }));
 
-// This clears the browser cookie. The current signed JWT is stateless and is not
-// server-revoked; server-side session revocation remains a separate security task.
+// Server-side revocation succeeds before this route reports logout completion.
 customerRestRouter.post("/customer/logout", endpoint(async (request, response) => {
   const user = response.locals.authenticatedUser as CustomerPrincipal;
   try {
@@ -110,6 +110,25 @@ customerRestRouter.post("/customer/logout", endpoint(async (request, response) =
     response.clearCookie(COOKIE_NAME, getSessionCookieOptions(request));
   }
   return { signedOut: true };
+}));
+
+customerRestRouter.get("/customer/sessions", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return sdk.listRequestSessions(request, user.id);
+}));
+
+customerRestRouter.post("/customer/sessions/:sessionId/revoke", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const sessionId = sessionIdSchema.parse(request.params.sessionId);
+  // The current session is intentionally excluded. Use /customer/logout for it.
+  const revoked = await sdk.revokeOtherRequestSession(request, user.id, sessionId);
+  return { revoked };
+}));
+
+customerRestRouter.post("/customer/sessions/revoke-others", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const revokedCount = await sdk.revokeAllOtherRequestSessions(request, user.id);
+  return { revokedCount };
 }));
 
 customerRestRouter.get("/customer/wallets", endpoint(async (_request, response) => {
