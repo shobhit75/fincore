@@ -98,7 +98,7 @@ function requireDatabase() {
 /** Parse persisted non-negative accounting totals, including legitimate zero balances. */
 function parseNonNegativeMoney(value: string | number): bigint {
   const raw = String(value).trim();
-  const match = /^(\\d+)(?:\\.(\\d{1,4}))?$/.exec(raw);
+  const match = /^(\d+)(?:\.(\d{1,4}))?$/.exec(raw);
   if (!match) throw new LedgerError("VALIDATION", "Persisted amount is not a non-negative INR decimal");
   return BigInt(match[1]) * 10_000n + BigInt((match[2] ?? "").padEnd(4, "0"));
 }
