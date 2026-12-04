@@ -70,6 +70,7 @@ export const transfers = mysqlTable("transfers", {
   reason: varchar("reason", { length: 255 }),
   status: mysqlEnum("status", ["PENDING", "PROCESSING", "COMPLETED", "CANCELLED", "REVERSED", "REVERSAL_PENDING"]).notNull().default("PENDING"),
   ledgerTransactionId: bigint("ledger_transaction_id", { mode: "number" }),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull().default(""),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
 });
