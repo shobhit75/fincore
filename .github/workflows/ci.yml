@@ -5,12 +5,14 @@ on:
     branches: [main, "integration/**", "work/**"]
     paths:
       - "fincore-completed/**"
+      - "fincore/**"
       - "fincore (1)/**"
       - ".github/workflows/**"
   push:
     branches: [main, "integration/**", "work/**"]
     paths:
       - "fincore-completed/**"
+      - "fincore/**"
       - "fincore (1)/**"
       - ".github/workflows/**"
   workflow_dispatch:
