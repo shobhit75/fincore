@@ -33,6 +33,24 @@ services:
     networks: [fincore]
     restart: "no"
 
+  risk:
+    image: fincore-risk:local
+    build:
+      context: ../services/risk
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      RISK_SERVICE_API_KEY: ${RISK_SERVICE_API_KEY:?Set RISK_SERVICE_API_KEY in .env}
+      RISK_RULESET_VERSION: ${RISK_RULESET_VERSION:-heuristics-1.0.0}
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [fincore]
+
   app:
     image: ${FINCORE_IMAGE:-fincore:local}
     build:
@@ -50,6 +68,9 @@ services:
       OWNER_OPEN_ID: ${OWNER_OPEN_ID:-}
       MANUS_API_URL: ${MANUS_API_URL:-}
       MANUS_API_KEY: ${MANUS_API_KEY:-}
+      RISK_SERVICE_URL: http://risk:8000
+      RISK_SERVICE_API_KEY: ${RISK_SERVICE_API_KEY:?Set RISK_SERVICE_API_KEY in .env}
+      RISK_RULESET_VERSION: ${RISK_RULESET_VERSION:-heuristics-1.0.0}
     ports:
       - "3000:3000"
     depends_on:
