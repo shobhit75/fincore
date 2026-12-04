@@ -11,12 +11,22 @@ import {
   getCustomerWalletBalance,
   getCustomerTransfers,
   getCustomerWallets,
+  getCustomerPaymentIntents,
+  createCustomerPaymentIntent,
+  requestCustomerRefund,
+  getCustomerRefunds,
+  createCustomerDispute,
+  getCustomerDisputes,
+  getCustomerNotifications,
+  markCustomerNotificationRead,
 } from "@/lib/fincore-api";
 import type {
   CustomerTransfer,
   CustomerWallet,
+  CustomerPaymentIntent,
+  CustomerRefund,
 } from "@/lib/fincore-api";
-import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, Plus, Send } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Bell, Check, CreditCard, Plus, RotateCcw, Send, ShieldAlert } from "lucide-react";
 import { Button, EmptyState, LoadingState, StatusBadge, SuccessNote } from "@/components/ui";
 
 function formatCustomerMoney(value: string, currency = "INR"): string {
@@ -465,4 +475,192 @@ export function CustomerStatementsPage() {
         </div>}
     </div>
   );
+}
+
+
+export function CustomerPaymentsPage() {
+  const queryClient = useQueryClient();
+  const walletsQuery = useQuery({ queryKey: ["fincore", "customer-wallets"], queryFn: getCustomerWallets, retry: false });
+  const [walletId, setWalletId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [refundDrafts, setRefundDrafts] = useState<Record<string, { amount: string; reason: string }>>({});
+  const [disputeDrafts, setDisputeDrafts] = useState<Record<string, string>>({});
+  const [intentKey, setIntentKey] = useState<string | null>(null);
+  const intentsQuery = useQuery({
+    queryKey: ["fincore", "payment-intents", walletId || (walletsQuery.data?.[0]?.walletId ?? "")],
+    queryFn: () => getCustomerPaymentIntents(walletId || (walletsQuery.data?.[0]?.walletId ?? "")),
+    enabled: Boolean(walletId || walletsQuery.data?.[0]?.walletId),
+    retry: false,
+  });
+  const refundsQuery = useQuery({ queryKey: ["fincore", "customer-refunds"], queryFn: getCustomerRefunds, retry: false });
+  const disputesQuery = useQuery({ queryKey: ["fincore", "customer-disputes"], queryFn: getCustomerDisputes, retry: false });
+  const notificationsQuery = useQuery({ queryKey: ["fincore", "customer-notifications"], queryFn: getCustomerNotifications, retry: false });
+
+  const topUp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const selectedWallet = walletId || (walletsQuery.data?.[0]?.walletId ?? "");
+    if (!selectedWallet || !/^\d{1,16}(?:\.\d{1,4})?$/.test(amount.trim()) || !/[1-9]/.test(amount.trim())) return;
+    const key = intentKey || window.crypto.randomUUID();
+    setIntentKey(key);
+    try {
+      await createCustomerPaymentIntent(selectedWallet, amount.trim(), key);
+      setAmount("");
+      setIntentKey(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["fincore", "payment-intents"] }),
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-wallets"] }),
+      ]);
+    } catch (error) {
+      // Keep the same key while the user retries an uncertain request.
+      throw error;
+    }
+  };
+
+  const refund = async (payment: CustomerPaymentIntent) => {
+    const draft = refundDrafts[payment.reference];
+    if (!draft?.amount || !draft.reason.trim()) return;
+    try {
+      await requestCustomerRefund(payment.reference, draft.amount, draft.reason, window.crypto.randomUUID());
+      setRefundDrafts((current) => ({ ...current, [payment.reference]: { amount: "", reason: "" } }));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-refunds"] }),
+        queryClient.invalidateQueries({ queryKey: ["fincore", "customer-wallets"] }),
+        queryClient.invalidateQueries({ queryKey: ["fincore", "wallet-balance", payment.walletId] }),
+        queryClient.invalidateQueries({ queryKey: ["fincore", "payment-intents"] }),
+      ]);
+    } catch (error) {
+      throw error;
+    }
+  };
+
+  const dispute = async (payment: CustomerPaymentIntent) => {
+    const reason = disputeDrafts[payment.reference]?.trim();
+    if (!reason) return;
+    try {
+      await createCustomerDispute(payment.reference, reason);
+      setDisputeDrafts((current) => ({ ...current, [payment.reference]: "" }));
+      await queryClient.invalidateQueries({ queryKey: ["fincore", "customer-disputes"] });
+    } catch (error) {
+      throw error;
+    }
+  };
+
+  const currentWallet = walletId || (walletsQuery.data?.[0]?.walletId ?? "");
+  const notifications = notificationsQuery.data ?? [];
+  return (
+    <div className="animate-in">
+      <PageHeading title="Payments" eyebrow="Sandbox wallet funding" description="Create simulator payment intents, request eligible wallet refunds, and follow operational notifications. No real card, UPI or bank payment is initiated." />
+      <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+        <section className="rounded-3xl border border-[#dfe1da] bg-white p-5 shadow-card">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eff8df] text-ink"><CreditCard size={18} /></span>
+            <div><p className="text-sm font-semibold text-ink">Create sandbox top-up</p><p className="mt-1 text-[10px] text-[#839096]">A signed simulator callback posts the credit later.</p></div>
+          </div>
+          {walletsQuery.isPending ? <div className="mt-5"><LoadingState /></div> :
+            walletsQuery.isError ? <div className="mt-5"><ApiError message={walletsQuery.error.message} retry={() => { void walletsQuery.refetch(); }} /></div> :
+            walletsQuery.data.length === 0 ? <div className="mt-5"><EmptyState title="No wallet assigned" detail="An operations administrator must provision a wallet first." /></div> :
+            <form onSubmit={(event) => { void topUp(event).catch((error) => toastApiError(error)); }} className="mt-5 space-y-4">
+              <label className="block text-xs font-semibold text-ink">Wallet
+                <select value={currentWallet} onChange={(event) => setWalletId(event.target.value)} className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm font-normal">
+                  {walletsQuery.data.map((wallet) => <option key={wallet.walletId} value={wallet.walletId}>{wallet.walletId} · {formatCustomerMoney(wallet.available)} available</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-ink">Amount (INR)
+                <input inputMode="decimal" required value={amount} onChange={(event) => { setAmount(event.target.value); setIntentKey(null); }} placeholder="25.00" className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm" />
+              </label>
+              <Button type="submit" variant="lime" disabled={!amount.trim() || intentsQuery.isFetching}><Plus size={14} /> Create sandbox intent</Button>
+            </form>}
+          <div className="mt-5 rounded-xl border border-[#eadcae] bg-[#fffaf0] p-3 text-[11px] leading-5 text-[#7b6b41]">
+            An intent starts as <strong>CREATED</strong>. It becomes <strong>SUCCEEDED</strong> only after an administrator or test harness submits a valid HMAC-signed sandbox event. Do not treat an intent as money received.
+          </div>
+        </section>
+        <section className="rounded-3xl border border-[#dfe1da] bg-white p-5 shadow-card">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eef2f5] text-ink"><Bell size={18} /></span>
+            <div><p className="text-sm font-semibold text-ink">Notifications</p><p className="mt-1 text-[10px] text-[#839096]">Delivered by the transactional outbox worker.</p></div>
+          </div>
+          {notificationsQuery.isPending ? <div className="mt-4"><LoadingState /></div> :
+            notificationsQuery.isError ? <div className="mt-4"><ApiError message={notificationsQuery.error.message} retry={() => { void notificationsQuery.refetch(); }} /></div> :
+            notifications.length === 0 ? <div className="mt-4"><EmptyState title="No notifications yet" detail="A wallet top-up, transfer, refund or dispute event will appear here after outbox delivery." /></div> :
+            <div className="mt-4 space-y-2">
+              {notifications.slice(0, 6).map((item) => (
+                <div key={item.id} className="rounded-xl border border-[#eef0ea] p-3">
+                  <div className="flex items-start justify-between gap-2"><p className="text-xs font-semibold text-ink">{item.title}</p><span className="text-[9px] text-[#9aa4a9]">{formatCustomerDate(item.createdAt)}</span></div>
+                  <p className="mt-1 text-[11px] leading-5 text-[#71808c]">{item.body}</p>
+                  {!item.readAt && <button className="mt-2 text-[10px] font-semibold text-ink underline" onClick={() => { void markCustomerNotificationRead(item.id).then(() => queryClient.invalidateQueries({ queryKey: ["fincore", "customer-notifications"] })).catch(toastApiError); }}>Mark read</button>}
+                </div>
+              ))}
+            </div>}
+        </section>
+      </div>
+
+      <section className="mt-8">
+        <PageHeading title="Payment intents" eyebrow="Wallet funding history" description={"Sandbox payment intents for " + (currentWallet || "your selected wallet") + "."} />
+        {intentsQuery.isPending ? <LoadingState /> :
+          intentsQuery.isError ? <ApiError message={intentsQuery.error.message} retry={() => { void intentsQuery.refetch(); }} /> :
+          (intentsQuery.data ?? []).length === 0 ? <EmptyState title="No payment intents" detail="Create a sandbox top-up to begin the payment lifecycle." /> :
+          <div className="space-y-3">
+            {(intentsQuery.data ?? []).map((payment) => (
+              <article key={payment.reference} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div><p className="font-mono-ui text-xs font-semibold text-ink">{payment.reference}</p><p className="mt-1 text-[10px] text-[#89949b]">{formatCustomerDate(payment.createdAt)} · {payment.walletId}</p></div>
+                  <div className="text-right"><p className="font-mono-ui text-sm font-bold text-ink">{formatCustomerMoney(payment.amount, payment.currency)}</p><StatusBadge status={payment.status === "SUCCEEDED" ? "COMPLETED" : payment.status === "FAILED" ? "REVERSED" : "PENDING"} label={payment.status} /></div>
+                </div>
+                <p className="mt-2 font-mono-ui break-all text-[9px] text-[#89949b]">Provider {payment.provider} · {payment.providerPaymentId}</p>
+                {payment.status === "CREATED" && <p className="mt-2 rounded-lg bg-[#f7f8f4] p-2 text-[10px] leading-5 text-[#71808c]">Waiting for a signed sandbox provider callback. Checkout handle: {payment.checkoutReference}</p>}
+                {payment.status === "SUCCEEDED" && (
+                  <div className="mt-4 grid gap-4 border-t border-[#eef0ea] pt-4 lg:grid-cols-2">
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-ink">Request partial refund</p>
+                      <input aria-label={"Refund amount for " + payment.reference} value={refundDrafts[payment.reference]?.amount ?? ""} onChange={(event) => setRefundDrafts((current) => ({ ...current, [payment.reference]: { amount: event.target.value, reason: current[payment.reference]?.reason ?? "" } }))} placeholder="Amount (INR)" className="w-full rounded-lg border border-[#d7dad3] p-2 text-xs" />
+                      <input aria-label={"Refund reason for " + payment.reference} value={refundDrafts[payment.reference]?.reason ?? ""} onChange={(event) => setRefundDrafts((current) => ({ ...current, [payment.reference]: { amount: current[payment.reference]?.amount ?? "", reason: event.target.value } }))} placeholder="Reason" className="w-full rounded-lg border border-[#d7dad3] p-2 text-xs" />
+                      <Button variant="secondary" size="sm" onClick={() => { void refund(payment).catch(toastApiError); }}>Request refund</Button>
+                    </div>
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-ink">Open dispute</p>
+                      <textarea aria-label={"Dispute reason for " + payment.reference} value={disputeDrafts[payment.reference] ?? ""} onChange={(event) => setDisputeDrafts((current) => ({ ...current, [payment.reference]: event.target.value }))} maxLength={500} rows={2} placeholder="Explain what seems wrong" className="w-full rounded-lg border border-[#d7dad3] p-2 text-xs" />
+                      <Button variant="secondary" size="sm" onClick={() => { void dispute(payment).catch(toastApiError); }}><ShieldAlert size={14} /> Submit dispute</Button>
+                    </div>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>}
+      </section>
+
+      <section className="mt-8 grid gap-6 xl:grid-cols-2">
+        <div><PageHeading title="Refund history" eyebrow="Refund requests" description="Successful refunds are new compensating ledger postings." />
+          {refundsQuery.isError ? <ApiError message={refundsQuery.error.message} retry={() => { void refundsQuery.refetch(); }} /> : (refundsQuery.data ?? []).length === 0 ? <EmptyState title="No refunds yet" detail="Refund results are recorded here." /> : <div className="rounded-2xl border border-[#dfe1da] bg-white p-3 shadow-soft">{(refundsQuery.data ?? []).map((refund) => <div key={refund.reference} className="flex items-center justify-between gap-3 border-b border-[#eef0ea] p-3 last:border-0"><div><p className="font-mono-ui text-[10px] font-semibold text-ink">{refund.reference}</p><p className="mt-1 text-[10px] text-[#89949b]">{refund.reason}</p></div><div className="text-right"><p className="font-mono-ui text-xs font-semibold text-ink">{formatCustomerMoney(refund.amount)}</p><StatusBadge status={refund.status === "SUCCEEDED" ? "COMPLETED" : "REVERSED"} label={refund.status} /></div></div>)}</div>}
+        </div>
+        <div><PageHeading title="Dispute history" eyebrow="Customer cases" description="Follow each case from open to administrator decision." />
+          {disputesQuery.isError ? <ApiError message={disputesQuery.error.message} retry={() => { void disputesQuery.refetch(); }} /> : (disputesQuery.data ?? []).length === 0 ? <EmptyState title="No disputes yet" detail="Dispute submissions appear here with their status." /> : <div className="rounded-2xl border border-[#dfe1da] bg-white p-3 shadow-soft">{(disputesQuery.data ?? []).map((disputeItem) => <div key={disputeItem.reference} className="border-b border-[#eef0ea] p-3 last:border-0"><div className="flex items-center justify-between gap-3"><p className="font-mono-ui text-[10px] font-semibold text-ink">{disputeItem.reference}</p><StatusBadge status={disputeItem.status === "RESOLVED" ? "COMPLETED" : disputeItem.status === "REJECTED" ? "REVERSED" : "PENDING"} label={disputeItem.status} /></div><p className="mt-1 text-[10px] text-[#71808c]">{disputeItem.paymentReference} · {disputeItem.reason}</p></div>)}</div>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function CustomerDisputesPage() {
+  const query = useQuery({ queryKey: ["fincore", "customer-disputes"], queryFn: getCustomerDisputes, retry: false });
+  return (
+    <div className="animate-in">
+      <PageHeading title="Disputes" eyebrow="Customer support" description="Your cases are stored by FinCore and updated by the operations review workflow." />
+      {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
+        query.data.length === 0 ? <EmptyState title="No disputes" detail="You can raise a dispute from a successful sandbox payment on the Payments page." /> :
+        <div className="space-y-3">{query.data.map((item) => (
+          <article key={item.reference} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+            <div className="flex items-center justify-between gap-3"><p className="font-mono-ui text-xs font-semibold text-ink">{item.reference}</p><StatusBadge status={item.status === "RESOLVED" ? "COMPLETED" : item.status === "REJECTED" ? "REVERSED" : "PENDING"} label={item.status} /></div>
+            <p className="mt-2 text-xs text-[#71808c]">Payment {item.paymentReference}</p>
+            <p className="mt-2 text-sm text-ink">{item.reason}</p>
+            <p className="mt-3 text-[10px] text-[#89949b]">Opened {formatCustomerDate(item.openedAt)} · Updated {formatCustomerDate(item.updatedAt)}</p>
+          </article>
+        ))}</div>}
+    </div>
+  );
+}
+
+function toastApiError(error: unknown) {
+  // The API's error message is already a safe, customer-facing domain message.
+  const message = error instanceof Error ? error.message : "The request could not be completed";
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("fincore:toast", { detail: message }));
 }
