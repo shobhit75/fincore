@@ -110,8 +110,10 @@ All canonical `ledger.*`, `risk.*` and `operations.*` procedures require an auth
 | `operations.reconciliationRun` | query | `{ id }` | Reads matched and exception rows for one run |
 | `operations.reconcileSandbox` | mutation | `{ sourceFileName?, records[] }` | Imports a sandbox settlement batch and stores match/exception results |
 | `operations.simulateSandboxPaymentEvent` | mutation | `{ paymentReference, type }` | Records and processes an HMAC-signed sandbox callback |
-| `operations.outboxDeliveries` | query | none | Lists persistent pending, processing, succeeded and dead-letter deliveries |
-| `operations.retryDeadLetter` | mutation | `{ deliveryId, note }` | Requeues a dead-letter delivery with a mandatory audited reason |
+| `operations.outboxDeliveries` | query | none | Lists persistent in-app notification deliveries |
+| `operations.retryDeadLetter` | mutation | `{ deliveryId, note }` | Requeues a dead-letter notification delivery with a mandatory audited reason |
+| `operations.outboundWebhookDeliveries` | query | none | Lists signed outbound webhook delivery metadata without exposing event payloads, target URLs or signing secrets |
+| `operations.retryOutboundWebhookDeadLetter` | mutation | `{ deliveryId, note }` | Requeues one dead-letter signed webhook delivery and writes an administrator audit event atomically |
 | `operations.auditEvents` | query | none | Lists append-only administrator payment-operations audit events |
 
 ## Customer wallet procedures (tRPC)
@@ -234,12 +236,18 @@ Settlement imports produce `MATCHED` or `EXCEPTIONS` results. Exception codes in
 
 ## Durable outbox worker
 
-The `worker` Compose service is independent of the web API. It dispatches unpublished `outbox_events` into a persistent delivery queue, claims rows with MySQL row locks/leases, creates deduplicated customer notifications and records heartbeats. Failed deliveries back off and retry; after the configured attempt limit they enter `DEAD_LETTER`. Administrators can retry a dead-letter row, but a note is mandatory and recorded in `operations_audit_events`.
+The `worker` Compose service is independent of the web API and is the single dispatcher for both outbox lanes. It dispatches unpublished `outbox_events` into the internal `outbox_deliveries` queue, claims rows with MySQL row locks and worker leases, creates deduplicated customer notifications and records heartbeats. Internal notification failures back off and retry; after the attempt limit they enter `DEAD_LETTER`.
+
+Optional signed external delivery is a second durable projection in `outbox_webhook_deliveries`; it does not create a second process or alter the internal notification queue. It is disabled by default. Set `FINCORE_OUTBOX_ENABLED=true`, `FINCORE_OUTBOX_WEBHOOK_URL` and a 32-byte-or-longer `FINCORE_OUTBOX_SIGNING_SECRET` on the worker. Production targets must use HTTPS. The receiver gets the exact stored JSON payload with a timestamped HMAC-SHA256 signature and stable event ID. Redirects are not followed; 408, 425, 429, 5xx, network failures and timeouts retry with capped exponential backoff; permanent responses and exhausted attempts dead-letter. Only stable error codes are persisted.
+
+The admin tRPC procedures `operations.outboundWebhookDeliveries` and `operations.retryOutboundWebhookDeadLetter` list safe delivery metadata and retry one dead-letter item. A retry requires a reason and records the administrator, prior attempts and prior error in `operations_audit_events` in the same transaction as the state change. Delivery is at-least-once: receiver-side HMAC timestamp verification and deduplication by event ID are mandatory. No event payload, signing key or target URL is exposed in the operations read model.
+
+The opt-in webhook projection is created when unpublished events are dispatched while the feature is enabled. Events already marked published before enabling are not backfilled automatically; enable the feature before the event stream that should be forwarded.
 
 The worker uses at-least-once delivery semantics with idempotent notification inserts. It is not an exactly-once distributed message broker. Notification delivery in this release is to the in-app notifications table; email/SMS/push provider delivery is not configured.
 
 ## Readiness, backup and restore
 
-The canonical app exposes `/api/health` for liveness and `/api/ready` for readiness. Readiness checks MySQL connectivity and migration level and reports pending/dead-letter queue counts and worker heartbeat status.
+The canonical app exposes `/api/health` for liveness and `/api/ready` for readiness. Readiness checks MySQL connectivity and migration level and reports internal and optional webhook pending/dead-letter queue counts, whether the webhook dispatcher is enabled, and the shared worker heartbeat status.
 
 The canonical app provides `scripts/backup-mysql.sh` and `scripts/restore-mysql.sh`. The backup script uses `mysqldump --single-transaction`, OpenSSL AES-256-CBC with PBKDF2 (200,000 iterations), a SHA-256 checksum and a passphrase-derived HMAC-SHA256 sidecar; restores verify both checksum and HMAC before decrypting. Keep the passphrase in a separate protected secret store from the backup files. Restore requires `RESTORE_CONFIRM=YES` and should target a newly created, empty database. `scripts/backup-restore-drill.sh` restores into a separate empty database, compares row counts across customer, ledger, payment, risk, webhook, refund/dispute, reconciliation, outbox and audit tables, and rechecks double-entry integrity. This is an operator-run backup/restore tool and test; off-site retention, scheduled backups, key custody and RPO/RTO certification remain deployment responsibilities.
