@@ -58,6 +58,13 @@ export const appRouter = router({
         return domainError(error);
       }
     }),
+    transfers: customerProcedure.query(async ({ ctx }) => {
+      try {
+        return await persistentLedger.listTransfersForUser(ctx.user.id);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
     balance: customerProcedure.input(z.object({ walletId: z.string().min(1).max(64) })).query(async ({ input, ctx }) => {
       try {
         return await persistentLedger.getWalletBalanceForUser(ctx.user.id, input.walletId);
