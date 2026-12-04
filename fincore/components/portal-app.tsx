@@ -21,6 +21,7 @@ import {
   CustomerTransferForm,
   CustomerBeneficiariesPage,
   CustomerStatementsPage,
+  CustomerSecurityPage,
 } from '@/components/customer-pages';
 import {
   Activity,
