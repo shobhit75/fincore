@@ -64,6 +64,21 @@ it("binds customer wallet operations to the authenticated user, never a client-s
   const rejectBeneficiarySpy = vi.spyOn(persistentLedger, "rejectBeneficiaryRequestForUser").mockResolvedValue({
     requestId: "8", walletId: "wlt_customer_2", status: "REJECTED", alreadyProcessed: false,
   } as never);
+  const recoveryRequestsSpy = vi.spyOn(persistentLedger, "listWalletOwnershipRecoveryRequestsForUser").mockResolvedValue([{
+    requestId: "21", walletId: "wlt_customer_1", previousOwnerUserId: null,
+    previousOwnerName: "Unassigned wallet", requestedByAdminName: "Operations admin",
+    reason: "Approved identity recovery", createdAt: new Date().toISOString(), approvedAt: new Date().toISOString(),
+  }] as never);
+  const ownershipHistorySpy = vi.spyOn(persistentLedger, "listWalletOwnershipEventsForUser").mockResolvedValue([] as never);
+  const confirmOwnershipSpy = vi.spyOn(persistentLedger, "confirmWalletOwnershipRecoveryForUser").mockResolvedValue({
+    requestId: "21", walletId: "wlt_customer_1", userId: 41, completed: true,
+  } as never);
+  const declineOwnershipSpy = vi.spyOn(persistentLedger, "declineWalletOwnershipRecoveryForUser").mockResolvedValue({
+    requestId: "22", walletId: "wlt_customer_2", status: "REJECTED",
+  } as never);
+  const releaseOwnershipSpy = vi.spyOn(persistentLedger, "releaseWalletOwnershipForUser").mockResolvedValue({
+    walletId: "wlt_customer_1", released: true, previousOwnerUserId: 41,
+  } as never);
   const transfersSpy = vi.spyOn(persistentLedger, "listTransfersForUser").mockResolvedValue([transfer] as never);
   const listSpy = vi.spyOn(persistentLedger, "listWalletsForUser").mockResolvedValue([wallet] as never);
   const balanceSpy = vi.spyOn(persistentLedger, "getWalletBalanceForUser").mockResolvedValue(wallet as never);
@@ -77,6 +92,11 @@ it("binds customer wallet operations to the authenticated user, never a client-s
   expect(await caller.wallet.beneficiaryRequests()).toHaveLength(1);
   await caller.wallet.approveBeneficiaryRequest({ requestId: 7 });
   await caller.wallet.rejectBeneficiaryRequest({ requestId: 8 });
+  expect(await caller.wallet.ownershipRecoveryRequests()).toHaveLength(1);
+  expect(await caller.wallet.ownershipHistory()).toEqual([]);
+  await caller.wallet.confirmOwnershipRecovery({ requestId: 21 });
+  await caller.wallet.declineOwnershipRecovery({ requestId: 22, reason: "Not my wallet" });
+  await caller.wallet.releaseOwnership({ walletId: "wlt_customer_1", reason: "Closing empty wallet" });
   expect(await caller.wallet.list()).toEqual([wallet]);
   expect(await caller.wallet.transfers()).toEqual([transfer]);
   expect(await caller.wallet.balance({ walletId: "wlt_customer_1" })).toEqual(wallet);
@@ -101,6 +121,11 @@ it("binds customer wallet operations to the authenticated user, never a client-s
   expect(beneficiaryRequestsSpy).toHaveBeenCalledWith(41);
   expect(acceptBeneficiarySpy).toHaveBeenCalledWith(41, 7);
   expect(rejectBeneficiarySpy).toHaveBeenCalledWith(41, 8);
+  expect(recoveryRequestsSpy).toHaveBeenCalledWith(41);
+  expect(ownershipHistorySpy).toHaveBeenCalledWith(41);
+  expect(confirmOwnershipSpy).toHaveBeenCalledWith(41, 21);
+  expect(declineOwnershipSpy).toHaveBeenCalledWith(41, 22, "Not my wallet");
+  expect(releaseOwnershipSpy).toHaveBeenCalledWith(41, "wlt_customer_1", "Closing empty wallet");
   expect(listSpy).toHaveBeenCalledWith(41);
   expect(transfersSpy).toHaveBeenCalledWith(41);
   expect(balanceSpy).toHaveBeenCalledWith(41, "wlt_customer_1");
@@ -125,6 +150,9 @@ it("rejects anonymous customer wallet access and keeps provisioning admin-only",
   const cron = appRouter.createCaller(context({ id: -1, role: "user" }));
   await expect(administrator.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
   await expect(cron.wallet.list()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(customer.administration.walletOwnership.requestRecovery({
+    walletId: "wlt_someone_else", targetUserId: 42, reason: "Recovery request",
+  })).rejects.toMatchObject({ code: "FORBIDDEN" });
 
   await expect(customer.administration.walletOwnership.assign({
     userId: 42,
