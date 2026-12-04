@@ -143,6 +143,16 @@ jobs:
       - name: Run customer and operator browser journeys
         working-directory: fincore
         run: npm run test:e2e
+      - name: Upload Playwright report and failure traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fincore-playwright-report
+          path: |
+            fincore/playwright-report/
+            fincore/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   identity-security:
     name: Identity API build and Supertest security suite
