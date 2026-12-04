@@ -25,7 +25,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Identity API Zod upgrade and lockfile refresh; `npm audit --audit-level high` passes. Moderate advisories remain documented by npm audit and are not treated as high/critical release blockers.
 - [x] MySQL-backed integration tests for transfer idempotency races, reversal postings, hold lifecycle, Risk/Operations read models and concurrent customer debits (two INR 15 transfers against INR 20: one succeeds, one fails `INSUFFICIENT_FUNDS`, postings stay balanced; PR #40 CI run [47393489714](https://github.com/shobhit75/fincore/actions/runs/47393489714) passed).
 - [x] Add a MySQL insufficient-funds rollback regression that verifies unchanged balances/history and reuse of the same idempotency key after the rejected transaction (CI [47395227698](https://github.com/shobhit75/fincore/actions/runs/47395227698) passed).
-- [ ] Add process-restart persistence proof and database/network fault-injection cases beyond domain-level rejection tests.
+- [x] Add process-restart persistence proof and database/network fault-injection cases beyond domain-level rejection tests (MySQL restart, interrupted InnoDB transaction rollback, app process restart, liveness/readiness outage and recovery; CI [47402373782](https://github.com/shobhit75/fincore/actions/runs/47402373782) passed).
 - [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
 
@@ -120,3 +120,12 @@ The customer transfer balance check now performs current locking reads of ledger
 ## Phase 11 customer REST contract and rollback verification
 
 The OpenAPI test suite now enumerates all 20 customer REST HTTP operations and checks the documented success/authentication/authorization responses, path parameters, transfer `Idempotency-Key` header and request-body schemas for beneficiary creation, transfer, recovery decline and wallet release. The existing Supertest suite covers response envelopes, authentication-derived customer identity, ignored client-supplied identity fields, and validation failures. A MySQL persistence regression forces an insufficient-funds transfer rejection, confirms no balance or transfer-history change, then reuses the same idempotency key with a corrected amount and reverses the resulting transfer to restore both wallet balances. FinCore CI run [47395227698](https://github.com/shobhit75/fincore/actions/runs/47395227698) and dependency security audit [47395227939](https://github.com/shobhit75/fincore/actions/runs/47395227939) passed on commit `f5317a04249732ca0fb01ec51cda0a2857a2745a`. Process-restart persistence and database/network fault injection remain open.
+
+
+## Phase 11 database restart and failure-recovery assurance
+
+The CI reliability harness uses the existing MySQL-backed job database and the restricted runtime account. It writes a uniquely named committed customer row, opens a second transaction and leaves a second row uncommitted, then restarts the MySQL service container. The harness verifies the committed row survives, the uncommitted row is rolled back, and the pre-restart connection is no longer usable. It also exercises the live application process across a MySQL outage and an application-process restart: `/api/health` remains available, `/api/ready` returns 503 while MySQL is unavailable, and readiness recovers after MySQL restarts. The test rows are removed during cleanup.
+
+The database retry policy is covered separately: only explicit `SELECT` and `SHOW` reads are eligible for one retry after selected connection-loss errors. Writes and ambiguous statements are not replayed because the client cannot know whether a lost acknowledgement followed a committed write.
+
+This closes the process/container restart and transaction-interruption test item, but it does not replace a clean install on a fresh Docker host, persistent-volume failure testing, encrypted backup/restore drills, measured RPO/RTO, or production deployment validation. The overall release gate remains closed.
