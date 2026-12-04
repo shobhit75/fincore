@@ -83,6 +83,50 @@
     {
       "key": "sandboxWebhookSecret",
       "value": ""
+    },
+    {
+      "key": "refundAmount",
+      "value": "5.00"
+    },
+    {
+      "key": "refundReason",
+      "value": "Customer requested partial refund"
+    },
+    {
+      "key": "refundIdempotencyKey",
+      "value": "replace-with-unique-refund-key"
+    },
+    {
+      "key": "disputeReason",
+      "value": "Sandbox dispute test"
+    },
+    {
+      "key": "disputeId",
+      "value": ""
+    },
+    {
+      "key": "disputeReviewNote",
+      "value": "Reviewed sandbox evidence"
+    },
+    {
+      "key": "disputeResolutionNote",
+      "value": "Sandbox case resolved after review"
+    },
+    {
+      "key": "notificationId",
+      "value": ""
+    },
+    {
+      "key": "reconciliationRunId",
+      "value": ""
+    },
+    {
+      "key": "outboxDeliveryId",
+      "value": ""
+    },
+    {
+      "key": "deadLetterRetryNote",
+      "value": "Retry after confirming downstream condition is repaired"
     }
   ],
   "item": [
@@ -334,6 +378,100 @@
             },
             "url": "{{baseUrl}}/api/v1/customer/transfers"
           }
+        },
+        {
+          "name": "Request partial sandbox refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{refundIdempotencyKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/customer/payment-intents/{{paymentReference}}/refunds",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"{{refundAmount}}\",\n  \"reason\": \"{{refundReason}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Open dispute for sandbox payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/customer/payment-intents/{{paymentReference}}/disputes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"{{disputeReason}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List my refunds",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/customer/refunds"
+          }
+        },
+        {
+          "name": "List my disputes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/customer/disputes"
+          }
+        },
+        {
+          "name": "List my notifications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/customer/notifications"
+          }
+        },
+        {
+          "name": "Mark notification read",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/customer/notifications/{{notificationId}}/read",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -549,6 +687,230 @@
           }
         ]
       }
+    },
+    {
+      "name": "Payment Operations Admin",
+      "description": "Administrator-only sandbox operations. Uses the sessionToken administrator bearer. Never submit real financial settlement files; the reconciliation adapter accepts simulator exports only.",
+      "item": [
+        {
+          "name": "List sandbox payment intents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/payment-intents"
+          }
+        },
+        {
+          "name": "Simulate signed sandbox success callback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/sandbox/payments/{{paymentReference}}/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"payment.succeeded\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Simulate signed sandbox failed callback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/sandbox/payments/{{paymentReference}}/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"payment.failed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List refund operations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/refunds"
+          }
+        },
+        {
+          "name": "List dispute queue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/disputes"
+          }
+        },
+        {
+          "name": "Read dispute event history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/disputes/{{disputeId}}/events"
+          }
+        },
+        {
+          "name": "Start dispute review",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/disputes/{{disputeId}}/review",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"UNDER_REVIEW\",\n  \"note\": \"{{disputeReviewNote}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Resolve dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/disputes/{{disputeId}}/review",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"RESOLVED\",\n  \"note\": \"{{disputeResolutionNote}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reject dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/disputes/{{disputeId}}/review",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"REJECTED\",\n  \"note\": \"{{disputeResolutionNote}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Import and reconcile sandbox settlement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/reconciliation",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceFileName\": \"sandbox-settlement.json\",\n  \"records\": [\n    {\n      \"externalReference\": \"{{providerPaymentId}}\",\n      \"recordType\": \"PAYMENT\",\n      \"amount\": \"{{paymentAmount}}\",\n      \"currency\": \"INR\",\n      \"status\": \"SETTLED\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List reconciliation runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/reconciliation"
+          }
+        },
+        {
+          "name": "Read reconciliation run",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/reconciliation/{{reconciliationRunId}}"
+          }
+        },
+        {
+          "name": "List outbox deliveries",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/outbox/deliveries"
+          }
+        },
+        {
+          "name": "Retry dead-letter delivery",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/operations/outbox/deliveries/{{outboxDeliveryId}}/retry",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"{{deadLetterRetryNote}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List administrator audit events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/operations/audit"
+          }
+        }
+      ]
     }
   ]
 }
