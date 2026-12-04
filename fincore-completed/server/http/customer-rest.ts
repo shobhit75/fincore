@@ -3,6 +3,8 @@ import { z } from "zod";
 import { LedgerError } from "../ledger";
 import { persistentLedger } from "../persistent-ledger";
 import { sdk } from "../_core/sdk";
+import { getSessionCookieOptions } from "../_core/cookies";
+import { COOKIE_NAME } from "../../shared/const";
 
 export const customerRestRouter = Router();
 
@@ -94,6 +96,13 @@ customerRestRouter.get("/customer/me", endpoint(async (_request, response) => {
     email: user.email ?? null,
     role: "customer" as const,
   };
+}));
+
+// This clears the browser cookie. The current signed JWT is stateless and is not
+// server-revoked; server-side session revocation remains a separate security task.
+customerRestRouter.post("/customer/logout", endpoint(async (request, response) => {
+  response.clearCookie(COOKIE_NAME, getSessionCookieOptions(request));
+  return { signedOut: true };
 }));
 
 customerRestRouter.get("/customer/wallets", endpoint(async (_request, response) => {
