@@ -176,7 +176,8 @@ describe("customer REST API", () => {
       body: JSON.stringify({ amount: "10.00" }),
     });
     expect(created.status).toBe(201);
-    expect(await created.json()).toMatchObject({
+    const createdBody = await created.json();
+    expect(createdBody).toMatchObject({
       data: {
         reference: "pay_customer_91",
         provider: "sandbox",
@@ -185,7 +186,7 @@ describe("customer REST API", () => {
       },
     });
     expect(paymentService.createPaymentIntent).toHaveBeenCalledWith(41, "wlt_customer_1", "10.00", "topup-1");
-    expect(JSON.stringify(await created.json())).not.toContain("ledgerTransactionId");
+    expect(JSON.stringify(createdBody)).not.toContain("ledgerTransactionId");
 
     const listed = await fetch(`${baseUrl}/api/v1/customer/wallets/wlt_customer_1/payment-intents`);
     expect(listed.status).toBe(200);
