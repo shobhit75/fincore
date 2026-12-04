@@ -59,6 +59,30 @@
     {
       "key": "customerIdempotencyKey",
       "value": "replace-with-a-new-customer-transfer-key"
+    },
+    {
+      "key": "paymentAmount",
+      "value": "25.00"
+    },
+    {
+      "key": "paymentIntentIdempotencyKey",
+      "value": "replace-with-a-new-payment-intent-key"
+    },
+    {
+      "key": "paymentReference",
+      "value": ""
+    },
+    {
+      "key": "providerPaymentId",
+      "value": ""
+    },
+    {
+      "key": "webhookEventId",
+      "value": "evt_replace_with_unique_id"
+    },
+    {
+      "key": "sandboxWebhookSecret",
+      "value": ""
     }
   ],
   "item": [
@@ -309,6 +333,166 @@
               "raw": "{\n  \"sourceWalletId\": \"{{customerWalletId}}\",\n  \"destinationWalletId\": \"{{customerBeneficiaryWalletId}}\",\n  \"amount\": \"1.00\",\n  \"reason\": \"Customer REST assurance check\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/customer/transfers"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sandbox Payments",
+      "description": "Educational sandbox-only wallet funding. No actual provider or real money. Before testing the webhook, set sandboxWebhookSecret to the same random secret configured on the app server.",
+      "item": [
+        {
+          "name": "Create sandbox payment intent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{paymentIntentIdempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"{{paymentAmount}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/v1/customer/wallets/{{customerWalletId}}/payment-intents"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('sandbox intent created', function () { pm.response.to.have.status(201); });",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json().data;",
+                  "  pm.environment.set('paymentReference', body.reference);",
+                  "  pm.environment.set('providerPaymentId', body.providerPaymentId);",
+                  "  pm.environment.set('paymentAmount', body.amount);",
+                  "  pm.test('sandbox-only provider response', function () { pm.expect(body.provider).to.eql('sandbox'); pm.expect(body.checkoutReference).to.match(/^sandbox:\\/\\/checkout\\//); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List my sandbox payment intents",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/wallets/{{customerWalletId}}/payment-intents"
+          }
+        },
+        {
+          "name": "Send signed sandbox payment success webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{webhookEventId}}\",\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"payment_id\": \"{{providerPaymentId}}\",\n    \"payment_reference\": \"{{paymentReference}}\",\n    \"amount\": \"{{paymentAmount}}\",\n    \"currency\": \"INR\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/v1/webhooks/sandbox"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('sandboxWebhookSecret');",
+                  "if (!secret || secret.length < 32) throw new Error('Set sandboxWebhookSecret to the same 32+ character value configured on the server.');",
+                  "const timestamp = Math.floor(Date.now() / 1000).toString();",
+                  "const signature = CryptoJS.HmacSHA256(timestamp + '.' + pm.request.body.raw, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Sandbox-Timestamp', value: timestamp });",
+                  "pm.request.headers.upsert({ key: 'X-Sandbox-Signature', value: 'v1=' + signature });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('signed webhook accepted', function () { pm.response.to.have.status(202); });",
+                  "if (pm.response.code === 202) pm.test('payment was posted or deduplicated', function () { pm.expect(pm.response.json().data.processingStatus).to.be.oneOf(['PROCESSED', 'IGNORED']); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replay same success webhook (must not credit twice)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{webhookEventId}}\",\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"payment_id\": \"{{providerPaymentId}}\",\n    \"payment_reference\": \"{{paymentReference}}\",\n    \"amount\": \"{{paymentAmount}}\",\n    \"currency\": \"INR\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/v1/webhooks/sandbox"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('sandboxWebhookSecret');",
+                  "if (!secret || secret.length < 32) throw new Error('Set sandboxWebhookSecret in the local environment.');",
+                  "const timestamp = Math.floor(Date.now() / 1000).toString();",
+                  "const signature = CryptoJS.HmacSHA256(timestamp + '.' + pm.request.body.raw, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Sandbox-Timestamp', value: timestamp });",
+                  "pm.request.headers.upsert({ key: 'X-Sandbox-Signature', value: 'v1=' + signature });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('duplicate webhook is acknowledged', function () { pm.response.to.have.status(202); });",
+                  "if (pm.response.code === 202) pm.test('duplicate inbox event not re-applied', function () { pm.expect(pm.response.json().data.duplicate).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify wallet balance after sandbox top-up",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/customer/wallets/{{customerWalletId}}/balance"
           }
         }
       ]
