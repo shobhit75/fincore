@@ -85,6 +85,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (body as ApiEnvelope<T>).data;
 }
 
+export function signOutCustomer() {
+  return request<{ signedOut: boolean }>("/api/v1/customer/logout", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
 export function getCustomerSession() {
   return request<CustomerSession>("/api/v1/customer/me");
 }
