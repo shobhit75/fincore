@@ -21,6 +21,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 ## Testing
 - [x] Ledger unit tests for balancing, idempotency, holds, reversals and serialized in-memory concurrency.
 - [x] Identity API Supertest security suite.
+- [x] Identity API Zod upgrade and lockfile refresh; `npm audit --audit-level high` passes. Moderate advisories remain documented by npm audit and are not treated as high/critical release blockers.
 - [ ] Add MySQL-backed integration tests for transaction rollback, idempotency races, row locks, reversal replay and restart persistence.
 - [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
