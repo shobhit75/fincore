@@ -82,7 +82,19 @@ try {
   await recipient.page.getByRole("heading", { name: "Your beneficiaries" }).waitFor();
 
   await customer.page.reload({ waitUntil: "domcontentloaded" });
-  await customer.page.getByText("ACTIVE", { exact: true }).waitFor({ timeout: 15_000 });
+  const approvedBeneficiaries = await customer.page.request.get(`${portalUrl}/api/v1/customer/beneficiaries`, {
+    cache: "no-store",
+  });
+  assert.equal(approvedBeneficiaries.status(), 200);
+  const approvedPayload = await approvedBeneficiaries.json();
+  assert.ok(
+    approvedPayload.data.some((beneficiary) =>
+      beneficiary.walletId === state.destinationWalletId && beneficiary.status === "ACTIVE",
+    ),
+    "The recipient approval must persist as ACTIVE for the sender's beneficiary record",
+  );
+  // StatusBadge renders uppercase by CSS, while the DOM text stays lowercase.
+  await customer.page.getByText("active", { exact: true }).waitFor({ timeout: 15_000 });
 
   // A recipient cannot query another customer's source wallet.
   const foreignWalletStatus = await recipient.page.evaluate(async (walletId) => {
