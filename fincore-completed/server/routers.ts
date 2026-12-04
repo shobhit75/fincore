@@ -150,7 +150,8 @@ export const appRouter = router({
     reconciliationRuns: adminProcedure.query(async () => paymentOperations.listReconciliationRuns()),
     reconciliationRun: adminProcedure.input(z.object({ id: z.string().trim().min(1).max(96) })).query(async ({ input }) => paymentOperations.getReconciliationRun(input.id)),
     outboxDeliveries: adminProcedure.query(async () => paymentOperations.listOutboxDeliveries(100)),
-    retryDeadLetter: adminProcedure.input(z.object({ deliveryId: z.string().trim().min(1).max(32) })).mutation(async ({ input }) => paymentOperations.retryDeadLetter(input.deliveryId)),
+    auditEvents: adminProcedure.query(async () => paymentOperations.listAuditEvents(100)),
+    retryDeadLetter: adminProcedure.input(z.object({ deliveryId: z.string().trim().min(1).max(32), note: z.string().trim().min(1).max(1000) })).mutation(async ({ input, ctx }) => paymentOperations.retryDeadLetter(ctx.user.id, input.deliveryId, input.note)),
     reconcileSandbox: adminProcedure.input(z.object({
       sourceFileName: z.string().trim().max(255).optional(),
       records: z.array(z.object({
