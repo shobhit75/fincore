@@ -96,6 +96,10 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
       expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
     } finally {
       try {
+        // The cleanup connection owns no work from the service transactions.
+        // Roll back defensively, then remove only rows belonging to these UUID-
+        // isolated fixtures. Ledger entries are children of both transactions
+        // and accounts, so remove account-linked entries before deleting either.
         await connection.rollback();
         await connection.beginTransaction();
 
@@ -116,6 +120,19 @@ describe.skipIf(!databaseAvailable)("MySQL customer transfer concurrency", () =>
             userId,
             sourceWalletId,
           ]);
+        }
+
+        const [accountRows] = await connection.query<(RowDataPacket & { id: number })[]>(
+          "SELECT id FROM ledger_accounts WHERE wallet_id IN (?, ?)",
+          [sourceWalletId, destinationWalletId],
+        );
+        const accountIds = accountRows.map((account) => Number(account.id));
+        if (accountIds.length > 0) {
+          const accountPlaceholders = accountIds.map(() => "?").join(", ");
+          await connection.execute(
+            `DELETE FROM ledger_entries WHERE account_id IN (${accountPlaceholders})`,
+            accountIds,
+          );
         }
 
         const references = [seedReference, ...(transferReference ? [transferReference] : [])];
