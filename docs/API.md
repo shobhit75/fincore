@@ -28,6 +28,7 @@ Set `baseUrl` to the app base address and `sessionToken` to a valid administrato
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/v1/customer/wallets` | List only the signed-in customer's assigned wallets |
+| GET | `/api/v1/customer/transfers` | List transfers involving the signed-in customer's owned wallets |
 | GET | `/api/v1/customer/wallets/{walletId}/balance` | Read an owned wallet balance |
 | GET | `/api/v1/customer/wallets/{walletId}/statement` | Read an owned wallet statement |
 | GET | `/api/v1/customer/beneficiaries` | List the customer's registered internal-wallet beneficiaries |
@@ -54,6 +55,7 @@ The following endpoints are served by a separate router from the administrator l
 | Method | Path | Authorization and invariant |
 |---|---|---|
 | GET | `/api/v1/customer/wallets` | Lists wallets assigned to the signed-in customer |
+| GET | `/api/v1/customer/transfers` | Lists transfers where the signed-in customer owns the source or destination wallet |
 | GET | `/api/v1/customer/wallets/{walletId}/balance` | Requires a matching persistent wallet owner record |
 | GET | `/api/v1/customer/wallets/{walletId}/statement` | Requires a matching persistent wallet owner record |
 | GET | `/api/v1/customer/beneficiaries` | Lists only the signed-in customer's beneficiaries |
@@ -84,13 +86,14 @@ All canonical `ledger.*`, `risk.assessments` and `operations.snapshot` procedure
 | `risk.assessments` | query | none | Returns up to 100 read-only risk assessments |
 | `operations.snapshot` | query | none | Returns internal transfer, holds, integrity and outbox summary |
 
-## Customer wallet procedures (tRPC only)
+## Customer wallet procedures (tRPC)
 
 Customer procedures require the canonical authenticated session. The customer ID is always taken from the verified server context; clients cannot supply an owner ID.
 
 | Procedure | Type | Input | Purpose |
 |---|---|---|---|
 | `wallet.list` | query | none | Lists only the current user's explicitly assigned wallets with balances |
+| `wallet.transfers` | query | none | Lists transfers where the current user owns the source or destination wallet |
 | `wallet.balance` | query | `{ walletId }` | Reads a wallet only after checking ownership |
 | `wallet.statement` | query | `{ walletId }` | Reads statement lines only after checking ownership |
 | `wallet.beneficiaries` | query | none | Lists the current user's registered internal-wallet beneficiaries |
