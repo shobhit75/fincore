@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { getSqlPool } from "./db";
 import { paymentOperations } from "./payment-operations";
 import { paymentService, type SandboxWebhookEvent } from "./payment-service";
+import { dispatchOutboxBatch, processOutboxDeliveryBatch } from "./outbox-worker";
 import { persistentLedger } from "./persistent-ledger";
 
 const databaseAvailable = Boolean(process.env.DATABASE_URL);
@@ -195,5 +196,15 @@ describe.skipIf(!databaseAvailable)("MySQL payment operations integration", () =
     expect(afterRefund.ledger).not.toBe(beforeRefund.ledger);
     expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
     expect(await paymentOperations.listRefunds(customerId)).toHaveLength(1);
+
+    const dispatched = await dispatchOutboxBatch(200);
+    expect(dispatched).toBeGreaterThanOrEqual(3);
+    const worker = await processOutboxDeliveryBatch(`payment-ops-worker-${suffix}`, 200);
+    expect(worker.claimed).toBeGreaterThanOrEqual(3);
+    expect(worker.deadLettered).toBe(0);
+    const notifications = await paymentOperations.listNotifications(customerId);
+    expect(notifications.some((item) => item.title === "Wallet funded")).toBe(true);
+    expect(notifications.some((item) => item.title === "Refund completed")).toBe(true);
+    expect(notifications.some((item) => item.title === "Dispute received")).toBe(true);
   });
 });
