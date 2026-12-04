@@ -1,0 +1,28 @@
+{
+  "routes": [
+    {"path":"/","title":"FinCore"},
+    {"path":"/dashboard","title":"Dashboard"},
+    {"path":"/wallets","title":"Wallets"},
+    {"path":"/wallets/:id","title":"Wallet detail"},
+    {"path":"/beneficiaries","title":"Beneficiaries"},
+    {"path":"/transfers","title":"Transfers"},
+    {"path":"/transfers/new","title":"New transfer"},
+    {"path":"/transactions","title":"Transactions"},
+    {"path":"/statements","title":"Statements"},
+    {"path":"/disputes","title":"Disputes"},
+    {"path":"/profile","title":"Profile"},
+    {"path":"/security","title":"Security"},
+    {"path":"/auth/login","title":"Sign in"},
+    {"path":"/auth/register","title":"Register"},
+    {"path":"/auth/mfa","title":"MFA challenge"},
+    {"path":"/operations","title":"Operations"},
+    {"path":"/operations/customers","title":"Customers"},
+    {"path":"/operations/transactions","title":"Transaction investigation"},
+    {"path":"/operations/risk","title":"Risk alerts"},
+    {"path":"/operations/disputes","title":"Operations disputes"},
+    {"path":"/operations/reconciliation","title":"Reconciliation"},
+    {"path":"/operations/settlements","title":"Settlements"},
+    {"path":"/operations/audit","title":"Audit log"},
+    {"path":"/operations/reports","title":"Reports"}
+  ]
+}

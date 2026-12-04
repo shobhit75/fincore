@@ -1,0 +1,113 @@
+openapi: 3.1.0
+info:
+  title: FinCore Identity and Core API
+  version: 1.0.0
+  description: Secure educational simulation API for identity, wallets, beneficiaries, and audit evidence.
+servers:
+  - url: /api/v1
+security: []
+tags:
+  - name: Auth
+  - name: Customers
+  - name: Wallets
+  - name: Beneficiaries
+  - name: Operations
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a customer
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RegisterRequest' } } } }
+      responses: { '201': { $ref: '#/components/responses/Success' }, '400': { $ref: '#/components/responses/Error' }, '409': { $ref: '#/components/responses/Error' } }
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate and issue cookie session
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } } } }
+      responses: { '200': { $ref: '#/components/responses/Success' }, '401': { $ref: '#/components/responses/Error' }, '429': { $ref: '#/components/responses/Error' } }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate refresh cookie
+      responses: { '200': { $ref: '#/components/responses/Success' }, '401': { $ref: '#/components/responses/Error' } }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      security: [{ cookieAuth: [] }]
+      summary: Revoke current session
+      responses: { '200': { $ref: '#/components/responses/Success' }, '401': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' } }
+  /auth/mfa/challenge:
+    post:
+      tags: [Auth]
+      security: [{ cookieAuth: [] }]
+      summary: Start MFA simulation
+      responses: { '201': { $ref: '#/components/responses/Success' } }
+  /auth/mfa/verify:
+    post:
+      tags: [Auth]
+      security: [{ cookieAuth: [] }]
+      summary: Verify one-time MFA code
+      responses: { '200': { $ref: '#/components/responses/Success' }, '401': { $ref: '#/components/responses/Error' } }
+  /customers/me:
+    get:
+      tags: [Customers]
+      security: [{ cookieAuth: [] }]
+      summary: Read own profile
+      responses: { '200': { $ref: '#/components/responses/Success' }, '401': { $ref: '#/components/responses/Error' } }
+    patch:
+      tags: [Customers]
+      security: [{ cookieAuth: [] }]
+      summary: Update own profile
+      responses: { '200': { $ref: '#/components/responses/Success' }, '400': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' } }
+  /wallets:
+    get:
+      tags: [Wallets]
+      security: [{ cookieAuth: [] }]
+      summary: List own wallets
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /wallets/{id}:
+    get:
+      tags: [Wallets]
+      security: [{ cookieAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      summary: Read owner wallet details
+      responses: { '200': { $ref: '#/components/responses/Success' }, '404': { $ref: '#/components/responses/Error' } }
+  /wallets/{id}/balance:
+    get:
+      tags: [Wallets]
+      security: [{ cookieAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      summary: Read ledger balance boundary
+      responses: { '200': { $ref: '#/components/responses/Success' }, '404': { $ref: '#/components/responses/Error' } }
+  /beneficiaries:
+    get:
+      tags: [Beneficiaries]
+      security: [{ cookieAuth: [] }]
+      summary: List own beneficiaries
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+    post:
+      tags: [Beneficiaries]
+      security: [{ cookieAuth: [] }]
+      summary: Create beneficiary
+      responses: { '201': { $ref: '#/components/responses/Success' }, '403': { $ref: '#/components/responses/Error' } }
+  /beneficiaries/{id}:
+    get: { tags: [Beneficiaries], security: [{ cookieAuth: [] }], summary: Read own beneficiary, responses: { '200': { $ref: '#/components/responses/Success' }, '404': { $ref: '#/components/responses/Error' } } }
+    patch: { tags: [Beneficiaries], security: [{ cookieAuth: [] }], summary: Update own beneficiary, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    delete: { tags: [Beneficiaries], security: [{ cookieAuth: [] }], summary: Disable beneficiary with confirmation, responses: { '200': { $ref: '#/components/responses/Success' }, '403': { $ref: '#/components/responses/Error' } } }
+  /operations/audit-logs:
+    get:
+      tags: [Operations]
+      security: [{ cookieAuth: [] }]
+      summary: Search append-only audit trail
+      parameters: [{ in: query, name: page, schema: { type: integer, minimum: 1 } }, { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100 } }, { in: query, name: action, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Success' }, '403': { $ref: '#/components/responses/Error' } }
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: fincore_access }
+  schemas:
+    RegisterRequest: { type: object, required: [email, password, fullName, phone], properties: { email: { type: string, format: email }, password: { type: string, minLength: 10 }, fullName: { type: string }, phone: { type: string } } }
+    LoginRequest: { type: object, required: [email, password], properties: { email: { type: string, format: email }, password: { type: string } } }
+    Error: { type: object, required: [success, error], properties: { success: { const: false }, error: { type: object, properties: { code: { type: string }, message: { type: string }, requestId: { type: string } } } } }
+  responses:
+    Success: { description: Successful response, content: { application/json: { schema: { type: object, required: [success, data], properties: { success: { const: true }, data: { type: object } } } } } }
+    Error: { description: Error response, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }

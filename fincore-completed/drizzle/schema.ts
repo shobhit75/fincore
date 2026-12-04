@@ -1,0 +1,135 @@
+import {
+  bigint,
+  decimal,
+  int,
+  mysqlEnum,
+  mysqlTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/mysql-core";
+
+export const users = mysqlTable("users", {
+  id: int("id").autoincrement().primaryKey(),
+  openId: varchar("openId", { length: 64 }).notNull().unique(),
+  name: text("name"),
+  email: varchar("email", { length: 320 }),
+  loginMethod: varchar("loginMethod", { length: 64 }),
+  role: mysqlEnum("role", ["user", "admin"]).default("user").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
+});
+
+export const ledgerAccounts = mysqlTable("ledger_accounts", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  walletId: varchar("wallet_id", { length: 64 }),
+  accountCode: varchar("account_code", { length: 96 }).notNull().unique(),
+  accountType: mysqlEnum("account_type", ["ASSET", "LIABILITY", "REVENUE", "SUSPENSE"]).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull().default("INR"),
+  status: mysqlEnum("status", ["ACTIVE", "FROZEN", "CLOSED"]).notNull().default("ACTIVE"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const ledgerTransactions = mysqlTable("ledger_transactions", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  reference: varchar("reference", { length: 96 }).notNull().unique(),
+  transactionType: varchar("transaction_type", { length: 32 }).notNull(),
+  status: mysqlEnum("status", ["PENDING", "POSTED", "VOIDED"]).notNull().default("PENDING"),
+  currency: varchar("currency", { length: 3 }).notNull().default("INR"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  postedAt: timestamp("posted_at"),
+});
+
+export const ledgerEntries = mysqlTable("ledger_entries", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  transactionId: bigint("transaction_id", { mode: "number" }).notNull(),
+  accountId: bigint("account_id", { mode: "number" }).notNull(),
+  entryType: mysqlEnum("entry_type", ["DEBIT", "CREDIT"]).notNull(),
+  amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const holds = mysqlTable("holds", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  accountId: bigint("account_id", { mode: "number" }).notNull(),
+  amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
+  status: mysqlEnum("status", ["ACTIVE", "CAPTURED", "RELEASED", "EXPIRED"]).notNull().default("ACTIVE"),
+  reason: varchar("reason", { length: 255 }),
+  expiresAt: timestamp("expires_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const transfers = mysqlTable("transfers", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  reference: varchar("reference", { length: 96 }).notNull().unique(),
+  sourceWalletId: varchar("source_wallet_id", { length: 64 }).notNull(),
+  destinationWalletId: varchar("destination_wallet_id", { length: 64 }).notNull(),
+  amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
+  reason: varchar("reason", { length: 255 }),
+  status: mysqlEnum("status", ["PENDING", "PROCESSING", "COMPLETED", "CANCELLED", "REVERSED", "REVERSAL_PENDING"]).notNull().default("PENDING"),
+  ledgerTransactionId: bigint("ledger_transaction_id", { mode: "number" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+});
+
+export const reversals = mysqlTable("reversals", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  transferId: bigint("transfer_id", { mode: "number" }).notNull().unique(),
+  reason: varchar("reason", { length: 255 }).notNull(),
+  status: mysqlEnum("status", ["POSTED", "PENDING_REVIEW"]).notNull().default("POSTED"),
+  ledgerTransactionId: bigint("ledger_transaction_id", { mode: "number" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const settlements = mysqlTable("settlements", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  reference: varchar("reference", { length: 96 }).notNull().unique(),
+  amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
+  status: mysqlEnum("status", ["PENDING", "POSTED", "FAILED"]).notNull().default("PENDING"),
+  ledgerTransactionId: bigint("ledger_transaction_id", { mode: "number" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const statements = mysqlTable("statements", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  walletId: varchar("wallet_id", { length: 64 }).notNull(),
+  periodStart: timestamp("period_start").notNull(),
+  periodEnd: timestamp("period_end").notNull(),
+  openingBalance: decimal("opening_balance", { precision: 20, scale: 4 }).notNull(),
+  closingBalance: decimal("closing_balance", { precision: 20, scale: 4 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const statementItems = mysqlTable("statement_items", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  statementId: bigint("statement_id", { mode: "number" }).notNull(),
+  ledgerTransactionId: bigint("ledger_transaction_id", { mode: "number" }).notNull(),
+  description: varchar("description", { length: 255 }).notNull(),
+  amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
+  balanceAfter: decimal("balance_after", { precision: 20, scale: 4 }).notNull(),
+});
+
+export const idempotencyRecords = mysqlTable("idempotency_records", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  principalId: varchar("principal_id", { length: 96 }).notNull(),
+  key: varchar("key", { length: 255 }).notNull(),
+  requestHash: varchar("request_hash", { length: 128 }).notNull(),
+  status: mysqlEnum("status", ["IN_PROGRESS", "SUCCEEDED", "FAILED"]).notNull().default("IN_PROGRESS"),
+  response: text("response"),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({ principalKey: uniqueIndex("idempotency_principal_key").on(table.principalId, table.key) }));
+
+export const outboxEvents = mysqlTable("outbox_events", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  type: varchar("type", { length: 96 }).notNull(),
+  aggregateId: varchar("aggregate_id", { length: 96 }).notNull(),
+  payload: text("payload").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  publishedAt: timestamp("published_at"),
+});
+
+export type User = typeof users.$inferSelect;
+export type InsertUser = typeof users.$inferInsert;

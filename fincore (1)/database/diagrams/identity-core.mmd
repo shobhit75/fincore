@@ -1,0 +1,13 @@
+erDiagram
+  USERS ||--o{ SESSIONS : owns
+  SESSIONS ||--o{ REFRESH_TOKENS : rotates
+  USERS ||--o{ MFA_CHALLENGES : verifies
+  USERS ||--|| CUSTOMER_PROFILES : has
+  CUSTOMER_PROFILES ||--o{ WALLETS : owns
+  WALLETS ||--|| WALLET_LIMITS : constrained_by
+  CUSTOMER_PROFILES ||--o{ BENEFICIARIES : creates
+  USERS ||--o{ AUDIT_LOGS : acts
+  USERS { uuid id PK string email UNIQUE string password_hash string status }
+  CUSTOMER_PROFILES { uuid id PK uuid user_id FK string full_name string phone }
+  WALLETS { uuid id PK uuid customer_id FK string currency string status }
+  AUDIT_LOGS { uuid id PK uuid actor_id FK string action string request_id json metadata timestamptz created_at }

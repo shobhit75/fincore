@@ -1,0 +1,13 @@
+{
+  "info": { "name": "FinCore Identity & Core API", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+  "variable": [{ "key": "baseUrl", "value": "http://localhost:3000/api/v1" }, { "key": "csrf", "value": "" }],
+  "item": [
+    { "name": "Register", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"new.customer@fincore.test\",\n  \"password\": \"DemoPass123!\",\n  \"fullName\": \"New Customer\",\n  \"phone\": \"+1 415 555 0199\"\n}" }, "url": "{{baseUrl}}/auth/register" } },
+    { "name": "Login", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"jane.park@fincore.test\",\n  \"password\": \"DemoPass123!\"\n}" }, "url": "{{baseUrl}}/auth/login" } },
+    { "name": "My profile", "request": { "method": "GET", "url": "{{baseUrl}}/customers/me" } },
+    { "name": "My wallets", "request": { "method": "GET", "url": "{{baseUrl}}/wallets" } },
+    { "name": "My beneficiaries", "request": { "method": "GET", "url": "{{baseUrl}}/beneficiaries?page=1&limit=20" } },
+    { "name": "Audit logs (operations role)", "request": { "method": "GET", "url": "{{baseUrl}}/operations/audit-logs?page=1&limit=20" } },
+    { "name": "Logout", "request": { "method": "POST", "header": [{ "key": "X-CSRF-Token", "value": "{{csrf}}" }], "url": "{{baseUrl}}/auth/logout" } }
+  ]
+}

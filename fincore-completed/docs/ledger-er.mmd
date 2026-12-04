@@ -1,0 +1,92 @@
+erDiagram
+  LEDGER_ACCOUNTS ||--o{ LEDGER_ENTRIES : posts
+  LEDGER_TRANSACTIONS ||--|{ LEDGER_ENTRIES : contains
+  LEDGER_ACCOUNTS ||--o{ HOLDS : reserves
+  TRANSFERS }o--|| LEDGER_TRANSACTIONS : creates
+  TRANSFERS ||--o| REVERSALS : has
+  SETTLEMENTS }o--o| LEDGER_TRANSACTIONS : posts
+  STATEMENTS ||--|{ STATEMENT_ITEMS : contains
+  LEDGER_TRANSACTIONS ||--o{ STATEMENT_ITEMS : appears_in
+  IDEMPOTENCY_RECORDS }o--|| TRANSFERS : returns
+  OUTBOX_EVENTS }o--|| TRANSFERS : announces
+
+  LEDGER_ACCOUNTS {
+    bigint id PK
+    varchar wallet_id
+    varchar account_code UK
+    enum account_type
+    varchar currency
+    enum status
+  }
+  LEDGER_TRANSACTIONS {
+    bigint id PK
+    varchar reference UK
+    varchar transaction_type
+    enum status
+    varchar currency
+  }
+  LEDGER_ENTRIES {
+    bigint id PK
+    bigint transaction_id FK
+    bigint account_id FK
+    enum entry_type
+    decimal amount
+  }
+  HOLDS {
+    bigint id PK
+    bigint account_id FK
+    decimal amount
+    enum status
+    timestamp expires_at
+  }
+  TRANSFERS {
+    bigint id PK
+    varchar reference UK
+    varchar source_wallet_id
+    varchar destination_wallet_id
+    decimal amount
+    enum status
+    bigint ledger_transaction_id FK
+  }
+  REVERSALS {
+    bigint id PK
+    bigint transfer_id FK,UK
+    varchar reason
+    enum status
+  }
+  SETTLEMENTS {
+    bigint id PK
+    varchar reference UK
+    decimal amount
+    enum status
+  }
+  STATEMENTS {
+    bigint id PK
+    varchar wallet_id
+    timestamp period_start
+    timestamp period_end
+    decimal opening_balance
+    decimal closing_balance
+  }
+  STATEMENT_ITEMS {
+    bigint id PK
+    bigint statement_id FK
+    bigint ledger_transaction_id FK
+    decimal amount
+    decimal balance_after
+  }
+  IDEMPOTENCY_RECORDS {
+    bigint id PK
+    varchar principal_id
+    varchar key
+    varchar request_hash
+    enum status
+    text response
+  }
+  OUTBOX_EVENTS {
+    bigint id PK
+    varchar type
+    varchar aggregate_id
+    text payload
+    timestamp published_at
+  }

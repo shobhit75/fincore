@@ -1,0 +1,7 @@
+{
+  "routes": [
+    { "path": "/", "title": "FinCore Control Room" },
+    { "path": "/api-explorer", "title": "FinCore API Explorer" },
+    { "path": "/security", "title": "FinCore Security Posture" }
+  ]
+}

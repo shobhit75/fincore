@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink: #102033;
+  --ink-soft: #4d5d6e;
+  --canvas: #f7f6f1;
+  --paper: #fffefa;
+  --line: #dedfd9;
+  --lime: #b7f36b;
+  --jade: #3bb98a;
+  --amber: #f4b642;
+  --coral: #f16f64;
+  --blue: #5d88ff;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--canvas); }
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: Arial, Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+::selection { background: var(--lime); color: var(--ink); }
+
+.font-mono-ui {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+.paper-grid {
+  background-image: linear-gradient(to right, rgba(16, 32, 51, 0.035) 1px, transparent 1px), linear-gradient(to bottom, rgba(16, 32, 51, 0.035) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.balance-glow {
+  background: radial-gradient(circle at 78% 30%, rgba(183,243,107,.21), transparent 24%), #102033;
+}
+
+.animate-in {
+  animation: page-in .36s ease-out both;
+}
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.scrollbar-thin::-webkit-scrollbar { height: 6px; width: 6px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: #c8cbc2; border-radius: 999px; }
+
+@media (max-width: 900px) {
+  .paper-grid { background-size: 24px 24px; }
+}

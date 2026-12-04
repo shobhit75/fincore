@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101618" />
+    <meta name="description" content="FinCore identity and core API operations console" />
+    <title>FinCore — Identity Control Room</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="rail">
+        <a class="brand" href="#overview" aria-label="FinCore home">
+          <span class="orbit-mark"><span></span></span>
+          <span class="brand-copy"><b>FIN</b><strong>CORE</strong><small>IDENTITY CONTROL</small></span>
+        </a>
+        <div class="rail-label">Workspace</div>
+        <nav class="nav" id="nav">
+          <button class="nav-item active" data-view="overview"><span class="nav-icon">◒</span><span>Overview</span><kbd>01</kbd></button>
+          <button class="nav-item" data-view="customers"><span class="nav-icon">◎</span><span>Customers</span><kbd>02</kbd></button>
+          <button class="nav-item" data-view="wallets"><span class="nav-icon">▣</span><span>Wallets</span><kbd>03</kbd></button>
+          <button class="nav-item" data-view="beneficiaries"><span class="nav-icon">◇</span><span>Beneficiaries</span><kbd>04</kbd></button>
+          <button class="nav-item" data-view="audit"><span class="nav-icon">≡</span><span>Audit trail</span><kbd>05</kbd></button>
+          <button class="nav-item" data-view="api"><span class="nav-icon">⌘</span><span>API explorer</span><kbd>06</kbd></button>
+          <button class="nav-item" data-view="security"><span class="nav-icon">◈</span><span>Security</span><kbd>07</kbd></button>
+        </nav>
+        <div class="rail-spacer"></div>
+        <div class="environment-card">
+          <span class="live-dot"></span>
+          <div><small>Environment</small><strong>SIMULATION / LIVE</strong></div>
+          <button class="icon-button" title="Environment details">↗</button>
+        </div>
+        <div class="rail-footer"><span>FC / 2.0</span><span>BUILD 041</span></div>
+      </aside>
+
+      <main class="main-canvas">
+        <header class="topbar">
+          <div class="breadcrumb"><span>FinCore</span><i>/</i><strong id="breadcrumb-title">Overview</strong></div>
+          <div class="topbar-actions">
+            <span class="sync-status"><span class="live-dot"></span>API sync <b>42ms</b></span>
+            <button class="icon-button notification" title="Notifications">◌<span></span></button>
+            <div class="profile-chip"><span class="avatar">AM</span><div><b>Ari Morgan</b><small>Operations analyst</small></div><span class="chevron">⌄</span></div>
+          </div>
+        </header>
+
+        <div class="threat-ribbon"><span class="ribbon-icon">!</span><span><b>Educational simulation.</b> No real money moves through this environment. Ledger balances remain read-only until Project 3 is connected.</span><button>View boundary ↗</button></div>
+
+        <section class="view active" id="view-overview">
+          <div class="hero-row"><div><div class="eyebrow">FRIDAY / 04 DEC 2026 / 05:18 UTC</div><h1>Identity is the<br /><em>control plane.</em></h1><p class="lede">A single surface for the people, wallets, permissions, and evidence that keep simulated money movement accountable.</p></div><div class="hero-signal"><div class="signal-ring"><span></span><b>99.9%</b><small>session integrity</small></div><div class="signal-caption"><span class="status-pill mint">● Protected</span><p>All critical identity controls are online.</p></div></div></div>
+          <div class="metric-grid" id="metrics"></div>
+          <div class="content-grid overview-grid"><div class="panel activity-panel"><div class="panel-heading"><div><span class="panel-kicker">SIGNAL FEED</span><h2>Recent activity</h2></div><button class="text-button" data-view-link="audit">Open audit trail <span>↗</span></button></div><div class="activity-list" id="activity-list"></div></div><div class="panel posture-panel"><div class="panel-heading"><div><span class="panel-kicker">CONTROL POSTURE</span><h2>Security pulse</h2></div><span class="status-pill mint">Healthy</span></div><div class="posture-score"><div><span class="score">87</span><span class="score-total">/100</span></div><div class="score-bar"><span></span></div><p>Strong baseline. Two review items are waiting for an operator.</p></div><div class="posture-list"><div><span class="posture-icon mint">✓</span><span>Cookie sessions hardened</span><b>PASS</b></div><div><span class="posture-icon mint">✓</span><span>Refresh rotation enabled</span><b>PASS</b></div><div><span class="posture-icon amber">!</span><span>2 admin role reviews due</span><b class="amber-text">REVIEW</b></div><div><span class="posture-icon mint">✓</span><span>Audit append-only mode</span><b>PASS</b></div></div></div></div>
+          <div class="panel route-strip"><div class="route-title"><span class="panel-kicker">CORE API SURFACE</span><h2>Identity routes</h2></div><div class="route-chips"><span><b class="method post">POST</b>/auth/login</span><span><b class="method post">POST</b>/auth/refresh</span><span><b class="method get">GET</b>/customers/me</span><span><b class="method get">GET</b>/wallets</span><span><b class="method get">GET</b>/operations/audit-logs</span></div><button class="round-arrow" data-view-link="api">↗</button></div>
+        </section>
+
+        <section class="view" id="view-customers"><div class="view-header"><div><div class="eyebrow">DIRECTORY / CUSTOMER PROFILES</div><h1>Customers <em>in scope.</em></h1><p class="lede">Profiles are the ownership boundary for every wallet and beneficiary in the simulation.</p></div><button class="primary-button" id="new-customer-btn">＋ Register customer</button></div><div class="panel table-panel"><div class="table-toolbar"><div class="search-box">⌕<input id="customer-search" placeholder="Search name or email" /></div><span class="table-count" id="customer-count"></span><button class="filter-button">All statuses⌄</button></div><div class="table-scroll"><table><thead><tr><th>Customer</th><th>Role</th><th>MFA</th><th>Status</th><th>Control</th></tr></thead><tbody id="customers-table"></tbody></table></div></div></section>
+        <section class="view" id="view-wallets"><div class="view-header"><div><div class="eyebrow">LEDGER BOUNDARY / WALLET REGISTRY</div><h1>Wallets <em>at a glance.</em></h1><p class="lede">Wallets carry currency, state, limits, and ownership. Balances are intentionally sourced from Project 3.</p></div><span class="status-pill amber">Ledger pending</span></div><div class="wallet-summary" id="wallet-summary"></div><div class="panel table-panel"><div class="table-toolbar"><span class="panel-kicker">WALLET REGISTRY</span><button class="filter-button">Currency: all⌄</button></div><div class="table-scroll"><table><thead><tr><th>Wallet ID</th><th>Owner</th><th>Currency</th><th>Status</th><th>Balance source</th></tr></thead><tbody id="wallets-table"></tbody></table></div></div></section>
+        <section class="view" id="view-beneficiaries"><div class="view-header"><div><div class="eyebrow">DIRECTORY / RECIPIENT CONTROLS</div><h1>Beneficiaries <em>with guardrails.</em></h1><p class="lede">Every recipient change is validated, ownership checked, CSRF protected, and written to the audit trail.</p></div><button class="primary-button">＋ Add beneficiary</button></div><div class="panel table-panel"><div class="table-toolbar"><span class="panel-kicker">ACTIVE RECIPIENTS</span><span class="table-count" id="beneficiary-count"></span></div><div class="table-scroll"><table><thead><tr><th>Beneficiary</th><th>Wallet</th><th>Owner</th><th>Status</th><th>Last changed</th></tr></thead><tbody id="beneficiaries-table"></tbody></table></div></div></section>
+        <section class="view" id="view-audit"><div class="view-header"><div><div class="eyebrow">EVIDENCE / APPEND-ONLY LOGS</div><h1>Audit trail <em>in focus.</em></h1><p class="lede">A durable narrative of authentication, role, wallet state, and beneficiary events.</p></div><span class="status-pill mint">Append-only</span></div><div class="audit-toolbar"><div class="audit-stat"><b id="audit-total">0</b><span>events indexed</span></div><div class="search-box">⌕<input id="audit-search" placeholder="Filter action type" /></div><button class="filter-button">Last 24 hours⌄</button></div><div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>Timestamp</th><th>Action</th><th>Actor</th><th>Target</th><th>Request ID</th></tr></thead><tbody id="audit-table"></tbody></table></div></div></section>
+        <section class="view" id="view-api"><div class="view-header"><div><div class="eyebrow">DEVELOPER SURFACE / OPENAPI 3.1</div><h1>API <em>explorer.</em></h1><p class="lede">Every route is designed to be inspected, replayed, and traced back to a request ID.</p></div><span class="status-pill mint">v1 stable</span></div><div class="api-layout"><div class="panel api-panel"><div class="panel-heading"><div><span class="panel-kicker">ENDPOINT CATALOG</span><h2>Identity & core routes</h2></div><a class="text-button" href="/openapi/openapi.yaml" target="_blank">Open spec ↗</a></div><div id="api-list" class="api-list"></div></div><div class="panel request-panel"><span class="panel-kicker">REQUEST INSPECTOR</span><h2>Trace a request</h2><div class="request-card"><div><span class="method post">POST</span><code>/auth/login</code></div><span class="status-pill amber">Requires CSRF after session</span><pre>{
+  "email": "jane.park@fincore.test",
+  "password": "••••••••••••"
+}</pre><button class="secondary-button" id="try-health">Run health check <span>↗</span></button><div id="health-result" class="health-result"></div></div></div></div></section>
+        <section class="view" id="view-security"><div class="view-header"><div><div class="eyebrow">POLICY / DEFENSE IN DEPTH</div><h1>Security <em>posture.</em></h1><p class="lede">The platform turns identity controls into visible, testable behavior instead of promises.</p></div><button class="secondary-button">Export evidence ↗</button></div><div class="security-grid"><div class="panel control-panel"><div class="panel-heading"><div><span class="panel-kicker">CONTROL MATRIX</span><h2>What is enforced</h2></div></div><div class="control-list"><div><div class="control-number">01</div><div><b>Cookie sessions</b><p>Short-lived access, rotating refresh, secure HTTP-only cookies.</p></div><span class="status-pill mint">Live</span></div><div><div class="control-number">02</div><div><b>Ownership checks</b><p>Cross-customer resources resolve to 404 without disclosure.</p></div><span class="status-pill mint">Live</span></div><div><div class="control-number">03</div><div><b>Step-up confirmation</b><p>Sensitive beneficiary changes require an explicit confirmation header.</p></div><span class="status-pill amber">Guarded</span></div><div><div class="control-number">04</div><div><b>Audit evidence</b><p>Login, MFA, role, wallet, and beneficiary events are recorded.</p></div><span class="status-pill mint">Live</span></div></div></div><div class="panel test-panel"><span class="panel-kicker">ATTACK DEMONSTRATIONS</span><h2>Expected behavior</h2><div class="test-row"><span class="test-icon">↯</span><div><b>Customer opens another wallet</b><small>GET /wallets/:id</small></div><strong>404</strong></div><div class="test-row"><span class="test-icon">↯</span><div><b>Customer calls operations endpoint</b><small>GET /investigations/ping</small></div><strong>403</strong></div><div class="test-row"><span class="test-icon">↯</span><div><b>State change without CSRF</b><small>PATCH /customers/me</small></div><strong>403</strong></div><div class="test-row"><span class="test-icon">↯</span><div><b>Used refresh token replay</b><small>POST /auth/refresh</small></div><strong>401</strong></div></div></div></section>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status"></div>
+    <script src="/app.js"></script>
+  </body>
+</html>

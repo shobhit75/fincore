@@ -1,0 +1,69 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String           @id @default(uuid()) @db.Uuid
+  email             String           @unique
+  passwordHash      String           @map("password_hash")
+  status            String           @default("ACTIVE")
+  failedLoginCount  Int              @default(0) @map("failed_login_count")
+  lockedUntil       DateTime?        @map("locked_until") @db.Timestamptz(6)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  sessions          Session[]
+  profile           CustomerProfile?
+  roles             UserRole[]
+  auditLogs         AuditLog[]
+  @@map("users")
+}
+
+model Session {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  userAgent      String?        @map("user_agent")
+  expiresAt      DateTime       @map("expires_at") @db.Timestamptz(6)
+  revokedAt      DateTime?      @map("revoked_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  user           User           @relation(fields: [userId], references: [id])
+  refreshTokens  RefreshToken[]
+  @@index([userId, expiresAt])
+  @@map("sessions")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  sessionId  String    @map("session_id") @db.Uuid
+  tokenHash  String    @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt     DateTime? @map("used_at") @db.Timestamptz(6)
+  session    Session   @relation(fields: [sessionId], references: [id])
+  @@unique([sessionId, tokenHash])
+  @@map("refresh_tokens")
+}
+
+model Role { id String @id @default(uuid()) @db.Uuid name String @unique }
+model Permission { id String @id @default(uuid()) @db.Uuid code String @unique }
+model RolePermission { roleId String @map("role_id") @db.Uuid permissionId String @map("permission_id") @relation(fields: [roleId], references: [id]) role Role @relation(fields: [roleId], references: [id]) permission Permission @relation(fields: [permissionId], references: [id]) @@id([roleId, permissionId]) @@map("role_permissions") }
+model UserRole { userId String @map("user_id") @db.Uuid roleId String @map("role_id") @relation(fields: [userId], references: [id]) user User @relation(fields: [userId], references: [id]) role Role @relation(fields: [roleId], references: [id]) @@id([userId, roleId]) @@map("user_roles") }
+
+model MfaChallenge {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  verifiedAt DateTime? @map("verified_at") @db.Timestamptz(6)
+  user       User      @relation(fields: [userId], references: [id])
+  @@map("mfa_challenges")
+}
+
+model CustomerProfile { id String @id @default(uuid()) @db.Uuid userId String @unique @map("user_id") @db.Uuid fullName String @map("full_name") phone String mfaEnabled Boolean @default(false) @map("mfa_enabled") user User @relation(fields: [userId], references: [id]) wallets Wallet[] beneficiaries Beneficiary[] @@map("customer_profiles") }
+model Wallet { id String @id @default(uuid()) @db.Uuid customerId String @map("customer_id") @db.Uuid currency String @db.VarChar(3) status String @default("ACTIVE") createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6) customer CustomerProfile @relation(fields: [customerId], references: [id]) limit WalletLimit? beneficiaries Beneficiary[] @@index([customerId]) @@map("wallets") }
+model WalletLimit { walletId String @id @map("wallet_id") @db.Uuid perTransferLimit Decimal @map("per_transfer_limit") @db.Decimal(20,4) dailyLimit Decimal @map("daily_limit") @db.Decimal(20,4) wallet Wallet @relation(fields: [walletId], references: [id]) @@map("wallet_limits") }
+model Beneficiary { id String @id @default(uuid()) @db.Uuid customerId String @map("customer_id") @db.Uuid name String walletId String @map("wallet_id") @db.Uuid status String @default("ACTIVE") createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6) updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6) customer CustomerProfile @relation(fields: [customerId], references: [id]) wallet Wallet @relation(fields: [walletId], references: [id]) @@index([customerId]) @@map("beneficiaries") }
+model AuditLog { id String @id @default(uuid()) @db.Uuid actorId String? @map("actor_id") @db.Uuid action String targetType String @map("target_type") targetId String? @map("target_id") @db.Uuid requestId String @map("request_id") metadata Json createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6) actor User? @relation(fields: [actorId], references: [id]) @@index([createdAt]) @@index([action]) @@map("audit_logs") }
