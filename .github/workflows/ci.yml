@@ -130,6 +130,9 @@ jobs:
       - name: Install customer portal and Playwright dependencies
         working-directory: fincore
         run: npm install --no-audit --no-fund
+      - name: Install pinned Playwright runner
+        working-directory: fincore
+        run: npm install --no-save --package-lock=false playwright@1.65.2
       - name: Install Chromium and operating-system dependencies
         working-directory: fincore
         run: npx playwright install --with-deps chromium
