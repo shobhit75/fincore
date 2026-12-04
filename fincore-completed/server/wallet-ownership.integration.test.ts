@@ -104,6 +104,9 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
       const addedBeneficiary = await persistentLedger.addBeneficiaryForUser(
         userAId, destinationWalletId, "Test recipient",
       );
+      // The destination wallet is independently owned by customer B, so B sees
+      // the transfer as incoming without learning A's internal wallet handle.
+      await persistentLedger.assignWalletOwner(userBId, destinationWalletId);
       expect(addedBeneficiary.alreadyAdded).toBe(false);
       expect(await persistentLedger.addBeneficiaryForUser(
         userAId, destinationWalletId, "Ignored duplicate alias",
@@ -137,10 +140,20 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
         .toBe("3.25");
       expect((await persistentLedger.getStatementForUser(userAId, sourceWalletId)).lines.length)
         .toBeGreaterThan(0);
-      expect((await persistentLedger.listTransfersForUser(userAId)).some((item) => item.id === transfer?.id))
-        .toBe(true);
-      expect((await persistentLedger.listTransfersForUser(userBId)).some((item) => item.id === transfer?.id))
-        .toBe(false);
+      const senderHistory = await persistentLedger.listTransfersForUser(userAId);
+      const recipientHistory = await persistentLedger.listTransfersForUser(userBId);
+      const senderItem = senderHistory.find((item) => item.id === transfer?.id);
+      const recipientItem = recipientHistory.find((item) => item.id === transfer?.id);
+      expect(senderItem).toMatchObject({ direction: "OUTGOING", walletId: sourceWalletId });
+      expect(recipientItem).toMatchObject({ direction: "INCOMING", walletId: destinationWalletId });
+      for (const item of [senderItem, recipientItem]) {
+        expect(item).toBeDefined();
+        expect(item).not.toHaveProperty("sourceWalletId");
+        expect(item).not.toHaveProperty("destinationWalletId");
+        expect(item).not.toHaveProperty("idempotencyKey");
+        expect(item).not.toHaveProperty("ledgerTransactionId");
+        expect(item).not.toHaveProperty("reason");
+      }
 
       const reversed = await persistentLedger.reverseTransfer(transfer.id, "integration test compensation");
       expect(reversed.status).toBe("REVERSED");
