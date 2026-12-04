@@ -2,7 +2,7 @@ name: FinCore CI
 
 on:
   pull_request:
-    branches: [main, "integration/**"]
+    branches: [main, "integration/**", "work/**"]
     paths:
       - "fincore-completed/**"
       - "fincore (1)/**"
