@@ -31,7 +31,11 @@ export const ledgerAccounts = mysqlTable("ledger_accounts", {
   currency: varchar("currency", { length: 3 }).notNull().default("INR"),
   status: mysqlEnum("status", ["ACTIVE", "FROZEN", "CLOSED"]).notNull().default("ACTIVE"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, table => ({
+  // wallet_owners references wallet_id; MySQL requires the referenced key
+  // to be indexed, and migration 0003 already creates this unique index.
+  walletUnique: uniqueIndex("ledger_accounts_wallet_unique").on(table.walletId),
+}));
 
 export const walletOwners = mysqlTable("wallet_owners", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
