@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import mysql, { type Pool } from "mysql2/promise";
+import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
@@ -135,7 +135,119 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+export type CreateAuthSessionInput = {
+  sessionId: string;
+  userId: number;
+  tokenHash: string;
+  issuedAt: Date;
+  expiresAt: Date;
+};
+
+/** Persist a signed session before its token is sent to a browser. */
+export async function createAuthSession(session: CreateAuthSessionInput): Promise<void> {
+  if (!Number.isSafeInteger(session.userId) || session.userId < 1) {
+    throw new Error("A valid database user is required for a persistent session");
+  }
+  if (!/^[a-f0-9]{64}$/.test(session.tokenHash)) {
+    throw new Error("Session token hash must be a SHA-256 hex digest");
+  }
+  if (session.expiresAt.getTime() <= session.issuedAt.getTime()) {
+    throw new Error("Session expiry must be later than session issuance");
+  }
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing to issue an untracked session");
+  await pool.execute(
+    "INSERT INTO auth_sessions (session_id, user_id, token_hash, issued_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+    [session.sessionId, session.userId, session.tokenHash, session.issuedAt, session.expiresAt],
+  );
+}
+
+/** Match session ID, account owner, exact token hash, expiry and revocation state. */
+export async function isAuthSessionActive(
+  sessionId: string,
+  userId: number,
+  tokenHash: string,
+  now = new Date(),
+): Promise<boolean> {
+  if (!/^[a-f0-9]{64}$/.test(tokenHash)) return false;
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing session authentication");
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    "SELECT id FROM auth_sessions WHERE session_id = ? AND user_id = ? AND token_hash = ? AND revoked_at IS NULL AND expires_at > ? LIMIT 1",
+    [sessionId, userId, tokenHash, now],
+  );
+  return rows.length === 1;
+}
+
+/** Revoke only the exact active session presented by its owner. */
+export async function revokeAuthSession(input: {
+  sessionId: string;
+  userId: number;
+  tokenHash: string;
+  revokedAt?: Date;
+}): Promise<boolean> {
+  if (!/^[a-f0-9]{64}$/.test(input.tokenHash)) {
+    throw new Error("Session token hash must be a SHA-256 hex digest");
+  }
+  const revokedAt = input.revokedAt ?? new Date();
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing to claim logout succeeded");
+  const [result] = await pool.execute<ResultSetHeader>(
+    "UPDATE auth_sessions SET revoked_at = ?, revocation_reason = 'LOGOUT' WHERE session_id = ? AND user_id = ? AND token_hash = ? AND revoked_at IS NULL AND expires_at > ?",
+    [revokedAt, input.sessionId, input.userId, input.tokenHash, revokedAt],
+  );
+  return result.affectedRows > 0;
+}
+
+export type ActiveAuthSession = {
+  sessionId: string;
+  issuedAt: Date;
+  expiresAt: Date;
+};
+
+/** List at most 25 active sessions for one customer; never return token hashes. */
+export async function listActiveAuthSessionsForUser(
+  userId: number,
+  now = new Date(),
+): Promise<ActiveAuthSession[]> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing session inventory");
+  const [rows] = await pool.execute<(RowDataPacket & ActiveAuthSession)[]>(
+    "SELECT session_id AS sessionId, issued_at AS issuedAt, expires_at AS expiresAt FROM auth_sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY issued_at DESC LIMIT 25",
+    [userId, now],
+  );
+  return rows;
+}
+
+/** Missing, expired, already-revoked and foreign sessions all return false. */
+export async function revokeAuthSessionForUser(
+  userId: number,
+  sessionId: string,
+  revokedAt = new Date(),
+): Promise<boolean> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing session revocation");
+  const [result] = await pool.execute<ResultSetHeader>(
+    "UPDATE auth_sessions SET revoked_at = ?, revocation_reason = 'REVOKED_BY_USER' WHERE user_id = ? AND session_id = ? AND revoked_at IS NULL AND expires_at > ?",
+    [revokedAt, userId, sessionId, revokedAt],
+  );
+  return result.affectedRows > 0;
+}
+
+/** Revoke all other active sessions without terminating the current request session. */
+export async function revokeOtherAuthSessionsForUser(
+  userId: number,
+  currentSessionId: string,
+  revokedAt = new Date(),
+): Promise<number> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing session revocation");
+  const [result] = await pool.execute<ResultSetHeader>(
+    "UPDATE auth_sessions SET revoked_at = ?, revocation_reason = 'REVOKED_BY_USER' WHERE user_id = ? AND session_id <> ? AND revoked_at IS NULL AND expires_at > ?",
+    [revokedAt, userId, currentSessionId, revokedAt],
+  );
+  return result.affectedRows;
+}
 
 /** Raw pool access for explicit, multi-statement ledger transactions. */
 export async function getSqlPool(): Promise<Pool | null> {
