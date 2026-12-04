@@ -60,4 +60,30 @@ describe.skipIf(!databaseAvailable)("MySQL persistent ledger integration", () =>
     await persistentLedger.reverseTransfer(first.id, "concurrency test compensation");
     expect((await persistentLedger.integrity()).balancedTransactions).toBe(true);
   });
+  it("lists, reserves, and releases persistent wallet holds", async () => {
+    const walletId = "wlt_anna";
+    const before = await persistentLedger.getWalletBalance(walletId);
+    const hold = await persistentLedger.createHold(walletId, "0.0100", "hold integration test");
+    expect(hold.status).toBe("ACTIVE");
+
+    const listed = await persistentLedger.listHolds();
+    expect(listed).toContainEqual(expect.objectContaining({
+      id: hold.id,
+      walletId,
+      amount: "0.01",
+      status: "ACTIVE",
+      reason: "hold integration test",
+    }));
+
+    const reserved = await persistentLedger.getWalletBalance(walletId);
+    expect(Number(reserved.held) - Number(before.held)).toBeCloseTo(0.01, 4);
+    expect(Number(before.available) - Number(reserved.available)).toBeCloseTo(0.01, 4);
+
+    await persistentLedger.releaseHold(hold.id);
+    const released = await persistentLedger.getWalletBalance(walletId);
+    expect(released.held).toBe(before.held);
+    expect(released.available).toBe(before.available);
+    expect((await persistentLedger.listHolds()).find((item) => item.id === hold.id)?.status).toBe("RELEASED");
+  });
+
 });
