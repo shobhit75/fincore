@@ -57,7 +57,10 @@ The following endpoints are served by a separate router from the administrator l
 | Method | Path | Authorization and invariant |
 |---|---|---|
 | GET | `/api/v1/customer/me` | Returns the authenticated customer's ID, display name, email and customer role; does not expose OAuth subject/session claims |
-| POST | `/api/v1/customer/logout` | Persists the JWT JTI in MySQL before clearing the HTTP-only cookie; subsequent use of that token is rejected |
+| POST | `/api/v1/customer/logout` | Revokes the exact active session row for the authenticated user and token hash before clearing the HTTP-only cookie |
+| GET | `/api/v1/customer/sessions` | Lists at most 25 active sessions owned by the authenticated customer; marks the caller's current session and never returns token hashes |
+| POST | `/api/v1/customer/sessions/{sessionId}/revoke` | Revokes one other session only when it belongs to the authenticated customer; current session cannot be revoked through this route |
+| POST | `/api/v1/customer/sessions/revoke-others` | Revokes every other active session for the authenticated customer while preserving the caller's current session |
 | GET | `/api/v1/customer/wallets` | Lists wallets assigned to the signed-in customer |
 | GET | `/api/v1/customer/transfers` | Lists only a minimal transaction summary for transfers involving the signed-in customer's wallet; returns direction and the customer's own wallet handle, not the counterparty wallet ID, ledger transaction ID, free-form reason, or idempotency key |
 | GET | `/api/v1/customer/wallets/{walletId}/balance` | Requires a matching persistent wallet owner record |
@@ -66,7 +69,9 @@ The following endpoints are served by a separate router from the administrator l
 | POST | `/api/v1/customer/beneficiaries` | Registers an active internal wallet; cannot register one's own wallet |
 | POST | `/api/v1/customer/transfers` | Requires source ownership, destination beneficiary registration, and `Idempotency-Key`; responds only with transfer ID, reference, amount and status |
 
-The `/customer/me` endpoint returns only a minimal profile projection. The `/customer/logout` endpoint clears the browser cookie and inserts the token JTI into the MySQL `session_revocations` denylist. Subsequent requests with that token fail closed; the revocation row is retained through token expiry. The background worker removes expired revocation rows in bounded batches after the token is already invalid by its expiry claim.
+The `/customer/me` endpoint returns only a minimal profile projection. Interactive OAuth logins create a `auth_sessions` row before the HTTP-only cookie is issued. The row binds the random JWT JTI to the owning database user, SHA-256 hash of the exact token, issuance time and expiry. Every customer request validates that tuple against an unrevoked, unexpired row; database failures fail closed. The older `session_revocations` table remains as a compatibility denylist for previously revoked tokens.
+
+The `/customer/sessions` endpoint returns no token or token hash. The current session is identified by comparing the verified request JTI with the user's own active registry rows. Single-session and revoke-others actions are owner-scoped in SQL; the caller cannot revoke its own current request session through these routes. A new browser login is required for legacy stateless sessions that have no matching `auth_sessions` row.
 
 The customer transfer-create response is also privacy-limited: it does not return source/destination wallet IDs, ledger transaction IDs, idempotency keys or the free-form reason.
 

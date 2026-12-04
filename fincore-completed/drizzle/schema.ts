@@ -231,6 +231,26 @@ export const sessionRevocations = mysqlTable("session_revocations", {
   expiry: index("session_revocations_expiry_idx").on(table.expiresAt),
 }));
 
+/**
+ * Exact issued browser sessions. Only SHA-256 token hashes are stored; the
+ * signed bearer token is never persisted. Revocation is scoped to the owner.
+ */
+export const authSessions = mysqlTable("auth_sessions", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  sessionId: varchar("session_id", { length: 64 }).notNull(),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  issuedAt: timestamp("issued_at").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  revokedAt: timestamp("revoked_at"),
+  revocationReason: varchar("revocation_reason", { length: 32 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  sessionIdUnique: uniqueIndex("auth_sessions_session_id_unique").on(table.sessionId),
+  tokenHashUnique: uniqueIndex("auth_sessions_token_hash_unique").on(table.tokenHash),
+  userStatusLookup: index("auth_sessions_user_status_idx").on(table.userId, table.revokedAt, table.expiresAt),
+}));
+
 export const refunds = mysqlTable("refunds", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
   reference: varchar("reference", { length: 96 }).notNull().unique(),

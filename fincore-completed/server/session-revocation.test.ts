@@ -2,13 +2,26 @@ import type { Request } from "express";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { COOKIE_NAME } from "../shared/const";
 
-const { executeMock, getSqlPoolMock } = vi.hoisted(() => ({
+const {
+  executeMock,
+  getSqlPoolMock,
+  createAuthSessionMock,
+  revokeAuthSessionMock,
+} = vi.hoisted(() => ({
   executeMock: vi.fn(),
   getSqlPoolMock: vi.fn(),
+  createAuthSessionMock: vi.fn().mockResolvedValue(undefined),
+  revokeAuthSessionMock: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock("./db", () => ({
   getSqlPool: getSqlPoolMock,
+  createAuthSession: createAuthSessionMock,
+  revokeAuthSession: revokeAuthSessionMock,
+  isAuthSessionActive: vi.fn(),
+  listActiveAuthSessionsForUser: vi.fn(),
+  revokeAuthSessionForUser: vi.fn(),
+  revokeOtherAuthSessionsForUser: vi.fn(),
   getUserByOpenId: vi.fn(),
   upsertUser: vi.fn(),
 }));
@@ -23,22 +36,27 @@ describe("persistent session revocation", () => {
     getSqlPoolMock.mockResolvedValue({ execute: executeMock } as never);
   });
 
-  it("issues an app session with a revocation identifier and stores it on logout", async () => {
-    const token = await sdk.createSessionToken("session-user", { name: "Test User" });
+  it("stores the exact token hash and owner before issuing a persistent session", async () => {
+    const token = await sdk.createPersistentSessionToken("session-user", 42, { name: "Test User" });
     const claims = await sdk.verifySession(token);
     expect(claims).toMatchObject({ openId: "session-user" });
     expect(claims?.jti).toMatch(/^[0-9a-f-]{36}$/);
     expect(claims?.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    expect(createAuthSessionMock).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: claims?.jti,
+      userId: 42,
+      tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }));
 
-    executeMock.mockResolvedValueOnce([{ affectedRows: 1 }, []]);
     const request = {
       headers: { cookie: `${COOKIE_NAME}=${token}` },
     } as Request;
-    await expect(sdk.revokeSession(request)).resolves.toBe(true);
-    expect(executeMock).toHaveBeenCalledWith(
-      expect.stringContaining("INSERT INTO session_revocations"),
-      [claims?.jti, "session-user", claims?.expiresAt],
-    );
+    await expect(sdk.revokeRequestSession(request, 42)).resolves.toBe(true);
+    expect(revokeAuthSessionMock).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: claims?.jti,
+      userId: 42,
+      tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }));
   });
 
   it("rejects a token whose jti is present in the revocation table", async () => {

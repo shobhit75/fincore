@@ -13,6 +13,9 @@ describe("API documentation artifacts", () => {
     expect(spec.paths["/v1/operations/payment-intents"].get).toBeDefined();
     expect(spec.paths["/v1/customer/payment-intents/{reference}/refunds"].post).toBeDefined();
     expect(spec.paths["/v1/customer/payment-intents/{reference}/disputes"].post).toBeDefined();
+    expect(spec.paths["/v1/customer/sessions"].get).toBeDefined();
+    expect(spec.paths["/v1/customer/sessions/{sessionId}/revoke"].post).toBeDefined();
+    expect(spec.paths["/v1/customer/sessions/revoke-others"].post).toBeDefined();
     expect(spec.paths["/v1/operations/reconciliation"].post).toBeDefined();
     expect(spec.paths["/v1/operations/outbox/deliveries/{id}/retry"].post).toBeDefined();
     expect(spec.paths["/v1/operations/audit"].get).toBeDefined();

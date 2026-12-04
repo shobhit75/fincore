@@ -679,7 +679,7 @@
           "Customer"
         ],
         "summary": "Clear the browser customer session cookie",
-        "description": "Clears the HTTP-only browser cookie. The current stateless signed JWT is not server-revoked; a copied token remains usable until expiry.",
+        "description": "Revokes the exact persistent session matched by the authenticated user, JWT JTI and SHA-256 token hash before clearing the HTTP-only cookie.",
         "responses": {
           "200": {
             "description": "Successful operation; response data is in the data property.",
@@ -1822,6 +1822,116 @@
           }
         }
       }
+    },
+    "/v1/customer/sessions": {
+      "get": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "List active customer sessions",
+        "description": "Lists only active sessions owned by the authenticated customer. The current request is marked; token values and hashes are never returned.",
+        "responses": {
+          "200": {
+            "description": "Active sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAuthSessionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/sessions/{sessionId}/revoke": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Revoke one other customer session",
+        "description": "Revokes one unexpired session owned by the authenticated customer. The current request session cannot be revoked through this endpoint; use customer logout for the current session.",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Revocation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAuthSessionRevoked"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/sessions/revoke-others": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Revoke all other customer sessions",
+        "description": "Revokes every other active session owned by the authenticated customer while preserving the current request session. Owner and current-session identifiers are derived server-side.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Number of sessions revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOtherSessionsRevoked"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2224,6 +2334,97 @@
         "required": [
           "decision",
           "note"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerAuthSession": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Opaque session registry ID; not a bearer credential."
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sessionId",
+          "issuedAt",
+          "expiresAt",
+          "isCurrent"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerAuthSessionList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerAuthSession"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerAuthSessionRevoked": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sessionId",
+              "revoked"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerOtherSessionsRevoked": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "revokedCount": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "revokedCount"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
         ],
         "additionalProperties": false
       }

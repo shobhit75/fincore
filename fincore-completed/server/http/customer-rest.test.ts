@@ -3,7 +3,13 @@ import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../_core/sdk", () => ({
-  sdk: { authenticateRequest: vi.fn(), revokeSession: vi.fn().mockResolvedValue(true) },
+  sdk: {
+    authenticateRequest: vi.fn(),
+    revokeRequestSession: vi.fn().mockResolvedValue(true),
+    listRequestSessions: vi.fn(),
+    revokeOtherRequestSession: vi.fn(),
+    revokeAllOtherRequestSessions: vi.fn(),
+  },
 }));
 vi.mock("../payment-operations", () => ({
   paymentOperations: {
@@ -62,6 +68,13 @@ describe("customer REST API", () => {
       id: 41, role: "user", name: "Aarav Mehta", email: "aarav@example.test",
       openId: "private-oauth-subject",
     } as never);
+    vi.mocked(sdk.revokeRequestSession).mockResolvedValue(true);
+    vi.mocked(sdk.listRequestSessions).mockResolvedValue([
+      { sessionId: "11111111-1111-4111-8111-111111111111", issuedAt: new Date("2026-12-04T09:00:00.000Z"), expiresAt: new Date("2027-12-04T09:00:00.000Z"), isCurrent: true },
+      { sessionId: "22222222-2222-4222-8222-222222222222", issuedAt: new Date("2026-12-03T09:00:00.000Z"), expiresAt: new Date("2027-12-03T09:00:00.000Z"), isCurrent: false },
+    ] as never);
+    vi.mocked(sdk.revokeOtherRequestSession).mockResolvedValue(true);
+    vi.mocked(sdk.revokeAllOtherRequestSessions).mockResolvedValue(2);
     vi.mocked(persistentLedger.listTransfersForUser).mockResolvedValue([{
       id: "1",
       reference: "trf_customer_1",
@@ -152,16 +165,52 @@ describe("customer REST API", () => {
     const response = await fetch(`${baseUrl}/api/v1/customer/logout`, { method: "POST" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: { signedOut: true, revoked: true } });
-    expect(sdk.revokeSession).toHaveBeenCalledTimes(1);
+    expect(sdk.revokeRequestSession).toHaveBeenCalledTimes(1);
     expect(response.headers.get("set-cookie")).toContain("webdev_app_session=");
     expect(response.headers.get("set-cookie")).toContain("Expires=");
   });
 
   it("does not clear the browser cookie when persistent logout revocation fails", async () => {
-    vi.mocked(sdk.revokeSession).mockRejectedValueOnce(new Error("revocation database unavailable"));
+    vi.mocked(sdk.revokeRequestSession).mockRejectedValueOnce(new Error("revocation database unavailable"));
     const response = await fetch(`${baseUrl}/api/v1/customer/logout`, { method: "POST" });
     expect(response.status).toBe(500);
     expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("lists only the authenticated customer's active sessions and marks the current session", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/customer/sessions`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data).toHaveLength(2);
+    expect(body.data[0]).toMatchObject({ sessionId: "11111111-1111-4111-8111-111111111111", isCurrent: true });
+    expect(body.data[1]).toMatchObject({ sessionId: "22222222-2222-4222-8222-222222222222", isCurrent: false });
+    expect(JSON.stringify(body)).not.toContain("tokenHash");
+    expect(sdk.listRequestSessions).toHaveBeenCalledWith(expect.any(Object), 41);
+  });
+
+  it("revokes one other session through an owner-scoped endpoint", async () => {
+    const sessionId = "22222222-2222-4222-8222-222222222222";
+    const response = await fetch(`${baseUrl}/api/v1/customer/sessions/${sessionId}/revoke`, { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { sessionId, revoked: true } });
+    expect(sdk.revokeOtherRequestSession).toHaveBeenCalledWith(expect.any(Object), 41, sessionId);
+  });
+
+  it("rejects malformed session IDs before attempting revocation", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/customer/sessions/not-a-uuid/revoke`, { method: "POST" });
+    expect(response.status).toBe(400);
+    expect(sdk.revokeOtherRequestSession).not.toHaveBeenCalled();
+  });
+
+  it("revokes all other sessions without trusting caller-supplied identity or current-session fields", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/customer/sessions/revoke-others`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: 999, currentSessionId: "attacker-controlled" }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { revokedCount: 2 } });
+    expect(sdk.revokeAllOtherRequestSessions).toHaveBeenCalledWith(expect.any(Object), 41);
   });
 
   it("passes administrator ledger routes through the customer router to the admin router", async () => {

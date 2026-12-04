@@ -5,6 +5,13 @@ export type CustomerSession = {
   role: "customer";
 };
 
+export type CustomerAuthSession = {
+  sessionId: string;
+  issuedAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+};
+
 export type CustomerWallet = {
   walletId: string;
   status: string;
@@ -156,6 +163,24 @@ export function signOutCustomer() {
 
 export function getCustomerSession() {
   return request<CustomerSession>("/api/v1/customer/me");
+}
+
+export function getCustomerAuthSessions() {
+  return request<CustomerAuthSession[]>("/api/v1/customer/sessions");
+}
+
+export function revokeCustomerAuthSession(sessionId: string) {
+  return request<{ sessionId: string; revoked: boolean }>(
+    `/api/v1/customer/sessions/${encodeURIComponent(sessionId)}/revoke`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+}
+
+export function revokeOtherCustomerAuthSessions() {
+  return request<{ revokedCount: number }>("/api/v1/customer/sessions/revoke-others", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }
 
 export function getCustomerWallets() {

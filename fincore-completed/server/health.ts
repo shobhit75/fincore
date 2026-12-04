@@ -1,7 +1,8 @@
 import type { RowDataPacket } from "mysql2/promise";
 import { getSqlPool } from "./db";
 
-const EXPECTED_MIGRATION_EPOCH_MS = 1796391802000;
+// Migration 0009 adds the persistent customer session registry required by authenticated customer requests.
+const EXPECTED_MIGRATION_EPOCH_MS = 1796414400000;
 
 export type ReadinessResult = {
   ready: boolean;

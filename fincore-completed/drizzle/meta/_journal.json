@@ -64,6 +64,13 @@
       "when": 1796391802000,
       "tag": "0008_payment_operations_and_workers",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1796414400000,
+      "tag": "0009_auth_sessions",
+      "breakpoints": true
     }
   ]
 }

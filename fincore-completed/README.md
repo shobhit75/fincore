@@ -15,3 +15,10 @@ Start with the Webdev skill's default-template guide. Platform login, storage, p
 `server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
 
 Platform configuration is readable and editable through `webdev.config`. Default settings are initial values, not enforced constraints. The agent may modify the files, commands and configuration or follow the flexible guide for another stack.
+
+
+## Customer session security
+
+Interactive OAuth login writes a row to `auth_sessions` before the HTTP-only cookie is issued. Migration `0009_auth_sessions.sql` stores the session JTI, database owner, SHA-256 hash of the exact signed token, issue/expiry timestamps and revocation state. The token itself is never stored. Customer API requests fail closed when the matching registry row is missing, expired, revoked, owned by a different user or bound to a different token hash.
+
+The customer portal's Security & sessions screen lists up to 25 active sessions for the signed-in account, lets the customer revoke one other session, and can revoke all other sessions while preserving the current request. It does not claim to identify a device, IP address or location because this application does not collect that telemetry. Existing stateless browser sessions from before migration 0009 must sign in again to obtain a registered session.

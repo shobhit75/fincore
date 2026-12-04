@@ -53,7 +53,7 @@ Status reflects the consolidated canonical implementation. A checked item means 
 ## Functional integration
 - [x] Canonical operator UI calls ledger procedures for financial reads and mutations.
 - [x] Connect the customer portal to the canonical customer session and wallet REST APIs through its same-origin BFF and ownership checks.
-- [x] Canonical application user roles are MySQL-backed; app JWT sessions use persistent JTI revocation; administrator operations and dispute actions are audit-persisted. The separate legacy Project 2 prototype still has its own process-memory store and is not the canonical identity provider.
+- [x] Canonical customer sessions are bound to MySQL registry rows by owner, JTI and SHA-256 token hash; customer session inventory, single-session revocation and revoke-others preserve the current request session. Administrator operations and dispute actions are audit-persisted. The separate legacy Project 2 prototype still has its own process-memory store and is not the canonical identity provider.
 - [x] Add the persistent one-owner-per-wallet schema and migration.
 - [x] Add explicit administrator-only wallet ownership provisioning.
 - [x] Add authenticated customer tRPC wallet list, balance and statement procedures with owner checks.
@@ -64,10 +64,15 @@ Status reflects the consolidated canonical implementation. A checked item means 
 - [x] Reject administrator and cron identities from customer REST and customer tRPC routes.
 - [x] Execute and retain GitHub Actions evidence for the Phase 2 MySQL migration, authorization integration tests, typecheck, production build and container build.
 - [x] Serialize canonical ledger seed initialization across independent DB clients with a MySQL advisory lock after CI exposed a real multi-worker race.
-- [x] Add stale-session revocation tests and customer ownership/transfer concurrency integration coverage. Real-world recipient verification and ownership recovery workflows are intentionally not simulated as bank-grade identity proof.
+- [x] Add persistent-session replay, token-hash, ownership-isolation, single-session and revoke-others integration tests, plus customer REST coverage for session inventory and revocation. Real-world recipient verification and ownership recovery workflows are intentionally not simulated as bank-grade identity proof.
 - [x] Integrate risk, sandbox webhook, refund, dispute, settlement reconciliation, notifications and outbox lifecycle on shared persisted MySQL data.
 - [x] Add sandbox provider adapter, verified inbound webhook, persistent inbox, transactional outbox dispatcher and standalone worker.
 
 ## Release gate
 
 The canonical educational application now has persistent customer/operations workflows, a double-entry ledger, sandbox payment lifecycle, signed webhook processing, refund/dispute records, reconciliation exceptions, a durable notification outbox, session revocation, readiness, and an encrypted backup/restore drill. It is **not a production financial service**: real PSP/acquirer and bank integration, merchant settlement credentials, PCI scope, independent security review, off-site backup custody/retention, formal RPO/RTO, deployment monitoring/alerts, and repository branch-protection controls require external configuration and verification. Do not process real money.
+
+
+## Phase 10 persistent customer session registry
+
+Migration `0009_auth_sessions.sql` adds a persistent session registry without reusing the main branch's existing payment and operations migration numbers. Interactive OAuth login now stores a SHA-256 hash of the exact signed JWT, the owning user, JTI, issue time and expiry before setting the cookie. The API rejects browser sessions absent from this registry. Customers can list their own active sessions, revoke one other session, or revoke all other sessions while preserving the current request session. The registry intentionally does not infer device, IP or location identity.

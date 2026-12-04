@@ -11,6 +11,7 @@ import { paymentOperations } from "../payment-operations";
 export const customerRestRouter = Router();
 
 const walletIdSchema = z.string().trim().min(1).max(64);
+const sessionIdSchema = z.string().uuid();
 const paymentIntentSchema = z.object({
   amount: z.string().trim().min(1).max(32),
 }).strict();
@@ -111,12 +112,31 @@ customerRestRouter.get("/customer/me", endpoint(async (_request, response) => {
   };
 }));
 
-// Revoke the session durably first. If MySQL is unavailable, fail without clearing
-// the only browser token so the client can retry the revocation request.
+// Revoke the exact persistent session before clearing the browser cookie.
 customerRestRouter.post("/customer/logout", endpoint(async (request, response) => {
-  const revoked = await sdk.revokeSession(request);
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const revoked = await sdk.revokeRequestSession(request, user.id);
   response.clearCookie(COOKIE_NAME, getSessionCookieOptions(request));
   return { signedOut: true, revoked };
+}));
+
+customerRestRouter.get("/customer/sessions", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  return sdk.listRequestSessions(request, user.id);
+}));
+
+customerRestRouter.post("/customer/sessions/:sessionId/revoke", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const sessionId = sessionIdSchema.parse(request.params.sessionId);
+  // The active caller session is protected; use /customer/logout for this session.
+  const revoked = await sdk.revokeOtherRequestSession(request, user.id, sessionId);
+  return { sessionId, revoked };
+}));
+
+customerRestRouter.post("/customer/sessions/revoke-others", endpoint(async (request, response) => {
+  const user = response.locals.authenticatedUser as CustomerPrincipal;
+  const revokedCount = await sdk.revokeAllOtherRequestSessions(request, user.id);
+  return { revokedCount };
 }));
 
 customerRestRouter.post("/customer/payment-intents/:reference/refunds", endpoint(async (request, response) => {
