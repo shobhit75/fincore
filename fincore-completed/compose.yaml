@@ -51,6 +51,25 @@ services:
       retries: 10
     networks: [fincore]
 
+  worker:
+    image: ${FINCORE_IMAGE:-fincore:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["pnpm", "worker"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: mysql://${MYSQL_USER:-fincore}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-fincore}
+      OUTBOX_WORKER_ID: fincore-compose-worker
+      OUTBOX_POLL_MS: 1000
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [fincore]
+
   app:
     image: ${FINCORE_IMAGE:-fincore:local}
     build:
