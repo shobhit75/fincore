@@ -123,7 +123,8 @@ jobs:
 
       - name: Seed isolated customers, owned wallets and signed persistent sessions
         working-directory: fincore-completed
-        run: pnpm exec tsx tests/e2e/seed-authenticated-customer.mts
+        timeout-minutes: 4
+        run: timeout 180s pnpm exec tsx tests/e2e/seed-authenticated-customer.mts
         env:
           NODE_ENV: test
 
