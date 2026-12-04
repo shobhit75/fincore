@@ -111,14 +111,12 @@ customerRestRouter.get("/customer/me", endpoint(async (_request, response) => {
   };
 }));
 
-// This clears the browser cookie. The current signed JWT is stateless and is not
-// server-revoked; server-side session revocation remains a separate security task.
+// Revoke the session durably first. If MySQL is unavailable, fail without clearing
+// the only browser token so the client can retry the revocation request.
 customerRestRouter.post("/customer/logout", endpoint(async (request, response) => {
-  // Clear the browser cookie even when the revocation store is unavailable;
-  // the failed response still tells the client to re-authenticate.
+  const revoked = await sdk.revokeSession(request);
   response.clearCookie(COOKIE_NAME, getSessionCookieOptions(request));
-  await sdk.revokeSession(request);
-  return { signedOut: true, revoked: true };
+  return { signedOut: true, revoked };
 }));
 
 customerRestRouter.post("/customer/payment-intents/:reference/refunds", endpoint(async (request, response) => {
