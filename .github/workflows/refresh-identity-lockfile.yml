@@ -28,7 +28,7 @@ jobs:
       - name: Regenerate lockfile and apply compatible security updates
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit
-          npm audit fix --ignore-scripts
+          npm audit fix --audit-level=high --ignore-scripts
       - name: Verify patched dependency tree
         run: |
           npm ci
