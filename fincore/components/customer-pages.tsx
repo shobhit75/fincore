@@ -484,6 +484,7 @@ export function CustomerPaymentsPage() {
   const [walletId, setWalletId] = useState("");
   const [amount, setAmount] = useState("");
   const [refundDrafts, setRefundDrafts] = useState<Record<string, { amount: string; reason: string }>>({});
+  const refundKeysRef = useRef<Record<string, string>>({});
   const [disputeDrafts, setDisputeDrafts] = useState<Record<string, string>>({});
   const [intentKey, setIntentKey] = useState<string | null>(null);
   const intentsQuery = useQuery({
@@ -519,8 +520,10 @@ export function CustomerPaymentsPage() {
   const refund = async (payment: CustomerPaymentIntent) => {
     const draft = refundDrafts[payment.reference];
     if (!draft?.amount || !draft.reason.trim()) return;
+    const idempotencyKey = refundKeysRef.current[payment.reference] || (refundKeysRef.current[payment.reference] = window.crypto.randomUUID());
     try {
-      await requestCustomerRefund(payment.reference, draft.amount, draft.reason, window.crypto.randomUUID());
+      await requestCustomerRefund(payment.reference, draft.amount, draft.reason, idempotencyKey);
+      delete refundKeysRef.current[payment.reference];
       setRefundDrafts((current) => ({ ...current, [payment.reference]: { amount: "", reason: "" } }));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["fincore", "customer-refunds"] }),
@@ -612,8 +615,8 @@ export function CustomerPaymentsPage() {
                   <div className="mt-4 grid gap-4 border-t border-[#eef0ea] pt-4 lg:grid-cols-2">
                     <div className="space-y-2">
                       <p className="text-xs font-semibold text-ink">Request partial refund</p>
-                      <input aria-label={"Refund amount for " + payment.reference} value={refundDrafts[payment.reference]?.amount ?? ""} onChange={(event) => setRefundDrafts((current) => ({ ...current, [payment.reference]: { amount: event.target.value, reason: current[payment.reference]?.reason ?? "" } }))} placeholder="Amount (INR)" className="w-full rounded-lg border border-[#d7dad3] p-2 text-xs" />
-                      <input aria-label={"Refund reason for " + payment.reference} value={refundDrafts[payment.reference]?.reason ?? ""} onChange={(event) => setRefundDrafts((current) => ({ ...current, [payment.reference]: { amount: current[payment.reference]?.amount ?? "", reason: event.target.value } }))} placeholder="Reason" className="w-full rounded-lg border border-[#d7dad3] p-2 text-xs" />
+                      <input aria-label={"Refund amount for " + payment.reference} value={refundDrafts[payment.reference]?.amount ?? ""} onChange={(event) => { delete refundKeysRef.current[payment.reference]; setRefundDrafts((current) => ({ ...current, [payment.reference]: { amount: event.target.value, reason: current[payment.reference]?.reason ?? "" } })); }} placeholder="Amount (INR)" className="w-full rounded-lg border border-[#d7dad3] p-2 text-xs" />
+                      <input aria-label={"Refund reason for " + payment.reference} value={refundDrafts[payment.reference]?.reason ?? ""} onChange={(event) => { delete refundKeysRef.current[payment.reference]; setRefundDrafts((current) => ({ ...current, [payment.reference]: { amount: current[payment.reference]?.amount ?? "", reason: event.target.value } })); }} placeholder="Reason" className="w-full rounded-lg border border-[#d7dad3] p-2 text-xs" />
                       <Button variant="secondary" size="sm" onClick={() => { void refund(payment).catch(toastApiError); }}>Request refund</Button>
                     </div>
                     <div className="space-y-2">
@@ -662,5 +665,5 @@ export function CustomerDisputesPage() {
 function toastApiError(error: unknown) {
   // The API's error message is already a safe, customer-facing domain message.
   const message = error instanceof Error ? error.message : "The request could not be completed";
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("fincore:toast", { detail: message }));
+  if (typeof window !== "undefined") window.alert(message);
 }
