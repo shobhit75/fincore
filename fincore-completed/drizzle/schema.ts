@@ -63,6 +63,48 @@ export const walletOwners = mysqlTable("wallet_owners", {
   userLookup: index("wallet_owners_user_idx").on(table.userId),
 }));
 
+
+export const walletOwnershipRecoveryRequests = mysqlTable("wallet_ownership_recovery_requests", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  walletId: varchar("wallet_id", { length: 64 }).notNull().references(() => ledgerAccounts.walletId, { onDelete: "restrict", onUpdate: "cascade" }),
+  previousOwnerUserId: int("previous_owner_user_id").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  ownershipSnapshotEventId: bigint("ownership_snapshot_event_id", { mode: "number" }),
+  targetUserId: int("target_user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  requestedByAdminId: int("requested_by_admin_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  approvedByAdminId: int("approved_by_admin_id").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  rejectedByAdminId: int("rejected_by_admin_id").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  rejectedByUserId: int("rejected_by_user_id").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  status: mysqlEnum("status", ["PENDING_APPROVAL", "PENDING_RECIPIENT_CONFIRMATION", "COMPLETED", "REJECTED"]).default("PENDING_APPROVAL").notNull(),
+  reason: varchar("reason", { length: 255 }).notNull(),
+  rejectionReason: varchar("rejection_reason", { length: 255 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  approvedAt: timestamp("approved_at"),
+  rejectedAt: timestamp("rejected_at"),
+  confirmedAt: timestamp("confirmed_at"),
+  completedAt: timestamp("completed_at"),
+}, table => ({
+  statusCreated: index("wallet_ownership_recovery_status_created_idx").on(table.status, table.createdAt),
+  walletStatus: index("wallet_ownership_recovery_wallet_status_idx").on(table.walletId, table.status),
+  targetStatus: index("wallet_ownership_recovery_target_status_idx").on(table.targetUserId, table.status),
+}));
+
+export const walletOwnershipEvents = mysqlTable("wallet_ownership_events", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  walletId: varchar("wallet_id", { length: 64 }).notNull().references(() => ledgerAccounts.walletId, { onDelete: "restrict", onUpdate: "cascade" }),
+  previousOwnerUserId: int("previous_owner_user_id").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  newOwnerUserId: int("new_owner_user_id").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  actorUserId: int("actor_user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  eventType: mysqlEnum("event_type", ["ASSIGNED", "RELEASED", "RECOVERY_REQUESTED", "RECOVERY_APPROVED", "RECOVERY_REJECTED", "RECOVERED"]).notNull(),
+  recoveryRequestId: bigint("recovery_request_id", { mode: "number" }).references(() => walletOwnershipRecoveryRequests.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  reason: varchar("reason", { length: 255 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  walletCreated: index("wallet_ownership_events_wallet_created_idx").on(table.walletId, table.createdAt),
+  actorCreated: index("wallet_ownership_events_actor_created_idx").on(table.actorUserId, table.createdAt),
+  previousOwner: index("wallet_ownership_events_previous_owner_idx").on(table.previousOwnerUserId, table.createdAt),
+  newOwner: index("wallet_ownership_events_new_owner_idx").on(table.newOwnerUserId, table.createdAt),
+}));
+
 export const ledgerTransactions = mysqlTable("ledger_transactions", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
   reference: varchar("reference", { length: 96 }).notNull().unique(),

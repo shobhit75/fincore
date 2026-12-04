@@ -14,6 +14,17 @@ describe("API documentation artifacts", () => {
     expect(spec.paths["/v1/customer/beneficiary-requests"].get).toBeDefined();
     expect(spec.paths["/v1/customer/beneficiary-requests/{requestId}/approve"].post).toBeDefined();
     expect(spec.paths["/v1/customer/beneficiary-requests/{requestId}/reject"].post).toBeDefined();
+    expect(spec.paths["/v1/ledger/wallet-ownership/recovery-requests"].get).toBeDefined();
+    expect(spec.paths["/v1/ledger/wallet-ownership/recovery-requests"].post.description).toContain("A second administrator must approve");
+    expect(spec.paths["/v1/ledger/wallet-ownership/recovery-requests/{requestId}/approve"].post).toBeDefined();
+    expect(spec.paths["/v1/ledger/wallet-ownership/recovery-requests/{requestId}/reject"].post).toBeDefined();
+    expect(spec.paths["/v1/ledger/wallet-ownership/events"].get).toBeDefined();
+    expect(spec.paths["/v1/customer/wallet-ownership/recovery-requests"].get).toBeDefined();
+    expect(spec.paths["/v1/customer/wallet-ownership/recovery-requests/{requestId}/confirm"].post).toBeDefined();
+    expect(spec.paths["/v1/customer/wallet-ownership/recovery-requests/{requestId}/decline"].post).toBeDefined();
+    expect(spec.paths["/v1/customer/wallets/{walletId}/release"].post.description).toContain("zero ledger balance");
+    expect(spec.components.schemas.WalletOwnershipEventItem).toBeDefined();
+    expect(spec.components.schemas.CustomerOwnershipRecoveryRequestItem).toBeDefined();
   });
 
   it("contains an importable Postman collection and environment", async () => {

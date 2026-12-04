@@ -305,7 +305,7 @@ async function respondToBeneficiaryRequest(
 
     const owner = (await rows<RowDataPacket & { user_id: number }>(
       connection,
-      "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+      "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
       [candidate.wallet_id],
     ))[0];
     if (!owner || Number(owner.user_id) !== recipientUserId) {
@@ -351,6 +351,107 @@ async function respondToBeneficiaryRequest(
   } finally {
     connection.release();
   }
+}
+
+async function writeWalletOwnershipEvent(
+  connection: PoolConnection,
+  input: {
+    walletId: string;
+    previousOwnerUserId: number | null;
+    newOwnerUserId: number | null;
+    actorUserId: number;
+    eventType: "ASSIGNED" | "RELEASED" | "RECOVERY_REQUESTED" | "RECOVERY_APPROVED" | "RECOVERY_REJECTED" | "RECOVERED";
+    recoveryRequestId?: number | null;
+    reason: string;
+  },
+): Promise<void> {
+  await execute(
+    connection,
+    "INSERT INTO wallet_ownership_events (wallet_id, previous_owner_user_id, new_owner_user_id, actor_user_id, event_type, recovery_request_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
+    [
+      input.walletId,
+      input.previousOwnerUserId,
+      input.newOwnerUserId,
+      input.actorUserId,
+      input.eventType,
+      input.recoveryRequestId ?? null,
+      input.reason,
+    ],
+  );
+}
+
+async function beginOwnershipTransaction(connection: PoolConnection): Promise<void> {
+  // Ownership operations lock the wallet account first. READ COMMITTED ensures
+  // subsequent non-locking reads of owner/event rows see the latest commit
+  // after waiting for that account lock, without taking gap locks on absent
+  // owner/event rows for unrelated wallets.
+  await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+  await connection.beginTransaction();
+}
+
+async function latestWalletOwnershipTransitionEventId(
+  connection: PoolConnection,
+  walletId: string,
+): Promise<number | null> {
+  const latest = (await rows<RowDataPacket & { id: number }>(
+    connection,
+    "SELECT id FROM wallet_ownership_events WHERE wallet_id = ? AND event_type IN ('ASSIGNED', 'RELEASED', 'RECOVERED') ORDER BY id DESC LIMIT 1",
+    [walletId],
+  ))[0];
+  return latest ? Number(latest.id) : null;
+}
+
+async function lockedWalletBalanceAndHolds(
+  connection: PoolConnection,
+  accountId: number,
+): Promise<{ ledger: bigint; held: bigint }> {
+  // The wallet account row is locked by the caller first. Current locking reads
+  // are still required here so a transaction that waited for an earlier posting
+  // does not make a recovery/release decision from an old REPEATABLE READ snapshot.
+  const entries = await rows<RowDataPacket & {
+    entry_type: "DEBIT" | "CREDIT";
+    amount: string | number;
+  }>(
+    connection,
+    "SELECT entry_type, amount FROM ledger_entries WHERE account_id = ? ORDER BY id FOR UPDATE",
+    [accountId],
+  );
+  const holds = await rows<RowDataPacket & { amount: string | number }>(
+    connection,
+    "SELECT amount FROM holds WHERE account_id = ? AND status = 'ACTIVE' AND (expires_at IS NULL OR expires_at > NOW()) ORDER BY id FOR UPDATE",
+    [accountId],
+  );
+  return {
+    ledger: entries.reduce(
+      (total, entry) => total + (entry.entry_type === "CREDIT" ? asAmount(entry.amount) : -asAmount(entry.amount)),
+      0n,
+    ),
+    held: holds.reduce((total, hold) => total + asAmount(hold.amount), 0n),
+  };
+}
+
+async function requireAdministratorActor(connection: PoolConnection, userId: number) {
+  const user = (await rows<RowDataPacket & { id: number; role: string }>(
+    connection,
+    "SELECT id, role FROM users WHERE id = ? LIMIT 1 FOR UPDATE",
+    [userId],
+  ))[0];
+  if (!user || user.role !== "admin") {
+    throw new LedgerError("FORBIDDEN", "An authenticated operations administrator is required");
+  }
+  return user;
+}
+
+async function requireCustomerTarget(connection: PoolConnection, userId: number) {
+  const user = (await rows<RowDataPacket & { id: number; role: string }>(
+    connection,
+    "SELECT id, role FROM users WHERE id = ? LIMIT 1 FOR UPDATE",
+    [userId],
+  ))[0];
+  if (!user || user.role !== "user") {
+    throw new LedgerError("NOT_FOUND", "Customer account not found");
+  }
+  return user;
 }
 
 export const persistentLedger = {
@@ -495,7 +596,7 @@ export const persistentLedger = {
 
       const recipient = (await rows<RowDataPacket & { user_id: number }>(
         connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
         [walletId],
       ))[0];
       if (!recipient) throw new LedgerError("NOT_FOUND", "Beneficiary wallet not found");
@@ -651,50 +752,214 @@ export const persistentLedger = {
     }
   },
 
-  async assignWalletOwner(userId: number, walletId: string) {
+  async assignWalletOwner(actorUserId: number, userId: number, walletId: string, reason = "Initial wallet provisioning") {
+    const normalizedReason = reason.trim();
+    if (normalizedReason.length < 3 || normalizedReason.length > 255) {
+      throw new LedgerError("VALIDATION", "Ownership assignment reason must contain 3 to 255 characters");
+    }
     const pool = await acquirePool();
     if (!pool) throw new Error("DATABASE_URL is required for wallet provisioning");
+
+    // Concurrent provisioning may contend on InnoDB unique-index/gap locks.
+    // Retry the whole transaction on a deadlock; never retry validation,
+    // authorization, or duplicate-owner conflicts.
+    let attempt = 0;
+    while (true) {
+      const connection = await pool.getConnection();
+      try {
+        await beginOwnershipTransaction(connection);
+        const account = (await rows<AccountRow>(
+          connection,
+          "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+          [walletId],
+        ))[0];
+        if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
+        const actor = await requireAdministratorActor(connection, actorUserId);
+        const user = await requireCustomerTarget(connection, userId);
+
+        const current = (await rows<RowDataPacket & { user_id: number }>(
+          connection,
+          "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
+          [walletId],
+        ))[0];
+        if (current) {
+          if (Number(current.user_id) !== userId) {
+            throw new LedgerError("CONFLICT", "Wallet is already assigned to another user; use the recovery workflow");
+          }
+          await connection.commit();
+          return { userId, walletId, assigned: true, alreadyAssigned: true };
+        }
+
+        const history = (await rows<RowDataPacket & { id: number }>(
+          connection,
+          "SELECT id FROM wallet_ownership_events WHERE wallet_id = ? LIMIT 1",
+          [walletId],
+        ))[0];
+        if (history) {
+          throw new LedgerError("CONFLICT", "This wallet has prior ownership history; use the maker-checker recovery workflow");
+        }
+
+        await execute(
+          connection,
+          "INSERT INTO wallet_owners (user_id, wallet_id, created_at) VALUES (?, ?, NOW())",
+          [userId, walletId],
+        );
+        await writeWalletOwnershipEvent(connection, {
+          walletId,
+          previousOwnerUserId: null,
+          newOwnerUserId: userId,
+          actorUserId: Number(actor.id),
+          eventType: "ASSIGNED",
+          reason: normalizedReason,
+        });
+        await connection.commit();
+        return { userId: Number(user.id), walletId, assigned: true, alreadyAssigned: false };
+      } catch (error) {
+        await connection.rollback();
+        const mysqlError = error as { code?: string; errno?: number; sqlState?: string };
+        const isDeadlock = mysqlError.code === "ER_LOCK_DEADLOCK" || mysqlError.errno === 1213 || mysqlError.sqlState === "40001";
+        if (isDeadlock && attempt < 2) {
+          attempt += 1;
+          continue;
+        }
+        if (mysqlError.code === "ER_DUP_ENTRY") {
+          throw new LedgerError("CONFLICT", "Wallet ownership changed concurrently; retry the operation");
+        }
+        throw error;
+      } finally {
+        connection.release();
+      }
+    }
+  },
+
+  async releaseWalletOwnershipForUser(userId: number, walletId: string, reason: string) {
+    const normalizedReason = reason.trim();
+    if (normalizedReason.length < 3 || normalizedReason.length > 255) {
+      throw new LedgerError("VALIDATION", "Release reason must contain 3 to 255 characters");
+    }
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer wallet release");
     const connection = await pool.getConnection();
     try {
-      await connection.beginTransaction();
-      const user = (await rows<RowDataPacket & { id: number }>(
-        connection,
-        "SELECT id FROM users WHERE id = ? FOR UPDATE",
-        [userId],
-      ))[0];
-      if (!user) throw new LedgerError("NOT_FOUND", "User not found");
-
+      await beginOwnershipTransaction(connection);
       const account = (await rows<AccountRow>(
         connection,
         "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
         [walletId],
       ))[0];
-      if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
+      if (!account || account.status !== "ACTIVE") throw new LedgerError("NOT_FOUND", "Wallet not found");
 
-      const current = (await rows<RowDataPacket & { user_id: number }>(
+      const owner = (await rows<RowDataPacket & { user_id: number }>(
         connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
         [walletId],
       ))[0];
-      if (current) {
-        if (Number(current.user_id) !== userId) {
-          throw new LedgerError("CONFLICT", "Wallet is already assigned to another user");
-        }
-        await connection.commit();
-        return { userId, walletId, assigned: true, alreadyAssigned: true };
+      if (!owner || Number(owner.user_id) !== userId) throw new LedgerError("NOT_FOUND", "Wallet not found");
+
+      const balance = await lockedWalletBalanceAndHolds(connection, account.id);
+      if (balance.ledger !== 0n || balance.held !== 0n) {
+        throw new LedgerError("CONFLICT", "A wallet can only be released after its ledger and active holds both reach zero");
       }
+      const inFlight = (await rows<RowDataPacket & { id: number }>(
+        connection,
+        "SELECT id FROM transfers WHERE (source_wallet_id = ? OR destination_wallet_id = ?) AND status IN ('PENDING', 'PROCESSING', 'REVERSAL_PENDING') LIMIT 1 FOR UPDATE",
+        [walletId, walletId],
+      ))[0];
+      if (inFlight) throw new LedgerError("CONFLICT", "A wallet with an in-flight transfer cannot be released");
 
       await execute(
         connection,
-        "INSERT INTO wallet_owners (user_id, wallet_id, created_at) VALUES (?, ?, NOW())",
-        [userId, walletId],
+        "UPDATE wallet_beneficiaries SET status = 'REJECTED', verified_at = NULL WHERE wallet_id = ? AND status IN ('PENDING', 'ACTIVE')",
+        [walletId],
       );
+      const deleted = await execute(
+        connection,
+        "DELETE FROM wallet_owners WHERE wallet_id = ? AND user_id = ?",
+        [walletId, userId],
+      );
+      if (deleted.affectedRows !== 1) throw new LedgerError("CONFLICT", "Wallet ownership changed while release was being processed");
+
+      await writeWalletOwnershipEvent(connection, {
+        walletId,
+        previousOwnerUserId: userId,
+        newOwnerUserId: null,
+        actorUserId: userId,
+        eventType: "RELEASED",
+        reason: normalizedReason,
+      });
       await connection.commit();
-      return { userId, walletId, assigned: true, alreadyAssigned: false };
+      return { walletId, released: true, previousOwnerUserId: userId };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async requestWalletOwnershipRecovery(actorAdminId: number, walletId: string, targetUserId: number, reason: string) {
+    const normalizedReason = reason.trim();
+    if (normalizedReason.length < 3 || normalizedReason.length > 255) {
+      throw new LedgerError("VALIDATION", "Recovery reason must contain 3 to 255 characters");
+    }
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for wallet ownership recovery");
+    const connection = await pool.getConnection();
+    try {
+      await beginOwnershipTransaction(connection);
+      const account = (await rows<AccountRow>(
+        connection,
+        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [walletId],
+      ))[0];
+      if (!account || account.status !== "ACTIVE") throw new LedgerError("NOT_FOUND", "Wallet not found");
+      const actor = await requireAdministratorActor(connection, actorAdminId);
+      const target = await requireCustomerTarget(connection, targetUserId);
+      const owner = (await rows<RowDataPacket & { user_id: number }>(
+        connection,
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
+        [walletId],
+      ))[0];
+      const previousOwnerUserId = owner ? Number(owner.user_id) : null;
+      const ownershipSnapshotEventId = await latestWalletOwnershipTransitionEventId(connection, walletId);
+      if (previousOwnerUserId === targetUserId) {
+        throw new LedgerError("VALIDATION", "The requested new owner already owns this wallet");
+      }
+
+      const pending = (await rows<RowDataPacket & { id: number }>(
+        connection,
+        "SELECT id FROM wallet_ownership_recovery_requests WHERE wallet_id = ? AND status IN ('PENDING_APPROVAL', 'PENDING_RECIPIENT_CONFIRMATION') LIMIT 1",
+        [walletId],
+      ))[0];
+      if (pending) throw new LedgerError("CONFLICT", "A wallet ownership recovery request is already open");
+
+      const inserted = await execute(
+        connection,
+        "INSERT INTO wallet_ownership_recovery_requests (wallet_id, previous_owner_user_id, ownership_snapshot_event_id, target_user_id, requested_by_admin_id, status, reason, created_at) VALUES (?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?, NOW())",
+        [walletId, previousOwnerUserId, ownershipSnapshotEventId, Number(target.id), Number(actor.id), normalizedReason],
+      );
+      const requestId = Number(inserted.insertId);
+      await writeWalletOwnershipEvent(connection, {
+        walletId,
+        previousOwnerUserId,
+        newOwnerUserId: Number(target.id),
+        actorUserId: Number(actor.id),
+        eventType: "RECOVERY_REQUESTED",
+        recoveryRequestId: requestId,
+        reason: normalizedReason,
+      });
+      await connection.commit();
+      return {
+        requestId: String(requestId),
+        walletId,
+        previousOwnerUserId,
+        targetUserId: Number(target.id),
+        status: "PENDING_APPROVAL" as const,
+      };
     } catch (error) {
       await connection.rollback();
       if ((error as { code?: string })?.code === "ER_DUP_ENTRY") {
-        throw new LedgerError("CONFLICT", "Wallet ownership changed concurrently; retry the operation");
+        throw new LedgerError("CONFLICT", "A wallet recovery request was submitted concurrently; retry the operation");
       }
       throw error;
     } finally {
@@ -702,7 +967,502 @@ export const persistentLedger = {
     }
   },
 
-  async getWalletBalance(walletId: string) {
+  async listWalletOwnershipRecoveryRequestsForAdmins(limit = 100) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for wallet ownership recovery");
+    const connection = await pool.getConnection();
+    try {
+      const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
+      const found = await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string;
+        previous_owner_user_id: number | null;
+        previous_owner_name: string | null;
+        target_user_id: number;
+        target_user_name: string | null;
+        current_owner_user_id: number | null;
+        current_owner_name: string | null;
+        requested_by_admin_id: number;
+        requested_by_admin_name: string | null;
+        approved_by_admin_id: number | null;
+        approved_by_admin_name: string | null;
+        status: string;
+        reason: string;
+        rejection_reason: string | null;
+        created_at: Date | string;
+        approved_at: Date | string | null;
+      }>(
+        connection,
+        "SELECT recovery.id, recovery.wallet_id, recovery.previous_owner_user_id, previous_owner.name AS previous_owner_name, recovery.target_user_id, target.name AS target_user_name, current_owner.user_id AS current_owner_user_id, current_user.name AS current_owner_name, recovery.requested_by_admin_id, requester.name AS requested_by_admin_name, recovery.approved_by_admin_id, approver.name AS approved_by_admin_name, recovery.status, recovery.reason, recovery.rejection_reason, recovery.created_at, recovery.approved_at FROM wallet_ownership_recovery_requests recovery LEFT JOIN users previous_owner ON previous_owner.id = recovery.previous_owner_user_id JOIN users target ON target.id = recovery.target_user_id JOIN users requester ON requester.id = recovery.requested_by_admin_id LEFT JOIN users approver ON approver.id = recovery.approved_by_admin_id LEFT JOIN wallet_owners current_owner ON current_owner.wallet_id = recovery.wallet_id LEFT JOIN users current_user ON current_user.id = current_owner.user_id ORDER BY recovery.created_at DESC, recovery.id DESC LIMIT ?",
+        [safeLimit],
+      );
+      return found.map((item) => ({
+        requestId: String(item.id),
+        walletId: item.wallet_id,
+        previousOwnerUserId: item.previous_owner_user_id === null ? null : Number(item.previous_owner_user_id),
+        previousOwnerName: item.previous_owner_name || "Unassigned wallet",
+        targetUserId: Number(item.target_user_id),
+        targetUserName: item.target_user_name || "Customer",
+        currentOwnerUserId: item.current_owner_user_id === null ? null : Number(item.current_owner_user_id),
+        currentOwnerName: item.current_owner_name || null,
+        requestedByAdminId: Number(item.requested_by_admin_id),
+        requestedByAdminName: item.requested_by_admin_name || "Operations admin",
+        approvedByAdminId: item.approved_by_admin_id === null ? null : Number(item.approved_by_admin_id),
+        approvedByAdminName: item.approved_by_admin_name || null,
+        status: item.status,
+        reason: item.reason,
+        rejectionReason: item.rejection_reason,
+        createdAt: asIso(item.created_at),
+        approvedAt: item.approved_at ? asIso(item.approved_at) : null,
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
+  async approveWalletOwnershipRecovery(actorAdminId: number, requestId: number) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for wallet ownership recovery");
+    const connection = await pool.getConnection();
+    try {
+      await beginOwnershipTransaction(connection);
+      const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
+        connection,
+        "SELECT wallet_id FROM wallet_ownership_recovery_requests WHERE id = ? LIMIT 1",
+        [requestId],
+      ))[0];
+      if (!candidate) throw new LedgerError("NOT_FOUND", "Recovery request not found");
+      const account = (await rows<AccountRow>(
+        connection,
+        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [candidate.wallet_id],
+      ))[0];
+      if (!account || account.status !== "ACTIVE") throw new LedgerError("NOT_FOUND", "Wallet not found");
+      const currentOwner = (await rows<RowDataPacket & { user_id: number }>(
+        connection,
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
+        [candidate.wallet_id],
+      ))[0];
+      const actor = await requireAdministratorActor(connection, actorAdminId);
+      const request = (await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string;
+        previous_owner_user_id: number | null;
+        ownership_snapshot_event_id: number | null;
+        target_user_id: number;
+        requested_by_admin_id: number;
+        status: string;
+        reason: string;
+      }>(
+        connection,
+        "SELECT id, wallet_id, previous_owner_user_id, ownership_snapshot_event_id, target_user_id, requested_by_admin_id, status, reason FROM wallet_ownership_recovery_requests WHERE id = ? LIMIT 1 FOR UPDATE",
+        [requestId],
+      ))[0];
+      if (!request) throw new LedgerError("NOT_FOUND", "Recovery request not found");
+      if (Number(request.requested_by_admin_id) === actorAdminId) {
+        throw new LedgerError("CONFLICT", "A different administrator must approve this recovery request");
+      }
+      if (request.status !== "PENDING_APPROVAL") {
+        throw new LedgerError("CONFLICT", "Recovery request is no longer awaiting administrator approval");
+      }
+      const currentOwnerUserId = currentOwner ? Number(currentOwner.user_id) : null;
+      const previousOwnerUserId = request.previous_owner_user_id === null ? null : Number(request.previous_owner_user_id);
+      if (currentOwnerUserId !== previousOwnerUserId) {
+        throw new LedgerError("CONFLICT", "Wallet ownership changed after the recovery request was created");
+      }
+      const latestTransitionEventId = await latestWalletOwnershipTransitionEventId(connection, request.wallet_id);
+      const snapshotEventId = request.ownership_snapshot_event_id === null ? null : Number(request.ownership_snapshot_event_id);
+      if (latestTransitionEventId !== snapshotEventId) {
+        throw new LedgerError("CONFLICT", "Wallet ownership history changed after the recovery request was created");
+      }
+      const target = await requireCustomerTarget(connection, Number(request.target_user_id));
+
+      await execute(
+        connection,
+        "UPDATE wallet_ownership_recovery_requests SET status = 'PENDING_RECIPIENT_CONFIRMATION', approved_by_admin_id = ?, approved_at = NOW() WHERE id = ? AND status = 'PENDING_APPROVAL'",
+        [Number(actor.id), requestId],
+      );
+      await writeWalletOwnershipEvent(connection, {
+        walletId: request.wallet_id,
+        previousOwnerUserId,
+        newOwnerUserId: Number(target.id),
+        actorUserId: Number(actor.id),
+        eventType: "RECOVERY_APPROVED",
+        recoveryRequestId: requestId,
+        reason: request.reason,
+      });
+      await connection.commit();
+      return { requestId: String(requestId), walletId: request.wallet_id, status: "PENDING_RECIPIENT_CONFIRMATION" as const };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async rejectWalletOwnershipRecovery(actorAdminId: number, requestId: number, rejectionReason: string) {
+    const normalizedReason = rejectionReason.trim();
+    if (normalizedReason.length < 3 || normalizedReason.length > 255) {
+      throw new LedgerError("VALIDATION", "Rejection reason must contain 3 to 255 characters");
+    }
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for wallet ownership recovery");
+    const connection = await pool.getConnection();
+    try {
+      await beginOwnershipTransaction(connection);
+      const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
+        connection,
+        "SELECT wallet_id FROM wallet_ownership_recovery_requests WHERE id = ? LIMIT 1",
+        [requestId],
+      ))[0];
+      if (!candidate) throw new LedgerError("NOT_FOUND", "Recovery request not found");
+      await connection.query(
+        "SELECT id FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [candidate.wallet_id],
+      );
+      const actor = await requireAdministratorActor(connection, actorAdminId);
+      const request = (await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string;
+        previous_owner_user_id: number | null;
+        target_user_id: number;
+        requested_by_admin_id: number;
+        status: string;
+      }>(
+        connection,
+        "SELECT id, wallet_id, previous_owner_user_id, target_user_id, requested_by_admin_id, status FROM wallet_ownership_recovery_requests WHERE id = ? LIMIT 1 FOR UPDATE",
+        [requestId],
+      ))[0];
+      if (!request) throw new LedgerError("NOT_FOUND", "Recovery request not found");
+      if (Number(request.requested_by_admin_id) === actorAdminId) {
+        throw new LedgerError("CONFLICT", "A different administrator must reject this recovery request");
+      }
+      if (request.status !== "PENDING_APPROVAL") {
+        throw new LedgerError("CONFLICT", "Only a request awaiting administrator approval can be rejected");
+      }
+      const previousOwnerUserId = request.previous_owner_user_id === null ? null : Number(request.previous_owner_user_id);
+      // Rejection never changes ownership, so it remains allowed for a stale
+      // request to let operations close the queue with an auditable reason.
+
+      await execute(
+        connection,
+        "UPDATE wallet_ownership_recovery_requests SET status = 'REJECTED', rejected_by_admin_id = ?, rejection_reason = ?, rejected_at = NOW() WHERE id = ? AND status = 'PENDING_APPROVAL'",
+        [Number(actor.id), normalizedReason, requestId],
+      );
+      await writeWalletOwnershipEvent(connection, {
+        walletId: request.wallet_id,
+        previousOwnerUserId,
+        newOwnerUserId: Number(request.target_user_id),
+        actorUserId: Number(actor.id),
+        eventType: "RECOVERY_REJECTED",
+        recoveryRequestId: requestId,
+        reason: normalizedReason,
+      });
+      await connection.commit();
+      return { requestId: String(requestId), walletId: request.wallet_id, status: "REJECTED" as const };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async listWalletOwnershipRecoveryRequestsForUser(targetUserId: number) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer wallet recovery");
+    const connection = await pool.getConnection();
+    try {
+      const found = await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string;
+        previous_owner_user_id: number | null;
+        previous_owner_name: string | null;
+        requester_name: string | null;
+        reason: string;
+        created_at: Date | string;
+        approved_at: Date | string | null;
+      }>(
+        connection,
+        "SELECT recovery.id, recovery.wallet_id, recovery.previous_owner_user_id, previous_owner.name AS previous_owner_name, requester.name AS requester_name, recovery.reason, recovery.created_at, recovery.approved_at FROM wallet_ownership_recovery_requests recovery LEFT JOIN users previous_owner ON previous_owner.id = recovery.previous_owner_user_id JOIN users requester ON requester.id = recovery.requested_by_admin_id WHERE recovery.target_user_id = ? AND recovery.status = 'PENDING_RECIPIENT_CONFIRMATION' ORDER BY recovery.created_at ASC, recovery.id ASC",
+        [targetUserId],
+      );
+      return found.map((item) => ({
+        requestId: String(item.id),
+        walletId: item.wallet_id,
+        previousOwnerUserId: item.previous_owner_user_id === null ? null : Number(item.previous_owner_user_id),
+        previousOwnerName: item.previous_owner_name || "Unassigned wallet",
+        requestedByAdminName: item.requester_name || "Operations admin",
+        reason: item.reason,
+        createdAt: asIso(item.created_at),
+        approvedAt: item.approved_at ? asIso(item.approved_at) : null,
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
+  async confirmWalletOwnershipRecoveryForUser(targetUserId: number, requestId: number) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer wallet recovery");
+    const connection = await pool.getConnection();
+    try {
+      await beginOwnershipTransaction(connection);
+      const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
+        connection,
+        "SELECT wallet_id FROM wallet_ownership_recovery_requests WHERE id = ? AND target_user_id = ? LIMIT 1",
+        [requestId, targetUserId],
+      ))[0];
+      if (!candidate) throw new LedgerError("NOT_FOUND", "Recovery request not found");
+      const account = (await rows<AccountRow>(
+        connection,
+        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [candidate.wallet_id],
+      ))[0];
+      if (!account || account.status !== "ACTIVE") throw new LedgerError("NOT_FOUND", "Wallet not found");
+      const currentOwner = (await rows<RowDataPacket & { user_id: number }>(
+        connection,
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
+        [candidate.wallet_id],
+      ))[0];
+      const target = await requireCustomerTarget(connection, targetUserId);
+      const request = (await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string;
+        previous_owner_user_id: number | null;
+        ownership_snapshot_event_id: number | null;
+        target_user_id: number;
+        status: string;
+        reason: string;
+      }>(
+        connection,
+        "SELECT id, wallet_id, previous_owner_user_id, ownership_snapshot_event_id, target_user_id, status, reason FROM wallet_ownership_recovery_requests WHERE id = ? AND target_user_id = ? LIMIT 1 FOR UPDATE",
+        [requestId, targetUserId],
+      ))[0];
+      if (!request) throw new LedgerError("NOT_FOUND", "Recovery request not found");
+      if (request.status !== "PENDING_RECIPIENT_CONFIRMATION") {
+        throw new LedgerError("CONFLICT", "Recovery request is no longer awaiting customer confirmation");
+      }
+      const previousOwnerUserId = request.previous_owner_user_id === null ? null : Number(request.previous_owner_user_id);
+      const currentOwnerUserId = currentOwner ? Number(currentOwner.user_id) : null;
+      if (currentOwnerUserId !== previousOwnerUserId) {
+        throw new LedgerError("CONFLICT", "Wallet ownership changed after the recovery request was approved");
+      }
+      const latestTransitionEventId = await latestWalletOwnershipTransitionEventId(connection, request.wallet_id);
+      const snapshotEventId = request.ownership_snapshot_event_id === null ? null : Number(request.ownership_snapshot_event_id);
+      if (latestTransitionEventId !== snapshotEventId) {
+        throw new LedgerError("CONFLICT", "Wallet ownership history changed after the recovery request was approved");
+      }
+
+      const activeHold = (await rows<RowDataPacket & { id: number }>(
+        connection,
+        "SELECT id FROM holds WHERE account_id = ? AND status = 'ACTIVE' AND (expires_at IS NULL OR expires_at > NOW()) LIMIT 1 FOR UPDATE",
+        [account.id],
+      ))[0];
+      if (activeHold) {
+        throw new LedgerError("CONFLICT", "Wallet ownership cannot change while active funds holds remain");
+      }
+      const inFlightTransfer = (await rows<RowDataPacket & { id: number }>(
+        connection,
+        "SELECT id FROM transfers WHERE (source_wallet_id = ? OR destination_wallet_id = ?) AND status IN ('PENDING', 'PROCESSING', 'REVERSAL_PENDING') LIMIT 1 FOR UPDATE",
+        [request.wallet_id, request.wallet_id],
+      ))[0];
+      if (inFlightTransfer) {
+        throw new LedgerError("CONFLICT", "Wallet ownership cannot change while a transfer is in flight");
+      }
+
+      if (currentOwnerUserId === null) {
+        await execute(
+          connection,
+          "INSERT INTO wallet_owners (user_id, wallet_id, created_at) VALUES (?, ?, NOW())",
+          [Number(target.id), request.wallet_id],
+        );
+      } else {
+        const updated = await execute(
+          connection,
+          "UPDATE wallet_owners SET user_id = ?, created_at = NOW() WHERE wallet_id = ? AND user_id = ?",
+          [Number(target.id), request.wallet_id, currentOwnerUserId],
+        );
+        if (updated.affectedRows !== 1) {
+          throw new LedgerError("CONFLICT", "Wallet owner changed while confirmation was being processed");
+        }
+      }
+
+      // A previous owner's approval must never carry across a wallet reassignment.
+      await execute(
+        connection,
+        "UPDATE wallet_beneficiaries SET status = 'REJECTED', verified_at = NULL WHERE wallet_id = ? AND status IN ('PENDING', 'ACTIVE')",
+        [request.wallet_id],
+      );
+      await execute(
+        connection,
+        "UPDATE wallet_ownership_recovery_requests SET status = 'COMPLETED', confirmed_at = NOW(), completed_at = NOW() WHERE id = ? AND status = 'PENDING_RECIPIENT_CONFIRMATION'",
+        [requestId],
+      );
+      await writeWalletOwnershipEvent(connection, {
+        walletId: request.wallet_id,
+        previousOwnerUserId,
+        newOwnerUserId: Number(target.id),
+        actorUserId: Number(target.id),
+        eventType: "RECOVERED",
+        recoveryRequestId: requestId,
+        reason: request.reason,
+      });
+      await connection.commit();
+      return { requestId: String(requestId), walletId: request.wallet_id, userId: Number(target.id), completed: true };
+    } catch (error) {
+      await connection.rollback();
+      if ((error as { code?: string })?.code === "ER_DUP_ENTRY") {
+        throw new LedgerError("CONFLICT", "Wallet ownership changed while recovery was being confirmed");
+      }
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async declineWalletOwnershipRecoveryForUser(targetUserId: number, requestId: number, rejectionReason: string) {
+    const normalizedReason = rejectionReason.trim();
+    if (normalizedReason.length < 3 || normalizedReason.length > 255) {
+      throw new LedgerError("VALIDATION", "Decline reason must contain 3 to 255 characters");
+    }
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer wallet recovery");
+    const connection = await pool.getConnection();
+    try {
+      await beginOwnershipTransaction(connection);
+      const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
+        connection,
+        "SELECT wallet_id FROM wallet_ownership_recovery_requests WHERE id = ? AND target_user_id = ? LIMIT 1",
+        [requestId, targetUserId],
+      ))[0];
+      if (!candidate) throw new LedgerError("NOT_FOUND", "Recovery request not found");
+      await connection.query(
+        "SELECT id FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [candidate.wallet_id],
+      );
+      const target = await requireCustomerTarget(connection, targetUserId);
+      const request = (await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string;
+        previous_owner_user_id: number | null;
+        target_user_id: number;
+        status: string;
+      }>(
+        connection,
+        "SELECT id, wallet_id, previous_owner_user_id, target_user_id, status FROM wallet_ownership_recovery_requests WHERE id = ? AND target_user_id = ? LIMIT 1 FOR UPDATE",
+        [requestId, targetUserId],
+      ))[0];
+      if (!request) throw new LedgerError("NOT_FOUND", "Recovery request not found");
+      if (request.status !== "PENDING_RECIPIENT_CONFIRMATION") {
+        throw new LedgerError("CONFLICT", "Recovery request is no longer awaiting customer confirmation");
+      }
+      const previousOwnerUserId = request.previous_owner_user_id === null ? null : Number(request.previous_owner_user_id);
+      // Declining does not change ownership; allow the target to close a stale
+      // offer after an intervening ownership transition.
+      await execute(
+        connection,
+        "UPDATE wallet_ownership_recovery_requests SET status = 'REJECTED', rejected_by_user_id = ?, rejection_reason = ?, rejected_at = NOW() WHERE id = ? AND status = 'PENDING_RECIPIENT_CONFIRMATION'",
+        [Number(target.id), normalizedReason, requestId],
+      );
+      await writeWalletOwnershipEvent(connection, {
+        walletId: request.wallet_id,
+        previousOwnerUserId,
+        newOwnerUserId: Number(target.id),
+        actorUserId: Number(target.id),
+        eventType: "RECOVERY_REJECTED",
+        recoveryRequestId: requestId,
+        reason: normalizedReason,
+      });
+      await connection.commit();
+      return { requestId: String(requestId), walletId: request.wallet_id, status: "REJECTED" as const };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async listWalletOwnershipEventsForAdmins(walletId?: string, limit = 100) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for wallet ownership audit");
+    const connection = await pool.getConnection();
+    try {
+      const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
+      const where = walletId ? "WHERE event.wallet_id = ?" : "";
+      const values: unknown[] = walletId ? [walletId, safeLimit] : [safeLimit];
+      const found = await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string;
+        previous_owner_user_id: number | null;
+        previous_owner_name: string | null;
+        new_owner_user_id: number | null;
+        new_owner_name: string | null;
+        actor_user_id: number;
+        actor_name: string | null;
+        event_type: string;
+        recovery_request_id: number | null;
+        reason: string;
+        created_at: Date | string;
+      }>(
+        connection,
+        `SELECT event.id, event.wallet_id, event.previous_owner_user_id, previous_owner.name AS previous_owner_name, event.new_owner_user_id, new_owner.name AS new_owner_name, event.actor_user_id, actor.name AS actor_name, event.event_type, event.recovery_request_id, event.reason, event.created_at FROM wallet_ownership_events event LEFT JOIN users previous_owner ON previous_owner.id = event.previous_owner_user_id LEFT JOIN users new_owner ON new_owner.id = event.new_owner_user_id JOIN users actor ON actor.id = event.actor_user_id ${where} ORDER BY event.created_at DESC, event.id DESC LIMIT ?`,
+        values,
+      );
+      return found.map((item) => ({
+        eventId: String(item.id),
+        walletId: item.wallet_id,
+        previousOwnerUserId: item.previous_owner_user_id === null ? null : Number(item.previous_owner_user_id),
+        previousOwnerName: item.previous_owner_name || null,
+        newOwnerUserId: item.new_owner_user_id === null ? null : Number(item.new_owner_user_id),
+        newOwnerName: item.new_owner_name || null,
+        actorUserId: Number(item.actor_user_id),
+        actorName: item.actor_name || "User",
+        eventType: item.event_type,
+        recoveryRequestId: item.recovery_request_id === null ? null : String(item.recovery_request_id),
+        reason: item.reason,
+        createdAt: asIso(item.created_at),
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
+  async listWalletOwnershipEventsForUser(userId: number, limit = 50) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer wallet history");
+    const connection = await pool.getConnection();
+    try {
+      const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+      const found = await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string;
+        previous_owner_user_id: number | null;
+        new_owner_user_id: number | null;
+        event_type: string;
+        reason: string;
+        created_at: Date | string;
+      }>(
+        connection,
+        "SELECT id, wallet_id, previous_owner_user_id, new_owner_user_id, event_type, reason, created_at FROM wallet_ownership_events WHERE previous_owner_user_id = ? OR new_owner_user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+        [userId, userId, safeLimit],
+      );
+      return found.map((item) => ({
+        eventId: String(item.id),
+        walletId: item.wallet_id,
+        previousOwnerUserId: item.previous_owner_user_id === null ? null : Number(item.previous_owner_user_id),
+        newOwnerUserId: item.new_owner_user_id === null ? null : Number(item.new_owner_user_id),
+        eventType: item.event_type,
+        reason: item.reason,
+        createdAt: asIso(item.created_at),
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+    async getWalletBalance(walletId: string) {
     const pool = await acquirePool();
     if (!pool) return demoLedger.getWalletBalance(walletId);
     const connection = await pool.getConnection();
@@ -880,49 +1640,64 @@ export const persistentLedger = {
   async reverseTransfer(id: string, reason: string) {
     const pool = await acquirePool();
     if (!pool) return demoLedger.reverseTransfer(id, reason);
-    const connection = await pool.getConnection();
-    try {
-      await connection.beginTransaction();
-      const transfer = await findTransfer(connection, id);
-      if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
-      if (transfer.status === "REVERSED") {
-        await connection.commit();
-        return mapTransfer(transfer);
-      }
-      if (transfer.status !== "COMPLETED" && transfer.status !== "REVERSAL_PENDING") throw new LedgerError("INVALID_STATE", "Only completed or reversal-pending transfers can be reversed");
-      const accounts = await accountRowsForWallets(connection, [transfer.source_wallet_id, transfer.destination_wallet_id]);
-      const source = accounts.find((account) => account.wallet_id === transfer.source_wallet_id);
-      const destination = accounts.find((account) => account.wallet_id === transfer.destination_wallet_id);
-      if (!source || !destination) throw new LedgerError("NOT_FOUND", "Transfer wallet account was not found");
-      const amount = parseMoney(String(transfer.amount));
-      const destinationBalance = await balanceAndHolds(connection, destination.id);
-      if (destinationBalance.ledger - destinationBalance.held < amount) {
-        await execute(connection, "UPDATE transfers SET status = 'REVERSAL_PENDING', updated_at = NOW() WHERE id = ?", [transfer.id]);
+
+    // A competing posting can deadlock while this transaction moves from the
+    // transfer row to the ordered wallet-account rows. InnoDB rolls the whole
+    // transaction back, so retrying the complete idempotent operation is safe.
+    let attempt = 0;
+    while (true) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const transfer = await findTransfer(connection, id);
+        if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
+        if (transfer.status === "REVERSED") {
+          await connection.commit();
+          return mapTransfer(transfer);
+        }
+        if (transfer.status !== "COMPLETED" && transfer.status !== "REVERSAL_PENDING") {
+          throw new LedgerError("INVALID_STATE", "Only completed or reversal-pending transfers can be reversed");
+        }
+        const accounts = await accountRowsForWallets(connection, [transfer.source_wallet_id, transfer.destination_wallet_id]);
+        const source = accounts.find((account) => account.wallet_id === transfer.source_wallet_id);
+        const destination = accounts.find((account) => account.wallet_id === transfer.destination_wallet_id);
+        if (!source || !destination) throw new LedgerError("NOT_FOUND", "Transfer wallet account was not found");
+        const amount = parseMoney(String(transfer.amount));
+        const destinationBalance = await balanceAndHolds(connection, destination.id);
+        if (destinationBalance.ledger - destinationBalance.held < amount) {
+          await execute(connection, "UPDATE transfers SET status = 'REVERSAL_PENDING', updated_at = NOW() WHERE id = ?", [transfer.id]);
+          await execute(connection,
+            "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversal_pending', ?, ?, NOW())",
+            [String(transfer.id), JSON.stringify({ reason })]);
+          await connection.commit();
+          return { ...mapTransfer(transfer), status: "REVERSAL_PENDING" as const };
+        }
+        const reversalReference = `rev_${transfer.reference}`;
+        const transactionId = await writePosting(connection, reversalReference, "REVERSAL", [
+          { accountId: destination.id, entryType: "DEBIT", amount },
+          { accountId: source.id, entryType: "CREDIT", amount },
+        ]);
         await execute(connection,
-          "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversal_pending', ?, ?, NOW())",
-          [String(transfer.id), JSON.stringify({ reason })]);
+          "INSERT INTO reversals (transfer_id, reason, status, ledger_transaction_id, created_at) VALUES (?, ?, 'POSTED', ?, NOW())",
+          [transfer.id, reason, transactionId]);
+        await execute(connection, "UPDATE transfers SET status = 'REVERSED', updated_at = NOW() WHERE id = ?", [transfer.id]);
+        await execute(connection,
+          "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversed', ?, ?, NOW())",
+          [String(transfer.id), JSON.stringify({ reason, ledgerTransactionId: String(transactionId) })]);
         await connection.commit();
-        return { ...mapTransfer(transfer), status: "REVERSAL_PENDING" as const };
+        return { ...mapTransfer(transfer), status: "REVERSED" as const };
+      } catch (error) {
+        await connection.rollback();
+        const mysqlError = error as { code?: string; errno?: number; sqlState?: string };
+        const isDeadlock = mysqlError.code === "ER_LOCK_DEADLOCK" || mysqlError.errno === 1213 || mysqlError.sqlState === "40001";
+        if (isDeadlock && attempt < 2) {
+          attempt += 1;
+          continue;
+        }
+        throw error;
+      } finally {
+        connection.release();
       }
-      const reversalReference = `rev_${transfer.reference}`;
-      const transactionId = await writePosting(connection, reversalReference, "REVERSAL", [
-        { accountId: destination.id, entryType: "DEBIT", amount },
-        { accountId: source.id, entryType: "CREDIT", amount },
-      ]);
-      await execute(connection,
-        "INSERT INTO reversals (transfer_id, reason, status, ledger_transaction_id, created_at) VALUES (?, ?, 'POSTED', ?, NOW())",
-        [transfer.id, reason, transactionId]);
-      await execute(connection, "UPDATE transfers SET status = 'REVERSED', updated_at = NOW() WHERE id = ?", [transfer.id]);
-      await execute(connection,
-        "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversed', ?, ?, NOW())",
-        [String(transfer.id), JSON.stringify({ reason, ledgerTransactionId: String(transactionId) })]);
-      await connection.commit();
-      return { ...mapTransfer(transfer), status: "REVERSED" as const };
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
     }
   },
 

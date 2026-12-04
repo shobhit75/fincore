@@ -12,7 +12,7 @@ type Transfer = { id: string; reference: string; sourceWalletId: string; destina
 type Idempotency = { hash: string; status: "IN_PROGRESS" | "SUCCEEDED"; response?: Transfer };
 
 export class LedgerError extends Error {
-  constructor(public code: "VALIDATION" | "NOT_FOUND" | "CONFLICT" | "INSUFFICIENT_FUNDS" | "INVALID_STATE", message: string) { super(message); }
+  constructor(public code: "VALIDATION" | "NOT_FOUND" | "CONFLICT" | "INSUFFICIENT_FUNDS" | "INVALID_STATE" | "FORBIDDEN", message: string) { super(message); }
 }
 
 const UNIT = 10_000n;
