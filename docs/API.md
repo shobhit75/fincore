@@ -57,7 +57,7 @@ The following endpoints are served by a separate router from the administrator l
 | Method | Path | Authorization and invariant |
 |---|---|---|
 | GET | `/api/v1/customer/me` | Returns the authenticated customer's ID, display name, email and customer role; does not expose OAuth subject/session claims |
-| POST | `/api/v1/customer/logout` | Clears the browser's HTTP-only session cookie; current stateless JWT is not server-revoked |
+| POST | `/api/v1/customer/logout` | Persists the JWT JTI in MySQL before clearing the HTTP-only cookie; subsequent use of that token is rejected |
 | GET | `/api/v1/customer/wallets` | Lists wallets assigned to the signed-in customer |
 | GET | `/api/v1/customer/transfers` | Lists only a minimal transaction summary for transfers involving the signed-in customer's wallet; returns direction and the customer's own wallet handle, not the counterparty wallet ID, ledger transaction ID, free-form reason, or idempotency key |
 | GET | `/api/v1/customer/wallets/{walletId}/balance` | Requires a matching persistent wallet owner record |
@@ -76,7 +76,7 @@ Beneficiary IDs are internal wallet handles; registering a handle does not indep
 
 ## tRPC procedures
 
-All canonical `ledger.*`, `risk.*` and `operations.snapshot` procedures require an authenticated administrator.
+All canonical `ledger.*`, `risk.*` and `operations.*` procedures require an authenticated administrator.
 
 | Procedure | Type | Input | Purpose |
 |---|---|---|---|
@@ -95,6 +95,19 @@ All canonical `ledger.*`, `risk.*` and `operations.snapshot` procedures require 
 | `risk.assessTransfer` | mutation | `{ transferId, idempotencyKey }` | Calls the private FastAPI service and persists an advisory assessment |
 | `risk.review` | mutation | `{ assessmentId, decision, note }` | Stores an explicit administrator APPROVED/REJECTED decision, reviewer and timestamp; does not mutate transfer state |
 | `operations.snapshot` | query | none | Returns internal transfer, holds, integrity and outbox summary |
+
+| `operations.readiness` | query | none | Returns MySQL/migration readiness, worker heartbeat and queue counts |
+| `operations.paymentIntents` | query | none | Lists the safe administrator view of persisted payment intents |
+| `operations.refunds` | query | none | Lists persisted customer refund outcomes |
+| `operations.disputes` | query | none | Lists persisted disputes for administrator review |
+| `operations.reviewDispute` | mutation | `{ disputeId, status, note }` | Moves a dispute through its permitted state machine and records an audit event |
+| `operations.reconciliationRuns` | query | none | Lists persisted settlement reconciliation runs |
+| `operations.reconciliationRun` | query | `{ id }` | Reads matched and exception rows for one run |
+| `operations.reconcileSandbox` | mutation | `{ sourceFileName?, records[] }` | Imports a sandbox settlement batch and stores match/exception results |
+| `operations.simulateSandboxPaymentEvent` | mutation | `{ paymentReference, type }` | Records and processes an HMAC-signed sandbox callback |
+| `operations.outboxDeliveries` | query | none | Lists persistent pending, processing, succeeded and dead-letter deliveries |
+| `operations.retryDeadLetter` | mutation | `{ deliveryId, note }` | Requeues a dead-letter delivery with a mandatory audited reason |
+| `operations.auditEvents` | query | none | Lists append-only administrator payment-operations audit events |
 
 ## Customer wallet procedures (tRPC)
 
@@ -129,7 +142,7 @@ The separate `administration.walletOwnership.assign` mutation requires the admin
 
 ## Payment Operations boundary
 
-Payment Operations maps only the internal wallet ledger. Outbox rows are durable events awaiting a dispatcher; they are not evidence of webhook delivery. Provider rails, signature verification, settlement and external refunds/disputes are not connected.
+Payment Operations maps the internal wallet ledger and a sandbox-only provider simulator. Timestamped HMAC callback verification, a deduplicated webhook inbox, compensating wallet refunds, dispute review, sandbox settlement reconciliation and a durable outbox worker are implemented. Outbox delivery is at-least-once into the in-app notification store; it is not evidence of a live PSP/bank settlement. No external provider rail or real-money refund/dispute network is connected.
 
 ## Posting rules
 
@@ -143,8 +156,8 @@ Payment Operations maps only the internal wallet ledger. Outbox rows are durable
 
 ## Operational endpoints
 
-- `GET /api/health` — liveness response. It does not currently prove database readiness.
-- The app's health endpoint is not a readiness or settlement guarantee.
+- `GET /api/health` — liveness response; it does not query the database.
+- `GET /api/ready` — checks MySQL connectivity and migration level and reports outbox worker heartbeat plus pending/dead-letter counts. A healthy readiness response is not a settlement guarantee.
 
 
 ## Sandbox wallet funding
