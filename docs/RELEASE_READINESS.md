@@ -67,6 +67,8 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Serialize canonical ledger seed initialization across independent DB clients with a MySQL advisory lock after CI exposed a real multi-worker race.
 - [x] Persist canonical OAuth sessions in MySQL and reject revoked, expired, mismatched and legacy stateless browser JWTs.
 - [x] Add MySQL-backed replay-after-logout and expired-session integration coverage.
+- [x] Add owner-scoped active-session inventory, individual other-session revocation and revoke-other-sessions while preserving the current session.
+- [x] Connect the customer security screen to the canonical active-session API; do not imply device/IP/location identification without collected telemetry.
 - [ ] Complete wallet reassignment/recovery, beneficiary verification and customer transfer concurrency test coverage.
 - [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
 - [ ] Add payment provider adapters, verified inbound webhooks and a transactional outbox dispatcher.
@@ -79,3 +81,8 @@ FinCore remains an educational prototype until every uncompleted item affecting 
 ## Phase 5 session-revocation notes
 
 The canonical OAuth/API session lifecycle now has a persistent MySQL registry and current-session logout revocation. This does not complete the separate legacy identity project's persistence, account-wide logout, device/session management, secret rotation, or operational retention policy. Keep the release gate closed until all other financial, security, recovery and deployment controls are independently verified.
+
+
+## Phase 6 session-management notes
+
+The canonical customer portal now provides an active-session inventory, single other-session revocation and a revoke-other-sessions action that preserves the current request session. These features are backed by MySQL and tested through the persistent-session integration suite. Device fingerprints, location/IP telemetry, account-wide administrative revocation and the separate legacy identity project's session persistence remain open. This does not close the overall production release gate.
