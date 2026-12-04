@@ -1,6 +1,6 @@
 # Release readiness and assurance checklist
 
-Status refers to source inspected on the integration branch. A checked item means code or an automated control exists; it does not mean a production deployment has been independently certified.
+Status reflects the integration branch plus open pull-request evidence cited inline. A checked item means code or an automated control exists and its stated checks have passed; it does not mean a production deployment has been independently certified.
 
 ## Containers and configuration
 - [x] Canonical app Dockerfile exists.
@@ -50,7 +50,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending and outbox backlog.
 - [x] Add live `/api/ready` endpoint with a MySQL query, required migration watermark and outbox delivery/dead-letter observability; retain `/api/health` as dependency-independent liveness.
 - [ ] Add metrics/tracing/log correlation and alert thresholds.
-- [ ] Add a repeatable encrypted MySQL backup/restore smoke test that restores representative ledger, ownership, outbox and session records and verifies immutable ownership triggers.
+- [x] Add a repeatable encrypted MySQL backup/restore smoke test that restores representative ledger, ownership, outbox and session records and verifies immutable ownership triggers (push CI [47422480531](https://github.com/shobhit75/fincore/actions/runs/47422480531) and PR CI [47422492512](https://github.com/shobhit75/fincore/actions/runs/47422492512) passed on head `1f4319d9`).
 - [ ] Establish scheduled off-host backups, production encryption-key custody/rotation, retention and point-in-time recovery.
 - [ ] Measure and document RPO/RTO using an independent restore drill.
 - [ ] Verify least-privilege database grants, TLS, secret rotation and audit retention.
