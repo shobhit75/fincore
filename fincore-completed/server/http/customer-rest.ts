@@ -145,10 +145,18 @@ customerRestRouter.post("/customer/transfers", endpoint(async (request, response
   if (!idempotencyKey || idempotencyKey.length > 255) {
     throw new LedgerError("VALIDATION", "A valid Idempotency-Key header is required");
   }
-  return persistentLedger.createTransfer({
+  const created = await persistentLedger.createTransfer({
     ...body,
     principalId: String(user.id),
     ownerUserId: user.id,
     idempotencyKey,
   });
+  // Do not expose internal wallet relationships, journal IDs, free-form metadata,
+  // or the server's idempotency record in the customer-facing POST response.
+  return {
+    id: String(created.id),
+    reference: created.reference,
+    amount: String(created.amount),
+    status: created.status,
+  };
 }, 201));
