@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import { getSqlPool } from "./db";
 import { LedgerError, formatMoney, ledger as demoLedger, parseMoney } from "./ledger";
@@ -74,7 +74,11 @@ async function execute(connection: PoolConnection, sql: string, values: unknown[
 }
 
 function asAmount(value: string | number | null | undefined): bigint {
-  return parseMoney(String(value ?? "0"));
+  const raw = String(value ?? "0").trim();
+  const match = /^(-?)(\d+)(?:\.(\d{1,4}))?$/.exec(raw);
+  if (!match) throw new Error(`Invalid persisted decimal amount: ${raw}`);
+  const magnitude = BigInt(match[2]) * 10_000n + BigInt((match[3] ?? "").padEnd(4, "0"));
+  return match[1] === "-" ? -magnitude : magnitude;
 }
 
 function asIso(value: Date | string): string {
@@ -268,7 +272,7 @@ export const persistentLedger = {
       const sourceBalance = await balanceAndHolds(connection, source.id);
       if (sourceBalance.ledger - sourceBalance.held < amount) throw new LedgerError("INSUFFICIENT_FUNDS", "Insufficient available balance");
 
-      const reference = `trf_${(await import("node:crypto")).randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      const reference = `trf_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
       const transactionId = await writePosting(connection, reference, "TRANSFER", [
         { accountId: source.id, entryType: "DEBIT", amount },
         { accountId: destination.id, entryType: "CREDIT", amount },
@@ -368,11 +372,11 @@ export const persistentLedger = {
       await connection.beginTransaction();
       const transfer = await findTransfer(connection, id);
       if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
-      if (transfer.status === "REVERSED" || transfer.status === "REVERSAL_PENDING") {
+      if (transfer.status === "REVERSED") {
         await connection.commit();
         return mapTransfer(transfer);
       }
-      if (transfer.status !== "COMPLETED") throw new LedgerError("INVALID_STATE", "Only completed transfers can be reversed");
+      if (transfer.status !== "COMPLETED" && transfer.status !== "REVERSAL_PENDING") throw new LedgerError("INVALID_STATE", "Only completed or reversal-pending transfers can be reversed");
       const accounts = await accountRowsForWallets(connection, [transfer.source_wallet_id, transfer.destination_wallet_id]);
       const source = accounts.find((account) => account.wallet_id === transfer.source_wallet_id);
       const destination = accounts.find((account) => account.wallet_id === transfer.destination_wallet_id);
@@ -464,7 +468,7 @@ export const persistentLedger = {
       if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
       const balance = await balanceAndHolds(connection, account.id);
       const entries = await rows<RowDataPacket & { reference: string; entry_type: string; amount: string | number; created_at: Date | string }>(connection,
-        "SELECT transaction.reference, entry.entry_type, entry.amount, entry.created_at FROM ledger_entries entry JOIN ledger_transactions transaction ON transaction.id = entry.transaction_id WHERE entry.account_id = ? AND transaction.status = 'POSTED' ORDER BY entry.id ASC",
+        "SELECT txn.reference, entry.entry_type, entry.amount, entry.created_at FROM ledger_entries entry JOIN ledger_transactions txn ON txn.id = entry.transaction_id WHERE entry.account_id = ? AND txn.status = 'POSTED' ORDER BY entry.id ASC",
         [account.id]);
       return {
         walletId,
@@ -489,7 +493,7 @@ export const persistentLedger = {
     const connection = await pool.getConnection();
     try {
       const invalid = (await rows<RowDataPacket & { invalid: number }>(connection,
-        "SELECT COUNT(*) AS invalid FROM (SELECT transaction_id FROM ledger_entries GROUP BY transaction_id HAVING SUM(CASE WHEN entry_type = 'DEBIT' THEN amount ELSE 0 END) <> SUM(CASE WHEN entry_type = 'CREDIT' THEN amount ELSE 0 END) OR COUNT(*) < 2) broken"))[0]?.invalid ?? 0;
+        "SELECT COUNT(*) AS invalid FROM (SELECT txn.id FROM ledger_transactions txn LEFT JOIN ledger_entries entry ON entry.transaction_id = txn.id WHERE txn.status = 'POSTED' GROUP BY txn.id HAVING COUNT(entry.id) < 2 OR COALESCE(SUM(CASE WHEN entry.entry_type = 'DEBIT' THEN entry.amount ELSE 0 END), 0) <> COALESCE(SUM(CASE WHEN entry.entry_type = 'CREDIT' THEN entry.amount ELSE 0 END), 0)) broken"))[0]?.invalid ?? 0;
       const posted = (await rows<RowDataPacket & { total: number }>(connection, "SELECT COUNT(*) AS total FROM ledger_transactions WHERE status = 'POSTED'"))[0]?.total ?? 0;
       const pending = (await rows<RowDataPacket & { total: number }>(connection, "SELECT COUNT(*) AS total FROM outbox_events WHERE published_at IS NULL"))[0]?.total ?? 0;
       return { balancedTransactions: Number(invalid) === 0, postedTransactions: Number(posted), outboxPending: Number(pending) };
