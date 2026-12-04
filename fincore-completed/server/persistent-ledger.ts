@@ -380,6 +380,15 @@ async function writeWalletOwnershipEvent(
   );
 }
 
+async function beginOwnershipTransaction(connection: PoolConnection): Promise<void> {
+  // Ownership operations lock the wallet account first. READ COMMITTED ensures
+  // subsequent non-locking reads of owner/event rows see the latest commit
+  // after waiting for that account lock, without taking gap locks on absent
+  // owner/event rows for unrelated wallets.
+  await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+  await connection.beginTransaction();
+}
+
 async function latestWalletOwnershipTransitionEventId(
   connection: PoolConnection,
   walletId: string,
@@ -758,7 +767,7 @@ export const persistentLedger = {
     while (true) {
       const connection = await pool.getConnection();
       try {
-        await connection.beginTransaction();
+        await beginOwnershipTransaction(connection);
         const account = (await rows<AccountRow>(
           connection,
           "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
@@ -832,7 +841,7 @@ export const persistentLedger = {
     if (!pool) throw new Error("DATABASE_URL is required for customer wallet release");
     const connection = await pool.getConnection();
     try {
-      await connection.beginTransaction();
+      await beginOwnershipTransaction(connection);
       const account = (await rows<AccountRow>(
         connection,
         "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
@@ -897,7 +906,7 @@ export const persistentLedger = {
     if (!pool) throw new Error("DATABASE_URL is required for wallet ownership recovery");
     const connection = await pool.getConnection();
     try {
-      await connection.beginTransaction();
+      await beginOwnershipTransaction(connection);
       const account = (await rows<AccountRow>(
         connection,
         "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
@@ -1016,7 +1025,7 @@ export const persistentLedger = {
     if (!pool) throw new Error("DATABASE_URL is required for wallet ownership recovery");
     const connection = await pool.getConnection();
     try {
-      await connection.beginTransaction();
+      await beginOwnershipTransaction(connection);
       const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
         connection,
         "SELECT wallet_id FROM wallet_ownership_recovery_requests WHERE id = ? LIMIT 1",
@@ -1101,7 +1110,7 @@ export const persistentLedger = {
     if (!pool) throw new Error("DATABASE_URL is required for wallet ownership recovery");
     const connection = await pool.getConnection();
     try {
-      await connection.beginTransaction();
+      await beginOwnershipTransaction(connection);
       const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
         connection,
         "SELECT wallet_id FROM wallet_ownership_recovery_requests WHERE id = ? LIMIT 1",
@@ -1199,7 +1208,7 @@ export const persistentLedger = {
     if (!pool) throw new Error("DATABASE_URL is required for customer wallet recovery");
     const connection = await pool.getConnection();
     try {
-      await connection.beginTransaction();
+      await beginOwnershipTransaction(connection);
       const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
         connection,
         "SELECT wallet_id FROM wallet_ownership_recovery_requests WHERE id = ? AND target_user_id = ? LIMIT 1",
@@ -1305,7 +1314,7 @@ export const persistentLedger = {
     if (!pool) throw new Error("DATABASE_URL is required for customer wallet recovery");
     const connection = await pool.getConnection();
     try {
-      await connection.beginTransaction();
+      await beginOwnershipTransaction(connection);
       const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
         connection,
         "SELECT wallet_id FROM wallet_ownership_recovery_requests WHERE id = ? AND target_user_id = ? LIMIT 1",
