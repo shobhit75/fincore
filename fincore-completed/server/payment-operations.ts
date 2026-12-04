@@ -88,6 +88,14 @@ function asIso(value: Date | string | null): string | null {
 function requireDatabase() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for persistent payment operations");
 }
+
+/** Parse persisted non-negative accounting totals, including legitimate zero balances. */
+function parseNonNegativeMoney(value: string | number): bigint {
+  const raw = String(value).trim();
+  const match = /^(\\d+)(?:\\.(\\d{1,4}))?$/.exec(raw);
+  if (!match) throw new LedgerError("VALIDATION", "Persisted amount is not a non-negative INR decimal");
+  return BigInt(match[1]) * 10_000n + BigInt((match[2] ?? "").padEnd(4, "0"));
+}
 function formatRefund(row: RefundRow) {
   return {
     id: String(row.id),
@@ -205,7 +213,7 @@ export const paymentOperations = {
         "SELECT COALESCE(SUM(amount), 0) AS refunded FROM refunds WHERE payment_intent_id = ? AND status = 'SUCCEEDED'",
         [payment.id],
       );
-      const alreadyRefunded = parseMoney(String(alreadyRefundedRows[0]?.refunded ?? "0"));
+      const alreadyRefunded = parseNonNegativeMoney(String(alreadyRefundedRows[0]?.refunded ?? "0"));
       const paymentAmount = parseMoney(String(payment.amount));
       if (amount > paymentAmount - alreadyRefunded) {
         throw new LedgerError("VALIDATION", "Refund amount exceeds the remaining refundable payment amount");
@@ -225,8 +233,8 @@ export const paymentOperations = {
         "SELECT COALESCE(SUM(CASE WHEN e.entry_type = 'CREDIT' THEN e.amount ELSE -e.amount END), 0) AS balance, (SELECT COALESCE(SUM(h.amount),0) FROM holds h WHERE h.account_id = ? AND h.status = 'ACTIVE' AND (h.expires_at IS NULL OR h.expires_at > NOW())) AS held FROM ledger_entries e WHERE e.account_id = ?",
         [wallet.id, wallet.id],
       );
-      const balance = parseMoney(String(balanceRows[0]?.balance ?? "0"));
-      const held = parseMoney(String(balanceRows[0]?.held ?? "0"));
+      const balance = parseNonNegativeMoney(String(balanceRows[0]?.balance ?? "0"));
+      const held = parseNonNegativeMoney(String(balanceRows[0]?.held ?? "0"));
       if (balance - held < amount) {
         await execute(connection,
           "UPDATE refunds SET status = 'FAILED', error_code = 'INSUFFICIENT_AVAILABLE_BALANCE', completed_at = NOW() WHERE id = ?",
