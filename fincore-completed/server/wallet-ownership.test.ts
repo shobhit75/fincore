@@ -160,6 +160,55 @@ it("rejects anonymous customer wallet access and keeps provisioning admin-only",
   })).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
+it("keeps wallet recovery controls administrator-only and derives the audit actor from context", async () => {
+  const assignSpy = vi.spyOn(persistentLedger, "assignWalletOwner").mockResolvedValue({
+    userId: 44, walletId: "wlt_recovery", assigned: true, alreadyAssigned: false,
+  } as never);
+  const queueSpy = vi.spyOn(persistentLedger, "listWalletOwnershipRecoveryRequestsForAdmins").mockResolvedValue([] as never);
+  const requestSpy = vi.spyOn(persistentLedger, "requestWalletOwnershipRecovery").mockResolvedValue({
+    requestId: "91", walletId: "wlt_recovery", previousOwnerUserId: 7, targetUserId: 44, status: "PENDING_APPROVAL",
+  } as never);
+  const approveSpy = vi.spyOn(persistentLedger, "approveWalletOwnershipRecovery").mockResolvedValue({
+    requestId: "91", walletId: "wlt_recovery", status: "PENDING_RECIPIENT_CONFIRMATION",
+  } as never);
+  const rejectSpy = vi.spyOn(persistentLedger, "rejectWalletOwnershipRecovery").mockResolvedValue({
+    requestId: "92", walletId: "wlt_recovery", status: "REJECTED",
+  } as never);
+  const eventsSpy = vi.spyOn(persistentLedger, "listWalletOwnershipEventsForAdmins").mockResolvedValue([] as never);
+
+  const administrator = appRouter.createCaller(context({ id: 9, role: "admin" }));
+  await administrator.administration.walletOwnership.assign({
+    userId: 44,
+    walletId: "wlt_recovery",
+    reason: "Initial customer provisioning",
+  });
+  expect(await administrator.administration.walletOwnership.recoveryRequests()).toEqual([]);
+  await administrator.administration.walletOwnership.requestRecovery({
+    walletId: "wlt_recovery",
+    targetUserId: 44,
+    reason: "Verified identity recovery",
+  });
+  await administrator.administration.walletOwnership.approveRecovery({ requestId: 91 });
+  await administrator.administration.walletOwnership.rejectRecovery({
+    requestId: 92,
+    reason: "Supporting evidence is incomplete",
+  });
+  await administrator.administration.walletOwnership.events({ walletId: "wlt_recovery", limit: 25 });
+
+  expect(assignSpy).toHaveBeenCalledWith(9, 44, "wlt_recovery", "Initial customer provisioning");
+  expect(queueSpy).toHaveBeenCalledWith();
+  expect(requestSpy).toHaveBeenCalledWith(9, "wlt_recovery", 44, "Verified identity recovery");
+  expect(approveSpy).toHaveBeenCalledWith(9, 91);
+  expect(rejectSpy).toHaveBeenCalledWith(9, 92, "Supporting evidence is incomplete");
+  expect(eventsSpy).toHaveBeenCalledWith("wlt_recovery", 25);
+
+  const customer = appRouter.createCaller(context({ id: 44, role: "user" }));
+  await expect(customer.administration.walletOwnership.recoveryRequests())
+    .rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(customer.administration.walletOwnership.events({ walletId: "wlt_recovery" }))
+    .rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
 it("uses a parameterized ownership query and fails closed for unowned or non-owned wallets", async () => {
   const query = vi.fn().mockResolvedValue([[{ id: 7 }], []]);
   const connection = { query } as unknown as PoolConnection;
