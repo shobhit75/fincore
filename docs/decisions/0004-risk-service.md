@@ -32,9 +32,11 @@ These rules are transparent demonstration heuristics. The score is not a calibra
 ## Consequences
 
 - Assessment 05 (Decimal) and the initial foundation of Assessment 06 (FastAPI risk analytics) have an independently testable implementation.
-- The Node application still needs an authenticated client, request timeout/retry policy, persistence for risk assessments/alerts, and an explicit review workflow before the result can influence a transfer state.
+- The canonical Node API now calls the service with a server-only bearer token, four-second timeout and strict response validation. Successful and failed results are persisted in MySQL; service failures are visible as retry-required and do not affect the completed transfer.
+- Administrators can explicitly review REVIEW/DECLINE results with APPROVED/REJECTED decisions, reviewer ID, timestamp and mandatory note. This review state does not currently alter transfer or ledger state.
+- Assessments are requested on demand by an administrator; automatic assessment at transfer creation is not yet implemented.
 - Model/ruleset changes must be versioned and tested. Do not change thresholds silently.
-- A risk outage must not be treated as an implicit approval. The caller must adopt an explicit fail-open/fail-closed policy and record the decision.
+- A risk outage is stored as FAILED/REQUIRES_RETRY rather than an implicit approval. The financial ledger remains unchanged because the risk service is advisory and called after the transfer has already been persisted.
 
 ## Rejected alternatives
 
