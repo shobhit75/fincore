@@ -79,8 +79,9 @@ export async function claimDueOutboxEvents(options: {
         WHERE published_at IS NULL
           AND dead_lettered_at IS NULL
           AND attempt_count >= ?
+          AND next_attempt_at <= ?
           AND (locked_until IS NULL OR locked_until <= ?)${idFilter}`,
-      [now, maxAttempts, now, ...(onlyIds ?? [])],
+      [now, maxAttempts, now, now, ...(onlyIds ?? [])],
     );
 
     const due = await selectRows<OutboxRow>(
