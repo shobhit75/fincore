@@ -4,7 +4,7 @@ umask 077
 
 backup_file="${1:-${BACKUP_FILE:-}}"
 if [[ -z "$backup_file" || ! -f "$backup_file" ]]; then
-  echo "Usage: BACKUP_PASSPHRASE=... MYSQL_DATABASE=target $0 <backup.sql.enc>" >&2
+  echo "Usage: BACKUP_PASSPHRASE=... MYSQL_DATABASE=target RESTORE_CONFIRM=YES $0 <backup.sql.enc>" >&2
   exit 2
 fi
 
@@ -25,16 +25,21 @@ if [[ ${#BACKUP_PASSPHRASE} -lt 32 ]]; then
 fi
 
 MYSQL_PORT="${MYSQL_PORT:-3306}"
-checksum_file="${backup_file}.sha256"
-if [[ ! -f "$checksum_file" ]]; then
-  echo "Missing checksum file: $checksum_file" >&2
+backup_dir="$(cd "$(dirname "$backup_file")" && pwd)"
+backup_name="$(basename "$backup_file")"
+checksum_file="$backup_name.sha256"
+if [[ ! -f "$backup_dir/$checksum_file" ]]; then
+  echo "Missing checksum file: $backup_dir/$checksum_file" >&2
   exit 2
 fi
-sha256sum --check "$checksum_file"
+(
+  cd "$backup_dir"
+  sha256sum --check "$checksum_file"
+)
 
 export MYSQL_PWD="$MYSQL_PASSWORD"
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
-  -pass env:BACKUP_PASSPHRASE -in "$backup_file" \
+  -pass env:BACKUP_PASSPHRASE -in "$backup_dir/$backup_name" \
   | mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" "$MYSQL_DATABASE"
 
 echo "Restore stream completed into database: $MYSQL_DATABASE"
