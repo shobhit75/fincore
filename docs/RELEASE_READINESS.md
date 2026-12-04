@@ -52,8 +52,14 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Canonical operator UI calls ledger procedures for financial reads and mutations.
 - [ ] Connect Project 1 customer portal to Project 2 identity and canonical ledger under ownership checks.
 - [ ] Move Project 2 identities, sessions, roles and audit trail to persistent storage.
-- [x] Add the persistent one-owner-per-wallet schema and migration (ownership provisioning and runtime enforcement remain open).
-- [ ] Replace administrator-only wallet access with customer ownership plus operations permissions.
+- [x] Add the persistent one-owner-per-wallet schema and migration.
+- [x] Add explicit administrator-only wallet ownership provisioning.
+- [x] Add authenticated customer tRPC wallet list, balance and statement procedures with owner checks.
+- [x] Add per-user beneficiary registry and require destination registration for customer tRPC transfers.
+- [ ] Connect Project 1 customer frontend to these customer procedures.
+- [ ] Add customer-scoped REST v1 routes, OpenAPI contract and Postman examples.
+- [ ] Execute and retain evidence for the Phase 2 MySQL migration, authorization integration tests, typecheck and full CI run.
+- [ ] Complete stale-session, wallet reassignment/recovery, beneficiary verification and customer transfer concurrency test coverage.
 - [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
 - [ ] Add payment provider adapters, verified inbound webhooks and a transactional outbox dispatcher.
 
