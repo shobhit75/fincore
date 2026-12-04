@@ -60,6 +60,8 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Add per-user beneficiary registry and require destination registration for customer tRPC transfers.
 - [x] Add customer-scoped REST v1 routes, OpenAPI contract and Postman examples.
 - [ ] Connect Project 1 customer frontend to the customer REST API using the canonical signed-session flow and a same-origin or explicitly trusted deployment topology.
+- [x] Separate customer Express REST middleware from administrator-only ledger REST middleware.
+- [x] Reject administrator and cron identities from customer REST and customer tRPC routes.
 - [x] Execute and retain GitHub Actions evidence for the Phase 2 MySQL migration, authorization integration tests, typecheck, production build and container build.
 - [x] Serialize canonical ledger seed initialization across independent DB clients with a MySQL advisory lock after CI exposed a real multi-worker race.
 - [ ] Complete stale-session, wallet reassignment/recovery, beneficiary verification and customer transfer concurrency test coverage.
