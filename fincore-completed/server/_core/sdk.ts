@@ -1,6 +1,7 @@
 import { AXIOS_TIMEOUT_MS, COOKIE_NAME, ONE_YEAR_MS, decodeOAuthState } from "@shared/const";
 import { ForbiddenError } from "@shared/_core/errors";
 import axios, { type AxiosInstance } from "axios";
+import type { RowDataPacket } from "mysql2/promise";
 import { randomUUID } from "node:crypto";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
@@ -267,7 +268,7 @@ class SDKServer {
   private async isSessionRevoked(jti: string): Promise<boolean> {
     const pool = await db.getSqlPool();
     if (!pool) throw new Error("Session revocation store is unavailable; authentication is failing closed");
-    const [found] = await pool.execute<Array<{ jti: string }>>(
+    const [found] = await pool.execute<RowDataPacket[]>(
       "SELECT jti FROM session_revocations WHERE jti = ? AND expires_at > NOW() LIMIT 1",
       [jti],
     );
