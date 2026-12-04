@@ -1160,11 +1160,14 @@ export const persistentLedger = {
       await connection.beginTransaction();
       const current = (await rows<RowDataPacket & {
         id: number;
+        transfer_reference: string;
+        score: number | null;
+        decision: string | null;
         assessment_status: string;
         review_status: string;
       }>(
         connection,
-        "SELECT id, assessment_status, review_status FROM risk_assessments WHERE CAST(id AS CHAR) = ? LIMIT 1 FOR UPDATE",
+        "SELECT id, transfer_reference, score, decision, assessment_status, review_status FROM risk_assessments WHERE CAST(id AS CHAR) = ? LIMIT 1 FOR UPDATE",
         [assessmentId],
       ))[0];
       if (!current) throw new LedgerError("NOT_FOUND", "Risk assessment not found");
@@ -1174,6 +1177,16 @@ export const persistentLedger = {
       await execute(connection,
         "UPDATE risk_assessments SET review_status = ?, reviewed_by = ?, reviewed_at = NOW(), review_note = ? WHERE id = ?",
         [decision, reviewerId, normalizedNote, current.id]);
+      await execute(connection,
+        "INSERT INTO operations_audit_events (actor_user_id, action, target_type, target_reference, note, details, created_at) VALUES (?, ?, 'RISK_ASSESSMENT', ?, ?, ?, NOW())",
+        [
+          reviewerId,
+          decision === "APPROVED" ? "RISK_ASSESSMENT_APPROVED" : "RISK_ASSESSMENT_REJECTED",
+          current.transfer_reference,
+          normalizedNote,
+          JSON.stringify({ assessmentId: String(current.id), score: current.score, heuristicDecision: current.decision, humanDecision: decision }),
+        ]);
+
       await connection.commit();
 
       const saved = (await rows<RiskAssessmentRow>(
