@@ -1,0 +1,500 @@
+import { createHash } from "node:crypto";
+import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from "mysql2/promise";
+import { getSqlPool } from "./db";
+import { LedgerError, formatMoney, ledger as demoLedger, parseMoney } from "./ledger";
+
+type AccountRow = RowDataPacket & {
+  id: number;
+  wallet_id: string | null;
+  account_code: string;
+  account_type: string;
+  status: string;
+};
+type BalanceRow = RowDataPacket & { balance: string | number | null; held: string | number | null };
+type TransferRow = RowDataPacket & {
+  id: number;
+  reference: string;
+  source_wallet_id: string;
+  destination_wallet_id: string;
+  amount: string | number;
+  reason: string | null;
+  status: string;
+  ledger_transaction_id: number | null;
+  idempotency_key: string | null;
+  created_at: Date | string;
+};
+type IdempotencyRow = RowDataPacket & {
+  request_hash: string;
+  status: "IN_PROGRESS" | "SUCCEEDED" | "FAILED";
+  response: string | null;
+};
+type HoldRow = RowDataPacket & {
+  id: number;
+  account_id: number;
+  amount: string | number;
+  status: "ACTIVE" | "CAPTURED" | "RELEASED" | "EXPIRED";
+  reason: string | null;
+  expires_at: Date | string | null;
+  created_at: Date | string;
+};
+
+export type LedgerTransferInput = {
+  principalId: string;
+  idempotencyKey: string;
+  sourceWalletId: string;
+  destinationWalletId: string;
+  amount: string | number;
+  reason?: string;
+};
+
+const SYSTEM_ACCOUNTS = [
+  ["system:platform-cash", "ASSET"],
+  ["system:settlement-clearing", "ASSET"],
+  ["system:fee-revenue", "REVENUE"],
+  ["system:suspense", "SUSPENSE"],
+] as const;
+const DEMO_WALLETS = [
+  ["wlt_anna", "184250"],
+  ["wlt_rohan", "92400"],
+  ["wlt_nisha", "68180"],
+  ["wlt_ishaan", "42750"],
+] as const;
+
+let initializedPool: Pool | null = null;
+let initialization: Promise<void> | null = null;
+
+async function rows<T extends RowDataPacket>(connection: PoolConnection, sql: string, values: unknown[] = []): Promise<T[]> {
+  const [result] = await connection.query<T[]>(sql, values);
+  return result;
+}
+
+async function execute(connection: PoolConnection, sql: string, values: unknown[] = []): Promise<ResultSetHeader> {
+  const [result] = await connection.execute<ResultSetHeader>(sql, values);
+  return result;
+}
+
+function asAmount(value: string | number | null | undefined): bigint {
+  return parseMoney(String(value ?? "0"));
+}
+
+function asIso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function mapTransfer(row: TransferRow) {
+  return {
+    id: String(row.id),
+    reference: row.reference,
+    sourceWalletId: row.source_wallet_id,
+    destinationWalletId: row.destination_wallet_id,
+    amount: String(row.amount),
+    reason: row.reason ?? "Internal transfer",
+    status: row.status as "PENDING" | "PROCESSING" | "COMPLETED" | "CANCELLED" | "REVERSED" | "REVERSAL_PENDING",
+    ledgerTransactionId: row.ledger_transaction_id === null ? "" : String(row.ledger_transaction_id),
+    createdAt: asIso(row.created_at),
+    idempotencyKey: row.idempotency_key ?? "",
+  };
+}
+
+function requireDb(pool: Pool | null): asserts pool is Pool {
+  if (!pool && process.env.NODE_ENV === "production") {
+    throw new Error("DATABASE_URL is required for the production ledger; refusing to use volatile in-memory balances.");
+  }
+}
+
+async function initialize(pool: Pool): Promise<void> {
+  if (initializedPool === pool && initialization) return initialization;
+  initializedPool = pool;
+  initialization = (async () => {
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      for (const [code, type] of SYSTEM_ACCOUNTS) {
+        await execute(connection,
+          "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (NULL, ?, ?, 'INR', 'ACTIVE') ON DUPLICATE KEY UPDATE account_code = VALUES(account_code)",
+          [code, type]);
+      }
+      for (const [walletId] of DEMO_WALLETS) {
+        await execute(connection,
+          "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (?, ?, 'LIABILITY', 'INR', 'ACTIVE') ON DUPLICATE KEY UPDATE account_code = VALUES(account_code)",
+          [walletId, `wallet:${walletId}`]);
+      }
+      const accountRows = await rows<AccountRow>(connection,
+        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE account_code IN (?, ?, ?, ?, ?, ?, ?, ?)",
+        [...SYSTEM_ACCOUNTS.map(([code]) => code), ...DEMO_WALLETS.map(([walletId]) => `wallet:${walletId}`)]);
+      const ids = new Map(accountRows.map((account) => [account.account_code, account.id]));
+      const cashId = ids.get("system:platform-cash");
+      if (!cashId) throw new Error("Platform cash ledger account was not initialized");
+      for (const [walletId, openingBalance] of DEMO_WALLETS) {
+        const walletAccountId = ids.get(`wallet:${walletId}`);
+        if (!walletAccountId) throw new Error(`Wallet ledger account ${walletId} was not initialized`);
+        const reference = `seed:${walletId}`;
+        const inserted = await execute(connection,
+          "INSERT IGNORE INTO ledger_transactions (reference, transaction_type, status, currency, created_at, posted_at) VALUES (?, 'SEED', 'POSTED', 'INR', NOW(), NOW())",
+          [reference]);
+        if (inserted.affectedRows > 0) {
+          const amount = formatMoney(parseMoney(openingBalance));
+          const [transactionRows] = await connection.query<RowDataPacket[]>(
+            "SELECT id FROM ledger_transactions WHERE reference = ?",
+            [reference]);
+          const transactionId = Number(transactionRows[0]?.id);
+          await execute(connection,
+            "INSERT INTO ledger_entries (transaction_id, account_id, entry_type, amount, created_at) VALUES (?, ?, 'DEBIT', ?, NOW()), (?, ?, 'CREDIT', ?, NOW())",
+            [transactionId, cashId, amount, transactionId, walletAccountId, amount]);
+        }
+      }
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })();
+  return initialization;
+}
+
+async function acquirePool(): Promise<Pool | null> {
+  const pool = await getSqlPool();
+  requireDb(pool);
+  if (!pool) return null;
+  await initialize(pool);
+  return pool;
+}
+
+async function accountRowsForWallets(connection: PoolConnection, walletIds: string[]): Promise<AccountRow[]> {
+  const placeholders = walletIds.map(() => "?").join(",");
+  return rows<AccountRow>(connection,
+    `SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id IN (${placeholders}) ORDER BY id FOR UPDATE`,
+    walletIds);
+}
+
+async function balanceAndHolds(connection: PoolConnection, accountId: number): Promise<{ ledger: bigint; held: bigint }> {
+  const found = await rows<BalanceRow>(connection,
+    "SELECT COALESCE(SUM(CASE WHEN entry.entry_type = 'CREDIT' THEN entry.amount ELSE -entry.amount END), 0) AS balance, (SELECT COALESCE(SUM(h.amount), 0) FROM holds h WHERE h.account_id = ? AND h.status = 'ACTIVE' AND (h.expires_at IS NULL OR h.expires_at > NOW())) AS held FROM ledger_entries entry WHERE entry.account_id = ?",
+    [accountId, accountId]);
+  return { ledger: asAmount(found[0]?.balance), held: asAmount(found[0]?.held) };
+}
+
+async function writePosting(
+  connection: PoolConnection,
+  reference: string,
+  type: string,
+  lines: Array<{ accountId: number; entryType: "DEBIT" | "CREDIT"; amount: bigint }>,
+): Promise<number> {
+  const debit = lines.filter((line) => line.entryType === "DEBIT").reduce((sum, line) => sum + line.amount, 0n);
+  const credit = lines.filter((line) => line.entryType === "CREDIT").reduce((sum, line) => sum + line.amount, 0n);
+  if (lines.length < 2 || lines.some((line) => line.amount <= 0n) || debit !== credit) {
+    throw new LedgerError("VALIDATION", "A posting must contain at least two positive entries with equal debits and credits");
+  }
+  const inserted = await execute(connection,
+    "INSERT INTO ledger_transactions (reference, transaction_type, status, currency, created_at, posted_at) VALUES (?, ?, 'POSTED', 'INR', NOW(), NOW())",
+    [reference, type]);
+  const transactionId = Number(inserted.insertId);
+  for (const line of lines) {
+    await execute(connection,
+      "INSERT INTO ledger_entries (transaction_id, account_id, entry_type, amount, created_at) VALUES (?, ?, ?, ?, NOW())",
+      [transactionId, line.accountId, line.entryType, formatMoney(line.amount)]);
+  }
+  return transactionId;
+}
+
+async function findTransfer(connection: PoolConnection, id: string): Promise<TransferRow | undefined> {
+  const found = await rows<TransferRow>(connection,
+    "SELECT id, reference, source_wallet_id, destination_wallet_id, amount, reason, status, ledger_transaction_id, idempotency_key, created_at FROM transfers WHERE CAST(id AS CHAR) = ? OR reference = ? LIMIT 1 FOR UPDATE",
+    [id, id]);
+  return found[0];
+}
+
+export const persistentLedger = {
+  async getWalletBalance(walletId: string) {
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.getWalletBalance(walletId);
+    const connection = await pool.getConnection();
+    try {
+      const account = (await rows<AccountRow>(connection,
+        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1",
+        [walletId]))[0];
+      if (!account) throw new LedgerError("NOT_FOUND", `Wallet ${walletId} has no ledger account`);
+      const values = await balanceAndHolds(connection, account.id);
+      return {
+        walletId,
+        ledger: formatMoney(values.ledger),
+        held: formatMoney(values.held),
+        available: formatMoney(values.ledger - values.held),
+        currency: "INR" as const,
+      };
+    } finally {
+      connection.release();
+    }
+  },
+
+  async createTransfer(input: LedgerTransferInput) {
+    if (!input.idempotencyKey.trim()) throw new LedgerError("VALIDATION", "Idempotency-Key is required");
+    if (input.sourceWalletId === input.destinationWalletId) throw new LedgerError("VALIDATION", "Source and destination wallets must be different");
+    const amount = parseMoney(input.amount);
+    const normalized = {
+      sourceWalletId: input.sourceWalletId,
+      destinationWalletId: input.destinationWalletId,
+      amount: formatMoney(amount),
+      reason: input.reason?.trim() || "Internal transfer",
+    };
+    const requestHash = createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.createTransfer(input);
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await execute(connection,
+        "INSERT INTO idempotency_records (principal_id, `key`, request_hash, status, response, expires_at, created_at) VALUES (?, ?, ?, 'IN_PROGRESS', NULL, DATE_ADD(NOW(), INTERVAL 1 DAY), NOW()) ON DUPLICATE KEY UPDATE id = id",
+        [input.principalId, input.idempotencyKey, requestHash]);
+      const previous = (await rows<IdempotencyRow>(connection,
+        "SELECT request_hash, status, response FROM idempotency_records WHERE principal_id = ? AND `key` = ? FOR UPDATE",
+        [input.principalId, input.idempotencyKey]))[0];
+      if (!previous) throw new Error("Idempotency record could not be claimed");
+      if (previous.request_hash !== requestHash) throw new LedgerError("CONFLICT", "Idempotency key was already used with a different payload");
+      if (previous.status === "SUCCEEDED" && previous.response) {
+        const response = JSON.parse(previous.response);
+        await connection.commit();
+        return response;
+      }
+      if (previous.status !== "IN_PROGRESS") throw new LedgerError("CONFLICT", "Idempotency key is not in a retryable state");
+
+      const accounts = await accountRowsForWallets(connection, [input.sourceWalletId, input.destinationWalletId]);
+      const source = accounts.find((account) => account.wallet_id === input.sourceWalletId);
+      const destination = accounts.find((account) => account.wallet_id === input.destinationWalletId);
+      if (!source || !destination) throw new LedgerError("NOT_FOUND", "Source or destination wallet was not found");
+      if (source.status !== "ACTIVE" || destination.status !== "ACTIVE") throw new LedgerError("INVALID_STATE", "Both wallet accounts must be active");
+      const sourceBalance = await balanceAndHolds(connection, source.id);
+      if (sourceBalance.ledger - sourceBalance.held < amount) throw new LedgerError("INSUFFICIENT_FUNDS", "Insufficient available balance");
+
+      const reference = `trf_${(await import("node:crypto")).randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      const transactionId = await writePosting(connection, reference, "TRANSFER", [
+        { accountId: source.id, entryType: "DEBIT", amount },
+        { accountId: destination.id, entryType: "CREDIT", amount },
+      ]);
+      const createdAt = new Date().toISOString();
+      const transferInsert = await execute(connection,
+        "INSERT INTO transfers (reference, source_wallet_id, destination_wallet_id, amount, reason, status, ledger_transaction_id, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'COMPLETED', ?, ?, NOW(), NOW())",
+        [reference, input.sourceWalletId, input.destinationWalletId, formatMoney(amount), normalized.reason, transactionId, input.idempotencyKey]);
+      const transfer = {
+        id: String(transferInsert.insertId),
+        reference,
+        sourceWalletId: input.sourceWalletId,
+        destinationWalletId: input.destinationWalletId,
+        amount: formatMoney(amount),
+        reason: normalized.reason,
+        status: "COMPLETED" as const,
+        ledgerTransactionId: String(transactionId),
+        createdAt,
+        idempotencyKey: input.idempotencyKey,
+      };
+      await execute(connection,
+        "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.completed', ?, ?, NOW())",
+        [transfer.id, JSON.stringify(transfer)]);
+      await execute(connection,
+        "UPDATE idempotency_records SET status = 'SUCCEEDED', response = ? WHERE principal_id = ? AND `key` = ?",
+        [JSON.stringify(transfer), input.principalId, input.idempotencyKey]);
+      await connection.commit();
+      return transfer;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async listTransfers() {
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.listTransfers();
+    const connection = await pool.getConnection();
+    try {
+      const found = await rows<TransferRow>(connection,
+        "SELECT id, reference, source_wallet_id, destination_wallet_id, amount, reason, status, ledger_transaction_id, idempotency_key, created_at FROM transfers ORDER BY created_at DESC, id DESC");
+      return found.map(mapTransfer);
+    } finally {
+      connection.release();
+    }
+  },
+
+  async getTransfer(id: string) {
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.getTransfer(id);
+    const connection = await pool.getConnection();
+    try {
+      const found = await rows<TransferRow>(connection,
+        "SELECT id, reference, source_wallet_id, destination_wallet_id, amount, reason, status, ledger_transaction_id, idempotency_key, created_at FROM transfers WHERE CAST(id AS CHAR) = ? OR reference = ? LIMIT 1",
+        [id, id]);
+      if (!found[0]) throw new LedgerError("NOT_FOUND", "Transfer not found");
+      return mapTransfer(found[0]);
+    } finally {
+      connection.release();
+    }
+  },
+
+  async cancelTransfer(id: string) {
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.cancelTransfer(id);
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const transfer = await findTransfer(connection, id);
+      if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
+      if (transfer.status === "CANCELLED") {
+        await connection.commit();
+        return mapTransfer(transfer);
+      }
+      if (transfer.status !== "PENDING" && transfer.status !== "PROCESSING") throw new LedgerError("INVALID_STATE", "Only pending or processing transfers can be cancelled");
+      await execute(connection, "UPDATE transfers SET status = 'CANCELLED', updated_at = NOW() WHERE id = ?", [transfer.id]);
+      await execute(connection,
+        "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.cancelled', ?, ?, NOW())",
+        [String(transfer.id), JSON.stringify({ reason: "operator_cancelled" })]);
+      await connection.commit();
+      return { ...mapTransfer(transfer), status: "CANCELLED" as const };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async reverseTransfer(id: string, reason: string) {
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.reverseTransfer(id, reason);
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const transfer = await findTransfer(connection, id);
+      if (!transfer) throw new LedgerError("NOT_FOUND", "Transfer not found");
+      if (transfer.status === "REVERSED" || transfer.status === "REVERSAL_PENDING") {
+        await connection.commit();
+        return mapTransfer(transfer);
+      }
+      if (transfer.status !== "COMPLETED") throw new LedgerError("INVALID_STATE", "Only completed transfers can be reversed");
+      const accounts = await accountRowsForWallets(connection, [transfer.source_wallet_id, transfer.destination_wallet_id]);
+      const source = accounts.find((account) => account.wallet_id === transfer.source_wallet_id);
+      const destination = accounts.find((account) => account.wallet_id === transfer.destination_wallet_id);
+      if (!source || !destination) throw new LedgerError("NOT_FOUND", "Transfer wallet account was not found");
+      const amount = parseMoney(String(transfer.amount));
+      const destinationBalance = await balanceAndHolds(connection, destination.id);
+      if (destinationBalance.ledger - destinationBalance.held < amount) {
+        await execute(connection, "UPDATE transfers SET status = 'REVERSAL_PENDING', updated_at = NOW() WHERE id = ?", [transfer.id]);
+        await execute(connection,
+          "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversal_pending', ?, ?, NOW())",
+          [String(transfer.id), JSON.stringify({ reason })]);
+        await connection.commit();
+        return { ...mapTransfer(transfer), status: "REVERSAL_PENDING" as const };
+      }
+      const reversalReference = `rev_${transfer.reference}`;
+      const transactionId = await writePosting(connection, reversalReference, "REVERSAL", [
+        { accountId: destination.id, entryType: "DEBIT", amount },
+        { accountId: source.id, entryType: "CREDIT", amount },
+      ]);
+      await execute(connection,
+        "INSERT INTO reversals (transfer_id, reason, status, ledger_transaction_id, created_at) VALUES (?, ?, 'POSTED', ?, NOW())",
+        [transfer.id, reason, transactionId]);
+      await execute(connection, "UPDATE transfers SET status = 'REVERSED', updated_at = NOW() WHERE id = ?", [transfer.id]);
+      await execute(connection,
+        "INSERT INTO outbox_events (type, aggregate_id, payload, created_at) VALUES ('transfer.reversed', ?, ?, NOW())",
+        [String(transfer.id), JSON.stringify({ reason, ledgerTransactionId: String(transactionId) })]);
+      await connection.commit();
+      return { ...mapTransfer(transfer), status: "REVERSED" as const };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async createHold(walletId: string, value: string | number, reason?: string) {
+    const amount = parseMoney(value);
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.createHold(walletId, value, reason);
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const account = (await accountRowsForWallets(connection, [walletId]))[0];
+      if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
+      if (account.status !== "ACTIVE") throw new LedgerError("INVALID_STATE", "Wallet account is not active");
+      const balance = await balanceAndHolds(connection, account.id);
+      if (balance.ledger - balance.held < amount) throw new LedgerError("INSUFFICIENT_FUNDS", "Insufficient available balance for hold");
+      const inserted = await execute(connection,
+        "INSERT INTO holds (account_id, amount, status, reason, created_at) VALUES (?, ?, 'ACTIVE', ?, NOW())",
+        [account.id, formatMoney(amount), reason ?? null]);
+      await connection.commit();
+      return { id: String(inserted.insertId), accountId: account.id, walletId, amount: formatMoney(amount), status: "ACTIVE" as const, reason: reason ?? null };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async releaseHold(id: string) {
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.releaseHold(id);
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const found = await rows<HoldRow>(connection, "SELECT id, account_id, amount, status, reason, expires_at, created_at FROM holds WHERE id = ? FOR UPDATE", [id]);
+      const hold = found[0];
+      if (!hold) throw new LedgerError("NOT_FOUND", "Hold not found");
+      if (hold.status !== "ACTIVE") throw new LedgerError("INVALID_STATE", "Only active holds can be released");
+      await execute(connection, "UPDATE holds SET status = 'RELEASED' WHERE id = ?", [id]);
+      await connection.commit();
+      return { id: String(hold.id), accountId: hold.account_id, amount: String(hold.amount), status: "RELEASED" as const, reason: hold.reason };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
+  async getStatement(walletId: string) {
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.getStatement(walletId);
+    const connection = await pool.getConnection();
+    try {
+      const account = (await rows<AccountRow>(connection, "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1", [walletId]))[0];
+      if (!account) throw new LedgerError("NOT_FOUND", "Wallet not found");
+      const balance = await balanceAndHolds(connection, account.id);
+      const entries = await rows<RowDataPacket & { reference: string; entry_type: string; amount: string | number; created_at: Date | string }>(connection,
+        "SELECT transaction.reference, entry.entry_type, entry.amount, entry.created_at FROM ledger_entries entry JOIN ledger_transactions transaction ON transaction.id = entry.transaction_id WHERE entry.account_id = ? AND transaction.status = 'POSTED' ORDER BY entry.id ASC",
+        [account.id]);
+      return {
+        walletId,
+        currency: "INR",
+        openingBalance: "0",
+        closingBalance: formatMoney(balance.ledger),
+        availableBalance: formatMoney(balance.ledger - balance.held),
+        lines: entries.map((entry) => ({
+          reference: entry.reference,
+          amount: formatMoney(entry.entry_type === "CREDIT" ? parseMoney(String(entry.amount)) : -parseMoney(String(entry.amount))),
+          createdAt: asIso(entry.created_at),
+        })),
+      };
+    } finally {
+      connection.release();
+    }
+  },
+
+  async integrity() {
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.integrity();
+    const connection = await pool.getConnection();
+    try {
+      const invalid = (await rows<RowDataPacket & { invalid: number }>(connection,
+        "SELECT COUNT(*) AS invalid FROM (SELECT transaction_id FROM ledger_entries GROUP BY transaction_id HAVING SUM(CASE WHEN entry_type = 'DEBIT' THEN amount ELSE 0 END) <> SUM(CASE WHEN entry_type = 'CREDIT' THEN amount ELSE 0 END) OR COUNT(*) < 2) broken"))[0]?.invalid ?? 0;
+      const posted = (await rows<RowDataPacket & { total: number }>(connection, "SELECT COUNT(*) AS total FROM ledger_transactions WHERE status = 'POSTED'"))[0]?.total ?? 0;
+      const pending = (await rows<RowDataPacket & { total: number }>(connection, "SELECT COUNT(*) AS total FROM outbox_events WHERE published_at IS NULL"))[0]?.total ?? 0;
+      return { balancedTransactions: Number(invalid) === 0, postedTransactions: Number(posted), outboxPending: Number(pending) };
+    } finally {
+      connection.release();
+    }
+  },
+};
