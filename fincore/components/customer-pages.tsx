@@ -422,7 +422,7 @@ export function CustomerBeneficiariesPage() {
           <p className="mt-2 text-xs leading-5 text-[#71808c]">Enter an existing active wallet ID from the sandbox. This does not verify a real-world bank or UPI recipient.</p>
           <form onSubmit={add} className="mt-5 space-y-4">
             <label className="block text-xs font-semibold text-ink">Internal wallet ID
-              <input value={walletId} onChange={(event) => setWalletId(event.target.value)} maxLength={64} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm outline-none focus:border-ink" placeholder="wallet_reference" />
+              <input value={walletId} onChange={(event) => { setWalletId(event.target.value); setIntentKey(null); }} maxLength={64} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm outline-none focus:border-ink" placeholder="wallet_reference" />
             </label>
             <label className="block text-xs font-semibold text-ink">Alias
               <input value={alias} onChange={(event) => setAlias(event.target.value)} maxLength={80} required className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" placeholder="Rent / Family / Savings" />
@@ -487,6 +487,7 @@ export function CustomerPaymentsPage() {
   const refundKeysRef = useRef<Record<string, string>>({});
   const [disputeDrafts, setDisputeDrafts] = useState<Record<string, string>>({});
   const [intentKey, setIntentKey] = useState<string | null>(null);
+  const [topUpSubmitting, setTopUpSubmitting] = useState(false);
   const intentsQuery = useQuery({
     queryKey: ["fincore", "payment-intents", walletId || (walletsQuery.data?.[0]?.walletId ?? "")],
     queryFn: () => getCustomerPaymentIntents(walletId || (walletsQuery.data?.[0]?.walletId ?? "")),
@@ -503,6 +504,7 @@ export function CustomerPaymentsPage() {
     if (!selectedWallet || !/^\d{1,16}(?:\.\d{1,4})?$/.test(amount.trim()) || !/[1-9]/.test(amount.trim())) return;
     const key = intentKey || window.crypto.randomUUID();
     setIntentKey(key);
+    setTopUpSubmitting(true);
     try {
       await createCustomerPaymentIntent(selectedWallet, amount.trim(), key);
       setAmount("");
@@ -514,6 +516,8 @@ export function CustomerPaymentsPage() {
     } catch (error) {
       // Keep the same key while the user retries an uncertain request.
       throw error;
+    } finally {
+      setTopUpSubmitting(false);
     }
   };
 
@@ -571,7 +575,7 @@ export function CustomerPaymentsPage() {
               <label className="block text-xs font-semibold text-ink">Amount (INR)
                 <input inputMode="decimal" required value={amount} onChange={(event) => { setAmount(event.target.value); setIntentKey(null); }} placeholder="25.00" className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 font-mono-ui text-sm" />
               </label>
-              <Button type="submit" variant="lime" disabled={!amount.trim() || intentsQuery.isFetching}><Plus size={14} /> Create sandbox intent</Button>
+              <Button type="submit" variant="lime" disabled={!amount.trim() || intentsQuery.isFetching || topUpSubmitting}><Plus size={14} /> {topUpSubmitting ? "Creating intent..." : "Create sandbox intent"}</Button>
             </form>}
           <div className="mt-5 rounded-xl border border-[#eadcae] bg-[#fffaf0] p-3 text-[11px] leading-5 text-[#7b6b41]">
             An intent starts as <strong>CREATED</strong>. It becomes <strong>SUCCEEDED</strong> only after an administrator or test harness submits a valid HMAC-signed sandbox event. Do not treat an intent as money received.
