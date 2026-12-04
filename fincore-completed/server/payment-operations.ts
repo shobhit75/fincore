@@ -779,15 +779,40 @@ export const paymentOperations = {
     }
   },
 
-  async retryDeadLetter(deliveryId: string) {
+  async retryDeadLetter(adminUserId: number, deliveryId: string, noteInput: string) {
     requireDatabase();
+    const note = noteInput.trim();
+    if (!note || note.length > 1000) throw new LedgerError("VALIDATION", "A retry reason is required");
     const pool = await getSqlPool();
     if (!pool) throw new Error("Database is not available");
-    const [result] = await pool.execute<ResultSetHeader>(
-      "UPDATE outbox_deliveries SET status = 'PENDING', attempt_count = 0, available_at = NOW(), locked_at = NULL, locked_by = NULL, last_error = NULL, processed_at = NULL WHERE CAST(id AS CHAR) = ? AND status = 'DEAD_LETTER'",
-      [deliveryId],
-    );
-    if (result.affectedRows === 0) throw new LedgerError("INVALID_STATE", "Only dead-lettered deliveries can be retried");
-    return { id: deliveryId, status: "PENDING" as const };
-  },
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const delivery = (await query<RowDataPacket & { id: number; event_type: string; aggregate_id: string }>(
+        connection,
+        "SELECT id, event_type, aggregate_id FROM outbox_deliveries WHERE CAST(id AS CHAR) = ? AND status = 'DEAD_LETTER' LIMIT 1 FOR UPDATE",
+        [deliveryId],
+      ))[0];
+      if (!delivery) throw new LedgerError("INVALID_STATE", "Only dead-lettered deliveries can be retried");
+      await execute(connection,
+        "UPDATE outbox_deliveries SET status = 'PENDING', attempt_count = 0, available_at = NOW(), locked_at = NULL, locked_by = NULL, last_error = NULL, processed_at = NULL WHERE id = ?",
+        [delivery.id]);
+      await recordAudit(
+        connection,
+        adminUserId,
+        "OUTBOX_DEAD_LETTER_RETRY",
+        "OUTBOX_DELIVERY",
+        String(delivery.id),
+        { eventType: delivery.event_type, aggregateId: delivery.aggregate_id },
+        note,
+      );
+      await connection.commit();
+      return { id: String(delivery.id), status: "PENDING" as const };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },,
 };
