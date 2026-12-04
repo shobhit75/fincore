@@ -174,6 +174,45 @@ export const riskAssessments = mysqlTable("risk_assessments", {
   reviewStatus: index("risk_assessments_review_status_idx").on(table.reviewStatus, table.createdAt),
 }));
 
+export const paymentIntents = mysqlTable("payment_intents", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  reference: varchar("reference", { length: 96 }).notNull().unique(),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  walletId: varchar("wallet_id", { length: 64 }).notNull().references(() => ledgerAccounts.walletId, { onDelete: "restrict", onUpdate: "cascade" }),
+  provider: varchar("provider", { length: 32 }).notNull(),
+  providerPaymentId: varchar("provider_payment_id", { length: 128 }).notNull(),
+  amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull().default("INR"),
+  status: mysqlEnum("status", ["CREATED", "SUCCEEDED", "FAILED"]).notNull().default("CREATED"),
+  requestHash: varchar("request_hash", { length: 64 }).notNull(),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
+  ledgerTransactionId: bigint("ledger_transaction_id", { mode: "number" }).references(() => ledgerTransactions.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, table => ({
+  providerPaymentUnique: uniqueIndex("payment_intents_provider_payment_unique").on(table.provider, table.providerPaymentId),
+  userIdempotencyUnique: uniqueIndex("payment_intents_user_idempotency_unique").on(table.userId, table.idempotencyKey),
+  userWalletCreated: index("payment_intents_user_wallet_created_idx").on(table.userId, table.walletId, table.createdAt),
+}));
+
+export const providerWebhookEvents = mysqlTable("provider_webhook_events", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  provider: varchar("provider", { length: 32 }).notNull(),
+  providerEventId: varchar("provider_event_id", { length: 128 }).notNull(),
+  eventType: varchar("event_type", { length: 64 }).notNull(),
+  paymentReference: varchar("payment_reference", { length: 96 }).notNull(),
+  payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+  payload: text("payload").notNull(),
+  processingStatus: mysqlEnum("processing_status", ["RECEIVED", "PROCESSED", "IGNORED", "FAILED"]).notNull().default("RECEIVED"),
+  errorCode: varchar("error_code", { length: 64 }),
+  receivedAt: timestamp("received_at").defaultNow().notNull(),
+  processedAt: timestamp("processed_at"),
+}, table => ({
+  providerEventUnique: uniqueIndex("provider_webhook_event_unique").on(table.provider, table.providerEventId),
+  paymentReferenceReceived: index("provider_webhook_payment_received_idx").on(table.paymentReference, table.receivedAt),
+}));
+
 export const outboxEvents = mysqlTable("outbox_events", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
   type: varchar("type", { length: 96 }).notNull(),
