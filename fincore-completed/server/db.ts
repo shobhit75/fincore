@@ -3,24 +3,13 @@ import { drizzle } from "drizzle-orm/mysql2";
 import mysql, { type Pool, type ResultSetHeader } from "mysql2/promise";
 import { authSessions, InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
+import { shouldRetryDatabaseRead } from "./db-retry-policy";
 
 // The managed database closes a connection after about 340 seconds without
 // traffic, and TCP keep-alive does not prevent it. Keep this pool when changing
 // the file: it closes idle connections first, so a request after a quiet period
 // does not pick up a connection the server already dropped.
 const IDLE_TIMEOUT_MS = 240_000;
-const CONNECTION_LOST_CODES = new Set(["PROTOCOL_CONNECTION_LOST", "ECONNRESET", "EPIPE"]);
-
-function isConnectionLost(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" && CONNECTION_LOST_CODES.has(code);
-}
-
-function isReadStatement(query: unknown): boolean {
-  const sql = typeof query === "string" ? query : (query as { sql?: unknown } | null)?.sql;
-  return typeof sql === "string" && /^\s*(select|show)\b/i.test(sql);
-}
-
 function createDb(uri: string) {
   const pool = mysql.createPool({
     uri,
@@ -38,7 +27,7 @@ function createDb(uri: string) {
       try {
         return await run(...args);
       } catch (error) {
-        if (!isReadStatement(args[0]) || !isConnectionLost(error)) throw error;
+        if (!shouldRetryDatabaseRead(args[0], error)) throw error;
         return run(...args);
       }
     };
