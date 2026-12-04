@@ -62,7 +62,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Add authenticated customer tRPC wallet list, balance and statement procedures with owner checks.
 - [x] Add per-user beneficiary registry and require destination registration for customer transfers.
 - [x] Require authenticated approval from the destination wallet's current owner before a beneficiary can be used; persist pending/active/rejected state and bind approval to the current owner.
-- [x] Complete CI, REST contract, portal and MySQL integration verification for recipient-approved beneficiary consent (PR #41; GitHub Actions run 47377708834 passed).
+- [x] Complete CI, REST contract, portal and MySQL integration verification for recipient-approved beneficiary consent (PR #41; combined post-merge integration CI [47394088964](https://github.com/shobhit75/fincore/actions/runs/47394088964) passed).
 - [x] Add customer-scoped REST v1 routes, OpenAPI contract and Postman examples.
 - [x] Persist canonical API sessions, enforce revocation/expiry on authenticated requests, and revoke the current session on customer logout.
 - [x] Connect the customer frontend to the customer REST API using the canonical signed-session flow and same-origin BFF topology.
@@ -74,9 +74,9 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Add MySQL-backed replay-after-logout and expired-session integration coverage.
 - [x] Add owner-scoped active-session inventory, individual other-session revocation and revoke-other-sessions while preserving the current session.
 - [x] Connect the customer security screen to the canonical active-session API; do not imply device/IP/location identification without collected telemetry.
-- [x] Complete CI verification for wallet release/recovery, maker-checker approval, recipient confirmation, ABA snapshot protection, consent invalidation, immutable audit triggers and runtime least-privilege grants (PR #42; GitHub Actions run 47387078954 passed).
+- [x] Complete CI verification for wallet release/recovery, maker-checker approval, recipient confirmation, ABA snapshot protection, consent invalidation, immutable audit triggers and runtime least-privilege grants (PR #42; combined post-merge integration CI [47394088964](https://github.com/shobhit75/fincore/actions/runs/47394088964) passed).
 - [ ] Add independent identity evidence capture, customer notifications, recovery rate limits and enhanced recovery monitoring.
-- [x] Add MySQL-backed concurrent customer debit regression coverage and current locking balance reads (PR #40; PR CI run [47393489714](https://github.com/shobhit75/fincore/actions/runs/47393489714) passed).
+- [x] Add MySQL-backed concurrent customer debit regression coverage and current locking balance reads (PR #40; PR CI [47393489714](https://github.com/shobhit75/fincore/actions/runs/47393489714) and combined post-merge integration CI [47394088964](https://github.com/shobhit75/fincore/actions/runs/47394088964) passed).
 - [ ] Complete external-recipient verification and beneficiary removal/change audit.
 - [ ] Integrate risk, webhook, refund, dispute, settlement and reconciliation modules on shared persisted data.
 - [ ] Add payment-provider adapters, verified inbound provider webhooks, settlement/reconciliation, and external refund/dispute lifecycle.
@@ -109,3 +109,8 @@ The generic outbound dispatcher is implemented behind an explicit opt-in flag an
 ## Phase 9 dead-letter recovery notes
 
 Administrators can requeue one unpublished dead-letter event after providing a recovery reason. The actor and prior delivery state are recorded in the append-only `outbox_delivery_actions` table within the same transaction as the requeue. The stable event ID is preserved for receiver deduplication. This does not retry published events or bypass receiver signature/idempotency requirements.
+
+
+## Phase 10 customer debit concurrency assurance
+
+The customer transfer balance check now performs current locking reads of ledger postings and active holds after the source and destination wallet rows have been locked. This prevents a transfer that waited behind a competing debit from evaluating an earlier InnoDB REPEATABLE READ snapshot. The MySQL integration test creates isolated customer and recipient identities, provisions both wallets through the administrator workflow, obtains recipient approval for the destination beneficiary, and submits two simultaneous INR 15 transfers against INR 20 available. It asserts one success, one `INSUFFICIENT_FUNDS` rejection, INR 5 remaining at source, INR 15 credited at destination and balanced postings. Ownership audit events and their referenced wallet/user fixtures are retained because the audit log is append-only. PR #40 was merged into the integration branch; combined post-merge CI run [47394088964](https://github.com/shobhit75/fincore/actions/runs/47394088964) passed.
