@@ -672,6 +672,9 @@ export const paymentOperations = {
         "SELECT id, reference, user_id, wallet_id, provider, provider_payment_id, amount, currency, status, ledger_transaction_id FROM payment_intents WHERE reference = ? LIMIT 1",
         [paymentReference]))[0];
       if (!payment) throw new LedgerError("NOT_FOUND", "Payment intent not found");
+      if (payment.provider !== "sandbox") {
+        throw new LedgerError("INVALID_STATE", "Only sandbox payment intents can receive simulated provider callbacks");
+      }
       event = {
         id: `evt_admin_${randomUUID().replaceAll("-", "")}`,
         type,
