@@ -29,6 +29,20 @@
       "when": 1796342402000,
       "tag": "0003_integrity_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1796391600000,
+      "tag": "0004_wallet_ownership",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1796391601000,
+      "tag": "0005_wallet_beneficiaries",
+      "breakpoints": true
     }
   ]
 }

@@ -61,6 +61,25 @@ All canonical `ledger.*`, `risk.assessments` and `operations.snapshot` procedure
 | `risk.assessments` | query | none | Returns up to 100 read-only risk assessments |
 | `operations.snapshot` | query | none | Returns internal transfer, holds, integrity and outbox summary |
 
+## Customer wallet procedures (tRPC only)
+
+Customer procedures require the canonical authenticated session. The customer ID is always taken from the verified server context; clients cannot supply an owner ID.
+
+| Procedure | Type | Input | Purpose |
+|---|---|---|---|
+| `wallet.list` | query | none | Lists only the current user's explicitly assigned wallets with balances |
+| `wallet.balance` | query | `{ walletId }` | Reads a wallet only after checking ownership |
+| `wallet.statement` | query | `{ walletId }` | Reads statement lines only after checking ownership |
+| `wallet.beneficiaries` | query | none | Lists the current user's registered internal-wallet beneficiaries |
+| `wallet.addBeneficiary` | mutation | `{ walletId, alias }` | Registers an active internal wallet as a beneficiary; duplicate registration is idempotent |
+| `wallet.transfer` | mutation | `{ idempotencyKey, sourceWalletId, destinationWalletId, amount, reason? }` | Creates a transfer only when the caller owns the source and has registered the destination as a beneficiary |
+
+Wallet ownership is write-once in the application layer: there is no customer-facing ownership reassignment or deletion operation. Unknown and non-owned wallet reads return the same not-found result. A customer cannot register their own wallet as a beneficiary. Beneficiary registration is an explicit customer action; internal destination IDs are treated as recipient handles, not as proof of recipient identity verification.
+
+The separate `administration.walletOwnership.assign` mutation requires the administrator role and explicitly assigns an existing wallet to an existing user. It never auto-assigns demo wallets. Operator-only ledger, risk and operations procedures remain administrator-only.
+
+**Scope limitation:** these customer procedures currently exist on the canonical tRPC API. The existing `/api/v1` REST facade, OpenAPI spec and Postman collection remain administrator-facing; customer REST endpoints and customer-portal wiring are still pending.
+
 ## Risk model boundary
 
 Risk score uses five explainable features: recent source-wallet velocity, amount relative to the source wallet's recent median, first-observed destination, recent cancelled/reversal activity, and UTC off-hours. Rule version is `RV-2026.12-demo`. A score is a review signal only; it does not authorize, block, or declare a transfer fraudulent. The current dataset does not contain customer identity, device/IP, external beneficiary, provider decline, or chargeback telemetry.

@@ -2,6 +2,7 @@ import {
   bigint,
   decimal,
   int,
+  index,
   mysqlEnum,
   mysqlTable,
   text,
@@ -30,7 +31,32 @@ export const ledgerAccounts = mysqlTable("ledger_accounts", {
   currency: varchar("currency", { length: 3 }).notNull().default("INR"),
   status: mysqlEnum("status", ["ACTIVE", "FROZEN", "CLOSED"]).notNull().default("ACTIVE"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, table => ({
+  // wallet_owners references wallet_id; MySQL requires the referenced key
+  // to be indexed, and migration 0003 already creates this unique index.
+  walletUnique: uniqueIndex("ledger_accounts_wallet_unique").on(table.walletId),
+}));
+
+export const walletBeneficiaries = mysqlTable("wallet_beneficiaries", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  walletId: varchar("wallet_id", { length: 64 }).notNull().references(() => ledgerAccounts.walletId, { onDelete: "restrict", onUpdate: "cascade" }),
+  alias: varchar("alias", { length: 80 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  userWalletUnique: uniqueIndex("wallet_beneficiaries_user_wallet_unique").on(table.userId, table.walletId),
+  userLookup: index("wallet_beneficiaries_user_idx").on(table.userId),
+}));
+
+export const walletOwners = mysqlTable("wallet_owners", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  walletId: varchar("wallet_id", { length: 64 }).notNull().references(() => ledgerAccounts.walletId, { onDelete: "restrict", onUpdate: "cascade" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  walletUnique: uniqueIndex("wallet_owners_wallet_unique").on(table.walletId),
+  userLookup: index("wallet_owners_user_idx").on(table.userId),
+}));
 
 export const ledgerTransactions = mysqlTable("ledger_transactions", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),

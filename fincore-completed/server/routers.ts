@@ -1,7 +1,7 @@
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { adminProcedure, publicProcedure, router } from "./_core/trpc";
+import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { LedgerError } from "./ledger";
@@ -31,6 +31,71 @@ export const appRouter = router({
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       return { success: true } as const;
+    }),
+  }),
+  wallet: router({
+    beneficiaries: protectedProcedure.query(async ({ ctx }) => {
+      try {
+        return await persistentLedger.listBeneficiariesForUser(ctx.user.id);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    addBeneficiary: protectedProcedure.input(z.object({
+      walletId: z.string().min(1).max(64),
+      alias: z.string().trim().min(1).max(80),
+    })).mutation(async ({ input, ctx }) => {
+      try {
+        return await persistentLedger.addBeneficiaryForUser(ctx.user.id, input.walletId, input.alias);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    list: protectedProcedure.query(async ({ ctx }) => {
+      try {
+        return await persistentLedger.listWalletsForUser(ctx.user.id);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    balance: protectedProcedure.input(z.object({ walletId: z.string().min(1).max(64) })).query(async ({ input, ctx }) => {
+      try {
+        return await persistentLedger.getWalletBalanceForUser(ctx.user.id, input.walletId);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    statement: protectedProcedure.input(z.object({ walletId: z.string().min(1).max(64) })).query(async ({ input, ctx }) => {
+      try {
+        return await persistentLedger.getStatementForUser(ctx.user.id, input.walletId);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    transfer: protectedProcedure.input(transferInput).mutation(async ({ input, ctx }) => {
+      try {
+        return await persistentLedger.createTransfer({
+          ...input,
+          principalId: String(ctx.user.id),
+          ownerUserId: ctx.user.id,
+        });
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+  }),
+  administration: router({
+    walletOwnership: router({
+      assign: adminProcedure.input(z.object({
+        userId: z.number().int().positive(),
+        walletId: z.string().min(1).max(64),
+      })).mutation(async ({ input }) => {
+        try {
+          return await persistentLedger.assignWalletOwner(input.userId, input.walletId);
+        } catch (error) {
+          return domainError(error);
+        }
+      }),
     }),
   }),
   risk: router({
