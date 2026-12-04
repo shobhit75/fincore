@@ -1099,11 +1099,6 @@ export const persistentLedger = {
         "SELECT id FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
         [candidate.wallet_id],
       );
-      const currentOwner = (await rows<RowDataPacket & { user_id: number }>(
-        connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
-        [candidate.wallet_id],
-      ))[0];
       const actor = await requireAdministratorActor(connection, actorAdminId);
       const request = (await rows<RowDataPacket & {
         id: number;
@@ -1125,7 +1120,6 @@ export const persistentLedger = {
         throw new LedgerError("CONFLICT", "Only a request awaiting administrator approval can be rejected");
       }
       const previousOwnerUserId = request.previous_owner_user_id === null ? null : Number(request.previous_owner_user_id);
-      const currentOwnerUserId = currentOwner ? Number(currentOwner.user_id) : null;
       // Rejection never changes ownership, so it remains allowed for a stale
       // request to let operations close the queue with an auditable reason.
 
@@ -1153,142 +1147,6 @@ export const persistentLedger = {
     }
   },
 
-  async listWalletOwnershipRecoveryRequestsForUser(targetUserId: number) {
-    const pool = await acquirePool();
-    if (!pool) throw new Error("DATABASE_URL is required for customer wallet recovery");
-    const connection = await pool.getConnection();
-    try {
-      const found = await rows<RowDataPacket & {
-        id: number;
-        wallet_id: string;
-        previous_owner_user_id: number | null;
-        previous_owner_name: string | null;
-        requester_name: string | null;
-        reason: string;
-        created_at: Date | string;
-        approved_at: Date | string | null;
-      }>(
-        connection,
-        "SELECT recovery.id, recovery.wallet_id, recovery.previous_owner_user_id, previous_owner.name AS previous_owner_name, requester.name AS requester_name, recovery.reason, recovery.created_at, recovery.approved_at FROM wallet_ownership_recovery_requests recovery LEFT JOIN users previous_owner ON previous_owner.id = recovery.previous_owner_user_id JOIN users requester ON requester.id = recovery.requested_by_admin_id WHERE recovery.target_user_id = ? AND recovery.status = 'PENDING_RECIPIENT_CONFIRMATION' ORDER BY recovery.created_at ASC, recovery.id ASC",
-        [targetUserId],
-      );
-      return found.map((item) => ({
-        requestId: String(item.id),
-        walletId: item.wallet_id,
-        previousOwnerUserId: item.previous_owner_user_id === null ? null : Number(item.previous_owner_user_id),
-        previousOwnerName: item.previous_owner_name || "Unassigned wallet",
-        requestedByAdminName: item.requester_name || "Operations admin",
-        reason: item.reason,
-        createdAt: asIso(item.created_at),
-        approvedAt: item.approved_at ? asIso(item.approved_at) : null,
-      }));
-    } finally {
-      connection.release();
-    }
-  },
-
-  async confirmWalletOwnershipRecoveryForUser(targetUserId: number, requestId: number) {
-    const pool = await acquirePool();
-    if (!pool) throw new Error("DATABASE_URL is required for customer wallet recovery");
-    const connection = await pool.getConnection();
-    try {
-      await connection.beginTransaction();
-      const candidate = (await rows<RowDataPacket & { wallet_id: string }>(
-        connection,
-        "SELECT wallet_id FROM wallet_ownership_recovery_requests WHERE id = ? AND target_user_id = ? LIMIT 1",
-        [requestId, targetUserId],
-      ))[0];
-      if (!candidate) throw new LedgerError("NOT_FOUND", "Recovery request not found");
-      const account = (await rows<AccountRow>(
-        connection,
-        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
-        [candidate.wallet_id],
-      ))[0];
-      if (!account || account.status !== "ACTIVE") throw new LedgerError("NOT_FOUND", "Wallet not found");
-      const currentOwner = (await rows<RowDataPacket & { user_id: number }>(
-        connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
-        [candidate.wallet_id],
-      ))[0];
-      const target = await requireCustomerTarget(connection, targetUserId);
-      const request = (await rows<RowDataPacket & {
-        id: number;
-        wallet_id: string;
-        previous_owner_user_id: number | null;
-        ownership_snapshot_event_id: number | null;
-        target_user_id: number;
-        status: string;
-        reason: string;
-      }>(
-        connection,
-        "SELECT id, wallet_id, previous_owner_user_id, ownership_snapshot_event_id, target_user_id, status, reason FROM wallet_ownership_recovery_requests WHERE id = ? AND target_user_id = ? LIMIT 1 FOR UPDATE",
-        [requestId, targetUserId],
-      ))[0];
-      if (!request) throw new LedgerError("NOT_FOUND", "Recovery request not found");
-      if (request.status !== "PENDING_RECIPIENT_CONFIRMATION") {
-        throw new LedgerError("CONFLICT", "Recovery request is no longer awaiting customer confirmation");
-      }
-      const previousOwnerUserId = request.previous_owner_user_id === null ? null : Number(request.previous_owner_user_id);
-      const currentOwnerUserId = currentOwner ? Number(currentOwner.user_id) : null;
-      if (currentOwnerUserId !== previousOwnerUserId) {
-        throw new LedgerError("CONFLICT", "Wallet ownership changed after the recovery request was approved");
-      }
-      const latestTransitionEventId = await latestWalletOwnershipTransitionEventId(connection, request.wallet_id);
-      const snapshotEventId = request.ownership_snapshot_event_id === null ? null : Number(request.ownership_snapshot_event_id);
-      if (latestTransitionEventId !== snapshotEventId) {
-        throw new LedgerError("CONFLICT", "Wallet ownership history changed after the recovery request was approved");
-      }
-
-      if (currentOwnerUserId === null) {
-        await execute(
-          connection,
-          "INSERT INTO wallet_owners (user_id, wallet_id, created_at) VALUES (?, ?, NOW())",
-          [Number(target.id), request.wallet_id],
-        );
-      } else {
-        const updated = await execute(
-          connection,
-          "UPDATE wallet_owners SET user_id = ?, created_at = NOW() WHERE wallet_id = ? AND user_id = ?",
-          [Number(target.id), request.wallet_id, currentOwnerUserId],
-        );
-        if (updated.affectedRows !== 1) {
-          throw new LedgerError("CONFLICT", "Wallet owner changed while confirmation was being processed");
-        }
-      }
-
-      // A previous owner's approval must never carry across a wallet reassignment.
-      await execute(
-        connection,
-        "UPDATE wallet_beneficiaries SET status = 'REJECTED', verified_at = NULL WHERE wallet_id = ? AND status IN ('PENDING', 'ACTIVE')",
-        [request.wallet_id],
-      );
-      await execute(
-        connection,
-        "UPDATE wallet_ownership_recovery_requests SET status = 'COMPLETED', confirmed_at = NOW(), completed_at = NOW() WHERE id = ? AND status = 'PENDING_RECIPIENT_CONFIRMATION'",
-        [requestId],
-      );
-      await writeWalletOwnershipEvent(connection, {
-        walletId: request.wallet_id,
-        previousOwnerUserId,
-        newOwnerUserId: Number(target.id),
-        actorUserId: Number(target.id),
-        eventType: "RECOVERED",
-        recoveryRequestId: requestId,
-        reason: request.reason,
-      });
-      await connection.commit();
-      return { requestId: String(requestId), walletId: request.wallet_id, userId: Number(target.id), completed: true };
-    } catch (error) {
-      await connection.rollback();
-      if ((error as { code?: string })?.code === "ER_DUP_ENTRY") {
-        throw new LedgerError("CONFLICT", "Wallet ownership changed while recovery was being confirmed");
-      }
-      throw error;
-    } finally {
-      connection.release();
-    }
-  },
-
   async declineWalletOwnershipRecoveryForUser(targetUserId: number, requestId: number, rejectionReason: string) {
     const normalizedReason = rejectionReason.trim();
     if (normalizedReason.length < 3 || normalizedReason.length > 255) {
@@ -1309,11 +1167,6 @@ export const persistentLedger = {
         "SELECT id FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
         [candidate.wallet_id],
       );
-      const currentOwner = (await rows<RowDataPacket & { user_id: number }>(
-        connection,
-        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
-        [candidate.wallet_id],
-      ))[0];
       const target = await requireCustomerTarget(connection, targetUserId);
       const request = (await rows<RowDataPacket & {
         id: number;
@@ -1331,7 +1184,6 @@ export const persistentLedger = {
         throw new LedgerError("CONFLICT", "Recovery request is no longer awaiting customer confirmation");
       }
       const previousOwnerUserId = request.previous_owner_user_id === null ? null : Number(request.previous_owner_user_id);
-      const currentOwnerUserId = currentOwner ? Number(currentOwner.user_id) : null;
       // Declining does not change ownership; allow the target to close a stale
       // offer after an intervening ownership transition.
       await execute(
