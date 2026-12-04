@@ -1,0 +1,82 @@
+name: Encrypted MySQL backup and restore drill
+
+on:
+  pull_request:
+    branches: [main, "integration/**", "work/**"]
+    paths:
+      - "fincore-completed/**"
+      - ".github/workflows/backup-restore.yml"
+      - "docs/DEPLOYMENT.md"
+      - "docs/INCIDENT_DRILLS.md"
+      - "docs/RELEASE_READINESS.md"
+  push:
+    branches: [main, "integration/**", "work/**"]
+    paths:
+      - "fincore-completed/**"
+      - ".github/workflows/backup-restore.yml"
+      - "docs/DEPLOYMENT.md"
+      - "docs/INCIDENT_DRILLS.md"
+      - "docs/RELEASE_READINESS.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  encrypted-backup-restore:
+    name: Encrypted MySQL backup and destructive restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: fincore_root_test
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: fincore_backup_drill
+          MYSQL_USER: fincore
+          MYSQL_PASSWORD: fincore_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfincore_root_test --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: fincore-completed/pnpm-lock.yaml
+      - name: Install dependencies
+        working-directory: fincore-completed
+        run: pnpm install --frozen-lockfile
+      - name: Apply all migrations and install immutable ownership triggers
+        working-directory: fincore-completed
+        run: pnpm db:migrate
+        env:
+          DATABASE_URL: mysql://root:fincore_root_test@127.0.0.1:3306/fincore_backup_drill
+          FINCORE_RUNTIME_DB_USER: fincore
+          FINCORE_RUNTIME_DB_HOST: "%"
+          FINCORE_RUNTIME_DB_NAME: fincore_backup_drill
+      - name: Install GnuPG
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes gnupg
+      - name: Run encrypted backup and destructive restore drill
+        working-directory: fincore-completed
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: "3306"
+          MYSQL_DATABASE: fincore_backup_drill
+          MYSQL_USER: root
+          MYSQL_ROOT_PASSWORD: fincore_root_test
+          FINCORE_BACKUP_RESTORE_DRILL_CONFIRM: I_UNDERSTAND_THIS_DROPS_ONLY_FINCORE_BACKUP_DRILL
+        run: |
+          export BACKUP_ENCRYPTION_PASSPHRASE="$(openssl rand -hex 32)"
+          ./scripts/mysql-backup-restore-drill.sh
