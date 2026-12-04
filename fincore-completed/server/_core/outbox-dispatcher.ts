@@ -171,8 +171,8 @@ export async function deliverClaimedOutboxEvent(
 
 /**
  * Opt-in worker loop. It is disabled unless FINCORE_OUTBOX_ENABLED=true.
- * Delivery is sequential within each bounded batch; database leases allow
- * multiple app instances to run the same worker without claiming the same row.
+ * Each batch is delivered in bounded waves of up to five concurrent requests;
+ * database leases allow multiple app instances to claim separate rows safely.
  */
 export function startOutboxDispatcher(env: Environment = process.env): () => void {
   const config = loadOutboxDispatcherConfig(env);
