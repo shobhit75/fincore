@@ -4,7 +4,7 @@ React / Express / tRPC / Drizzle starter, adapted from the Sandbox web-db-user t
 
 - `pnpm dev`: development server; honors `PORT` (default 3000).
 - `pnpm build` / `pnpm start`: build and serve `dist/index.js` and `dist/public/`.
-- `pnpm db:migrate`: apply reviewed, checked-in MySQL migrations. Do not use schema push against an existing financial database.
+- `pnpm db:migrate`: apply reviewed, checked-in MySQL migrations and install immutable wallet-ownership audit triggers. Use the privileged migration identity; the application/worker account should retain CRUD-only grants. Do not use schema push against an existing financial database.
 - `pnpm check` / `pnpm test`: types and application tests.
 - The admin Risk & Analytics page runs the private FastAPI service on demand and stores each result in MySQL. Review/decline recommendations require a human decision; an unavailable service produces a persisted retry-required status and does not alter the transfer.
 - Customer wallet top-ups use a **sandbox-only** payment adapter. Payment intents are customer/wallet scoped and idempotent; a valid timestamped HMAC webhook credits the wallet through a balanced ledger posting and records a deduplicated webhook inbox event. This does not connect to a real payment provider or collect money.
@@ -33,3 +33,12 @@ External delivery is disabled by default. Set `FINCORE_OUTBOX_ENABLED=true`, `FI
 Transient network errors/timeouts and HTTP 408, 425, 429 and 5xx retry with capped exponential backoff. Permanent responses or exhausted attempts enter dead letter. Administrator tRPC procedures list safe webhook delivery metadata and requeue one dead-letter row with a mandatory reason and an append-only audit event. The signed queue never exposes payloads, target URLs or signing secrets through the operations view.
 
 Migration `0010_signed_webhook_outbox.sql` creates the independent queue. The optional projection is created for events dispatched while the feature is enabled; previously published events are not automatically backfilled when enabling it later. See `docs/runbooks/outbox-backlog.md` before configuring a receiver or retrying dead letters.
+
+
+## Recipient consent and wallet ownership recovery
+
+A beneficiary request is bound to the wallet's current owner and starts in `PENDING`. Only that current owner can approve or reject it. Customer transfers require an `ACTIVE` consent row that still matches the current wallet owner after the source and destination account rows are locked. Releasing or recovering a wallet invalidates the old pending/active consents.
+
+Wallet ownership transitions are recorded in `wallet_ownership_events`; database triggers reject UPDATE and DELETE. New recovery cases require a maker-checker pair (the requester cannot approve/reject their own case), an unchanged ownership-history snapshot, customer confirmation, and a wallet with no active holds or in-flight transfers. The snapshot prevents stale A→B→A recovery approvals. Voluntary release is allowed only for a zero-balance wallet with no active holds or in-flight transfers.
+
+Migrations `0011_beneficiary_recipient_consent.sql` and `0012_wallet_ownership_recovery_audit.sql` extend the existing main migration history without renaming/replaying migrations `0006`–`0010`. The migration identity must be privileged to apply schema DDL and install triggers. The trigger installer then revokes all privileges from the runtime principal and grants CRUD only. Docker Compose and CI run migrations using a separate migration identity; see `docs/API.md` and `.env.example` for local setup.
