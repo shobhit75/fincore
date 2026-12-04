@@ -137,6 +137,10 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership integration", () => 
         .toBe("3.25");
       expect((await persistentLedger.getStatementForUser(userAId, sourceWalletId)).lines.length)
         .toBeGreaterThan(0);
+      expect((await persistentLedger.listTransfersForUser(userAId)).some((item) => item.id === transfer?.id))
+        .toBe(true);
+      expect((await persistentLedger.listTransfersForUser(userBId)).some((item) => item.id === transfer?.id))
+        .toBe(false);
 
       const reversed = await persistentLedger.reverseTransfer(transfer.id, "integration test compensation");
       expect(reversed.status).toBe("REVERSED");
