@@ -31,7 +31,8 @@ type CustomerPrincipal = {
 
 function respondWithError(response: Response, error: unknown): void {
   if (error instanceof LedgerError) {
-    const status = error.code === "NOT_FOUND" ? 404
+    const status = error.code === "FORBIDDEN" ? 403
+      : error.code === "NOT_FOUND" ? 404
       : error.code === "VALIDATION" ? 400
         : error.code === "INSUFFICIENT_FUNDS" || error.code === "CONFLICT" || error.code === "INVALID_STATE" ? 409
           : 400;
