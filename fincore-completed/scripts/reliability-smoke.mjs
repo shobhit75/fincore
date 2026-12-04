@@ -35,11 +35,7 @@ async function docker(args) {
 }
 
 async function connectToDatabase() {
-  return mysql.createConnection({
-    uri: databaseUrl,
-    connectTimeout: 5_000,
-    enableKeepAlive: true,
-  });
+  return mysql.createConnection(databaseUrl);
 }
 
 async function waitForDatabase(timeoutMs = 90_000) {
@@ -87,12 +83,11 @@ async function stopApplication() {
   const child = appProcess;
   const exited = new Promise((resolve) => child.once("exit", resolve));
   child.kill("SIGTERM");
-  await Promise.race([
-    exited,
-    sleep(10_000).then(() => {
-      if (child.exitCode === null) child.kill("SIGKILL");
-    }),
-  ]);
+  await Promise.race([exited, sleep(10_000)]);
+  if (child.exitCode === null) {
+    child.kill("SIGKILL");
+    await Promise.race([exited, sleep(2_000)]);
+  }
   appProcess = undefined;
 }
 
