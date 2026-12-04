@@ -71,6 +71,7 @@ services:
       RISK_SERVICE_URL: http://risk:8000
       RISK_SERVICE_API_KEY: ${RISK_SERVICE_API_KEY:?Set RISK_SERVICE_API_KEY in .env}
       RISK_RULESET_VERSION: ${RISK_RULESET_VERSION:-heuristics-1.0.0}
+      SANDBOX_WEBHOOK_SECRET: ${SANDBOX_WEBHOOK_SECRET:-}
     ports:
       - "3000:3000"
     depends_on:
