@@ -71,6 +71,13 @@
       "when": 1796414400000,
       "tag": "0009_auth_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1796414401000,
+      "tag": "0010_signed_webhook_outbox",
+      "breakpoints": true
     }
   ]
 }
