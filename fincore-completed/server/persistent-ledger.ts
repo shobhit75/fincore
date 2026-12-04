@@ -486,6 +486,147 @@ export const persistentLedger = {
     }
   },
 
+  async listOutboxEvents(limit = 100) {
+    const boundedLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+    const pool = await acquirePool();
+    if (!pool) {
+      return demoLedger.listOutboxEvents(boundedLimit).map((event) => ({
+        id: event.id,
+        type: event.type,
+        aggregateId: event.aggregateId,
+        createdAt: event.createdAt,
+        publishedAt: null,
+        status: "PENDING" as const,
+      }));
+    }
+    const connection = await pool.getConnection();
+    try {
+      const found = await rows<RowDataPacket & {
+        id: number;
+        type: string;
+        aggregate_id: string;
+        created_at: Date | string;
+        published_at: Date | string | null;
+      }>(connection,
+        "SELECT id, type, aggregate_id, created_at, published_at FROM outbox_events ORDER BY created_at DESC, id DESC LIMIT ?",
+        [boundedLimit]);
+      return found.map((event) => ({
+        id: String(event.id),
+        type: event.type,
+        aggregateId: event.aggregate_id,
+        createdAt: asIso(event.created_at),
+        publishedAt: event.published_at ? asIso(event.published_at) : null,
+        status: event.published_at ? "PUBLISHED" as const : "PENDING" as const,
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
+  async listRiskAssessments(limit = 100) {
+    const boundedLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+    const transfers = await this.listTransfers();
+    const chronological = [...transfers].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
+    const selected = chronological.slice(-boundedLimit);
+    return selected.map((transfer) => {
+      const createdAt = Date.parse(transfer.createdAt);
+      const prior = chronological.filter((candidate) =>
+        candidate.sourceWalletId === transfer.sourceWalletId &&
+        candidate.id !== transfer.id &&
+        Date.parse(candidate.createdAt) < createdAt
+      );
+      const recent = prior.filter((candidate) => createdAt - Date.parse(candidate.createdAt) <= 10 * 60 * 1000);
+      const baseline = prior
+        .filter((candidate) => createdAt - Date.parse(candidate.createdAt) <= 30 * 24 * 60 * 60 * 1000)
+        .map((candidate) => Number(candidate.amount))
+        .filter((amount) => Number.isFinite(amount) && amount > 0)
+        .sort((a, b) => a - b);
+      const median = baseline.length === 0
+        ? 0
+        : baseline.length % 2 === 1
+          ? baseline[Math.floor(baseline.length / 2)]
+          : (baseline[baseline.length / 2 - 1] + baseline[baseline.length / 2]) / 2;
+      const amount = Number(transfer.amount);
+      const velocity = Math.min(1, recent.length / 4);
+      const amountAnomaly = median > 0
+        ? Math.max(0, Math.min(1, (amount / median - 1) / 4))
+        : 0.25;
+      const newBeneficiary = prior.some((candidate) => candidate.destinationWalletId === transfer.destinationWalletId) ? 0 : 0.5;
+      const exceptions = prior.filter((candidate) =>
+        createdAt - Date.parse(candidate.createdAt) <= 7 * 24 * 60 * 60 * 1000 &&
+        ["CANCELLED", "REVERSAL_PENDING", "REVERSED"].includes(candidate.status)
+      );
+      const operationalExceptions = Math.min(1, exceptions.length / 3);
+      const hour = new Date(createdAt).getUTCHours();
+      const offHours = hour < 6 || hour >= 22 ? 1 : 0;
+      const signals = { velocity, amountAnomaly, newBeneficiary, operationalExceptions, offHours };
+      const score = Number((
+        0.30 * velocity +
+        0.25 * amountAnomaly +
+        0.20 * newBeneficiary +
+        0.15 * operationalExceptions +
+        0.10 * offHours
+      ).toFixed(4));
+      const band = score >= 0.65 ? "HIGH" as const : score >= 0.35 ? "MEDIUM" as const : "LOW" as const;
+      const reasons = [
+        ...(velocity >= 0.5 ? ["Several transfers originated from this wallet within ten minutes"] : []),
+        ...(amountAnomaly >= 0.5 ? ["Amount is materially above this wallet's recent transfer baseline"] : []),
+        ...(newBeneficiary > 0 ? ["This is a first observed transfer to the destination wallet"] : []),
+        ...(operationalExceptions > 0 ? ["Recent cancelled or reversed transfers were observed for the source wallet"] : []),
+        ...(offHours > 0 ? ["Transfer timestamp falls in the UTC off-hours window"] : []),
+      ];
+      if (reasons.length === 0) reasons.push("No elevated signal was found in the available transfer history");
+      return {
+        transferId: transfer.id,
+        reference: transfer.reference,
+        sourceWalletId: transfer.sourceWalletId,
+        destinationWalletId: transfer.destinationWalletId,
+        amount: transfer.amount,
+        createdAt: transfer.createdAt,
+        score,
+        band,
+        ruleVersion: "RV-2026.12-demo",
+        signals,
+        reasons,
+        limitations: [
+          "Derived from internal ledger transfer history only",
+          "No customer identity, device, IP, external beneficiary, or provider-failure telemetry is connected",
+          "This is an explanatory review signal, not a fraud verdict or automated payment block",
+        ],
+      };
+    }).reverse();
+  },
+
+  async getOperationsSnapshot() {
+    const [transfers, holds, outbox, integrity] = await Promise.all([
+      this.listTransfers(),
+      this.listHolds(),
+      this.listOutboxEvents(100),
+      this.integrity(),
+    ]);
+    const completed = transfers.filter((transfer) => transfer.status === "COMPLETED");
+    const inFlight = transfers.filter((transfer) => ["PENDING", "PROCESSING"].includes(transfer.status));
+    const reversed = transfers.filter((transfer) => ["REVERSED", "REVERSAL_PENDING"].includes(transfer.status));
+    return {
+      asOf: new Date().toISOString(),
+      paymentIntents: transfers.length,
+      completedTransfers: completed.length,
+      inFlightTransfers: inFlight.length,
+      reversedTransfers: reversed.length,
+      completedAmount: formatMoney(completed.reduce((sum, transfer) => sum + parseMoney(transfer.amount), 0n)),
+      activeHolds: holds.filter((hold) => hold.status === "ACTIVE").length,
+      outboxPending: outbox.filter((event) => event.status === "PENDING").length,
+      balancedTransactions: integrity.balancedTransactions,
+      postedTransactions: integrity.postedTransactions,
+      providerRails: "NOT_CONNECTED" as const,
+      webhookDispatcher: "NOT_IMPLEMENTED" as const,
+      settlementProcessor: "NOT_CONNECTED" as const,
+      transfers: transfers.slice(0, 20),
+      recentOutbox: outbox.slice(0, 20),
+      reversals: reversed.slice(0, 20),
+    };
+  },
+
   async getStatement(walletId: string) {
     const pool = await acquirePool();
     if (!pool) return demoLedger.getStatement(walletId);
