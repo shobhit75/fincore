@@ -110,11 +110,29 @@ function requireDb(pool: Pool | null): void {
 
 async function initialize(pool: Pool): Promise<void> {
   if (initializedPool === pool && initialization) return initialization;
-  initializedPool = pool;
-  initialization = (async () => {
+
+  const attempt = (async () => {
     const connection = await pool.getConnection();
+    let initializationLockAcquired = false;
+    let transactionStarted = false;
+    const lockName = "fincore-ledger-initialize-v1";
     try {
+      // Multiple Vitest workers or application instances can create separate
+      // pools and otherwise race while seeding the same unique ledger rows.
+      // MySQL advisory locks are connection-scoped, so this serializes across
+      // processes as well as within one Node module instance.
+      const lockRows = await rows<RowDataPacket & { acquired: number | null }>(
+        connection,
+        "SELECT GET_LOCK(?, 30) AS acquired",
+        [lockName],
+      );
+      initializationLockAcquired = Number(lockRows[0]?.acquired) === 1;
+      if (!initializationLockAcquired) {
+        throw new Error("Timed out waiting for the FinCore ledger initialization lock");
+      }
+
       await connection.beginTransaction();
+      transactionStarted = true;
       for (const [code, type] of SYSTEM_ACCOUNTS) {
         await execute(connection,
           "INSERT INTO ledger_accounts (wallet_id, account_code, account_type, currency, status) VALUES (NULL, ?, ?, 'INR', 'ACTIVE') ON DUPLICATE KEY UPDATE account_code = VALUES(account_code)",
@@ -150,13 +168,31 @@ async function initialize(pool: Pool): Promise<void> {
         }
       }
       await connection.commit();
+      transactionStarted = false;
     } catch (error) {
-      await connection.rollback();
+      if (transactionStarted) await connection.rollback();
       throw error;
     } finally {
+      if (initializationLockAcquired) {
+        try {
+          await connection.query("SELECT RELEASE_LOCK(?)", [lockName]);
+        } catch {
+          // Releasing the connection also releases its advisory locks.
+        }
+      }
       connection.release();
     }
   })();
+
+  initializedPool = pool;
+  initialization = attempt.catch((error) => {
+    // A rejected promise must not poison later initialization attempts.
+    if (initializedPool === pool) {
+      initializedPool = null;
+      initialization = null;
+    }
+    throw error;
+  });
   return initialization;
 }
 
