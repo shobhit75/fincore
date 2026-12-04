@@ -692,6 +692,24 @@ export const paymentOperations = {
       throw new Error("Internal sandbox webhook signature verification failed");
     }
     const result = await paymentService.processSandboxWebhook(event, rawBody);
+    const auditConnection = await pool.getConnection();
+    try {
+      await auditConnection.beginTransaction();
+      await recordAudit(
+        auditConnection,
+        adminUserId,
+        "SANDBOX_WEBHOOK_SIMULATED",
+        "PAYMENT",
+        paymentReference,
+        { providerEventId: event.id, eventType: type, result },
+      );
+      await auditConnection.commit();
+    } catch (error) {
+      await auditConnection.rollback();
+      throw error;
+    } finally {
+      auditConnection.release();
+    }
     return { ...result, simulatedBy: String(adminUserId), sandboxOnly: true as const };
   },
 
