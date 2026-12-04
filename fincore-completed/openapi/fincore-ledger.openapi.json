@@ -522,7 +522,26 @@
         "description": "Returns transfers where the signed-in customer owns either the source or destination wallet. The customer ID is derived from the verified session.",
         "responses": {
           "200": {
-            "$ref": "#/components/responses/Success"
+            "description": "Successful operation; response data is in the data property.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CustomerTransferHistoryItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Error"
@@ -563,7 +582,23 @@
         },
         "responses": {
           "201": {
-            "$ref": "#/components/responses/Success"
+            "description": "Successful operation; response data is in the data property.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerTransferSummary"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/Error"
@@ -592,7 +627,23 @@
         "description": "Returns a minimal profile projection from the canonical signed session. OAuth subjects and session claims are not exposed.",
         "responses": {
           "200": {
-            "$ref": "#/components/responses/Success"
+            "description": "Successful operation; response data is in the data property.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerProfile"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Error"
@@ -612,7 +663,23 @@
         "description": "Clears the HTTP-only browser cookie. The current stateless signed JWT is not server-revoked; a copied token remains usable until expiry.",
         "responses": {
           "200": {
-            "$ref": "#/components/responses/Success"
+            "description": "Successful operation; response data is in the data property.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerSessionCleared"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Error"
@@ -742,6 +809,115 @@
           "sourceWalletId",
           "destinationWalletId",
           "amount"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerProfile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "const": "customer"
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "email",
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerSessionCleared": {
+        "type": "object",
+        "properties": {
+          "signedOut": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "signedOut"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerTransferSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d{1,4})?$"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "amount",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerTransferHistoryItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "OUTGOING",
+              "INCOMING"
+            ]
+          },
+          "walletId": {
+            "type": "string",
+            "description": "The customer's own wallet handle only."
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d{1,4})?$"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "direction",
+          "walletId",
+          "amount",
+          "status",
+          "createdAt"
         ],
         "additionalProperties": false
       }
