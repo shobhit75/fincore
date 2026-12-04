@@ -582,6 +582,46 @@
           }
         }
       }
+    },
+    "/v1/customer/me": {
+      "get": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Get the authenticated customer profile",
+        "description": "Returns a minimal profile projection from the canonical signed session. OAuth subjects and session claims are not exposed.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/customer/logout": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Clear the browser customer session cookie",
+        "description": "Clears the HTTP-only browser cookie. The current stateless signed JWT is not server-revoked; a copied token remains usable until expiry.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
