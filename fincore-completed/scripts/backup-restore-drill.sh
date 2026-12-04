@@ -39,8 +39,42 @@ else
 fi
 trap 'if [[ "$created_temp_dir" == "1" ]]; then rm -rf "$BACKUP_DIR"; fi' EXIT
 
-before_users="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM users")"
-before_ledger="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM ledger_transactions")"
+tables=(
+  users
+  ledger_accounts
+  wallet_owners
+  wallet_beneficiaries
+  ledger_transactions
+  ledger_entries
+  transfers
+  holds
+  payment_intents
+  provider_webhook_events
+  risk_assessments
+  refunds
+  disputes
+  dispute_events
+  provider_settlement_batches
+  provider_settlement_records
+  reconciliation_runs
+  reconciliation_items
+  outbox_events
+  outbox_deliveries
+  notifications
+  session_revocations
+  operations_audit_events
+  worker_heartbeats
+)
+before_counts=()
+for table in "${tables[@]}"; do
+  count="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM `$table`")"
+  before_counts+=("$count")
+done
+before_invalid_postings="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM (SELECT t.id FROM ledger_transactions t LEFT JOIN ledger_entries e ON e.transaction_id = t.id WHERE t.status = 'POSTED' GROUP BY t.id HAVING COUNT(e.id) < 2 OR COALESCE(SUM(CASE WHEN e.entry_type = 'DEBIT' THEN e.amount ELSE 0 END), 0) <> COALESCE(SUM(CASE WHEN e.entry_type = 'CREDIT' THEN e.amount ELSE 0 END), 0)) invalid_postings")"
+if [[ "$before_invalid_postings" != "0" ]]; then
+  echo "Source database contains $before_invalid_postings unbalanced posted ledger transactions; restore drill stopped." >&2
+  exit 1
+fi
 
 backup_path="$(BACKUP_DIR="$BACKUP_DIR" bash ./scripts/backup-mysql.sh | awk '/Encrypted backup created:/ {print $4}')"
 if [[ -z "$backup_path" || ! -f "$backup_path" ]]; then
@@ -51,12 +85,27 @@ fi
 MYSQL_DATABASE="$RESTORE_DATABASE" RESTORE_CONFIRM=YES \
   bash ./scripts/restore-mysql.sh "$backup_path"
 
-after_users="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$RESTORE_DATABASE" -e "SELECT COUNT(*) FROM users")"
-after_ledger="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$RESTORE_DATABASE" -e "SELECT COUNT(*) FROM ledger_transactions")"
+after_counts=()
+for table in "${tables[@]}"; do
+  count="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$RESTORE_DATABASE" -e "SELECT COUNT(*) FROM `$table`")"
+  after_counts+=("$count")
+done
+after_invalid_postings="$(mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user="$MYSQL_USER" -N -B "$RESTORE_DATABASE" -e "SELECT COUNT(*) FROM (SELECT t.id FROM ledger_transactions t LEFT JOIN ledger_entries e ON e.transaction_id = t.id WHERE t.status = 'POSTED' GROUP BY t.id HAVING COUNT(e.id) < 2 OR COALESCE(SUM(CASE WHEN e.entry_type = 'DEBIT' THEN e.amount ELSE 0 END), 0) <> COALESCE(SUM(CASE WHEN e.entry_type = 'CREDIT' THEN e.amount ELSE 0 END), 0)) invalid_postings")"
 
-if [[ "$before_users" != "$after_users" || "$before_ledger" != "$after_ledger" ]]; then
-  echo "Restore verification failed: source users/ledger=$before_users/$before_ledger, restored=$after_users/$after_ledger" >&2
+for i in "${!tables[@]}"; do
+  if [[ "${before_counts[$i]}" != "${after_counts[$i]}" ]]; then
+    echo "Restore verification failed for ${tables[$i]}: source=${before_counts[$i]}, restored=${after_counts[$i]}" >&2
+    exit 1
+  fi
+done
+if [[ "$after_invalid_postings" != "$before_invalid_postings" || "$after_invalid_postings" != "0" ]]; then
+  echo "Ledger integrity changed after restore: source=$before_invalid_postings, restored=$after_invalid_postings" >&2
   exit 1
 fi
 
-echo "Backup/restore drill passed. users=$after_users ledger_transactions=$after_ledger restored_to=$RESTORE_DATABASE"
+echo "Encrypted backup/restore drill passed."
+echo "Restored schema: $RESTORE_DATABASE"
+for i in "${!tables[@]}"; do
+  echo "  ${tables[$i]}: ${after_counts[$i]} rows"
+done
+echo "  unbalanced posted transactions: $after_invalid_postings"
