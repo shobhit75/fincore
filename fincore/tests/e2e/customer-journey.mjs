@@ -13,13 +13,17 @@ const pages = [];
 const addSession = async (token) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   contexts.push(context);
+  const portalOrigin = new URL(portalUrl);
+  // CI serves the local portal over HTTP. Secure cookies are only used when
+  // the test origin is HTTPS; production's API-issued cookie remains Secure.
   await context.addCookies([{
     name: "webdev_app_session",
     value: token,
-    url: portalUrl,
+    domain: portalOrigin.hostname,
+    path: "/",
     httpOnly: true,
-    secure: true,
-    sameSite: "None",
+    secure: portalOrigin.protocol === "https:",
+    sameSite: portalOrigin.protocol === "https:" ? "None" : "Lax",
   }]);
   const page = await context.newPage();
   pages.push(page);
