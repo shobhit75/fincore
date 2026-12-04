@@ -53,9 +53,13 @@ CREATE TABLE `wallet_ownership_events` (
 CREATE TRIGGER `wallet_ownership_events_no_update`
 BEFORE UPDATE ON `wallet_ownership_events`
 FOR EACH ROW
-SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'wallet_ownership_events is append-only';
+BEGIN
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'wallet_ownership_events is append-only';
+END;
 --> statement-breakpoint
 CREATE TRIGGER `wallet_ownership_events_no_delete`
 BEFORE DELETE ON `wallet_ownership_events`
 FOR EACH ROW
-SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'wallet_ownership_events is append-only';
+BEGIN
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'wallet_ownership_events is append-only';
+END;
