@@ -132,7 +132,7 @@ export const appRouter = router({
     reverse: adminProcedure.input(z.object({ id: z.string().min(1), reason: z.string().min(1).max(255) })).mutation(async ({ input }) => {
       try { return await persistentLedger.reverseTransfer(input.id, input.reason); } catch (error) { return domainError(error); }
     }),
-    hold: adminProcedure.input(z.object({ walletId: z.string().min(1), amount: z.union([z.string(), z.number()]), reason: z.string().max(255).optional() })).mutation(async ({ input }) => {
+    hold: adminProcedure.input(z.object({ walletId: z.string().min(1), amount: z.string().trim().min(1).max(32), reason: z.string().max(255).optional() })).mutation(async ({ input }) => {
       try { return await persistentLedger.createHold(input.walletId, input.amount, input.reason); } catch (error) { return domainError(error); }
     }),
     holds: adminProcedure.query(async () => persistentLedger.listHolds()),
