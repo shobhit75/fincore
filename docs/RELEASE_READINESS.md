@@ -24,7 +24,8 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Identity API Supertest security suite.
 - [x] Identity API Zod upgrade and lockfile refresh; `npm audit --audit-level high` passes. Moderate advisories remain documented by npm audit and are not treated as high/critical release blockers.
 - [x] MySQL-backed integration tests for transfer idempotency races, reversal postings, hold lifecycle, Risk/Operations read models and concurrent customer debits (two INR 15 transfers against INR 20: one succeeds, one fails `INSUFFICIENT_FUNDS`, postings stay balanced; PR #40 CI run [47393489714](https://github.com/shobhit75/fincore/actions/runs/47393489714) passed).
-- [ ] Add additional rollback/restart-persistence fault-injection cases.
+- [x] Add a MySQL insufficient-funds rollback regression that verifies unchanged balances/history and reuse of the same idempotency key after the rejected transaction (CI [47395227698](https://github.com/shobhit75/fincore/actions/runs/47395227698) passed).
+- [ ] Add process-restart persistence proof and database/network fault-injection cases beyond domain-level rejection tests.
 - [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
 
@@ -43,7 +44,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Add OpenAPI 3.1, Swagger UI and an importable Postman collection/environment for the canonical REST facade.
 - [x] Add Supertest coverage for customer REST authentication, role enforcement, server-derived principal IDs and idempotency headers.
 - [x] Publish customer wallet, beneficiary and transfer endpoints in OpenAPI 3.1 and Postman.
-- [ ] Add customer REST contract tests for schema drift and response examples.
+- [x] Add customer REST/OpenAPI contract coverage for all 20 route operations, auth responses, path parameters, idempotency header and key request schemas; Supertest tests assert server-derived identity and response shapes (CI [47395227698](https://github.com/shobhit75/fincore/actions/runs/47395227698) passed).
 
 ## Deployment and incident response
 - [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending and outbox backlog.
@@ -114,3 +115,8 @@ Administrators can requeue one unpublished dead-letter event after providing a r
 ## Phase 10 customer debit concurrency assurance
 
 The customer transfer balance check now performs current locking reads of ledger postings and active holds after the source and destination wallet rows have been locked. This prevents a transfer that waited behind a competing debit from evaluating an earlier InnoDB REPEATABLE READ snapshot. The MySQL integration test creates isolated customer and recipient identities, provisions both wallets through the administrator workflow, obtains recipient approval for the destination beneficiary, and submits two simultaneous INR 15 transfers against INR 20 available. It asserts one success, one `INSUFFICIENT_FUNDS` rejection, INR 5 remaining at source, INR 15 credited at destination and balanced postings. Ownership audit events and their referenced wallet/user fixtures are retained because the audit log is append-only. PR #40 was merged into the integration branch; combined post-merge CI run [47394088964](https://github.com/shobhit75/fincore/actions/runs/47394088964) passed.
+
+
+## Phase 11 customer REST contract and rollback verification
+
+The OpenAPI test suite now enumerates all 20 customer REST HTTP operations and checks the documented success/authentication/authorization responses, path parameters, transfer `Idempotency-Key` header and request-body schemas for beneficiary creation, transfer, recovery decline and wallet release. The existing Supertest suite covers response envelopes, authentication-derived customer identity, ignored client-supplied identity fields, and validation failures. A MySQL persistence regression forces an insufficient-funds transfer rejection, confirms no balance or transfer-history change, then reuses the same idempotency key with a corrected amount and reverses the resulting transfer to restore both wallet balances. FinCore CI run [47395227698](https://github.com/shobhit75/fincore/actions/runs/47395227698) and dependency security audit [47395227939](https://github.com/shobhit75/fincore/actions/runs/47395227939) passed on commit `f5317a04249732ca0fb01ec51cda0a2857a2745a`. Process-restart persistence and database/network fault injection remain open.
