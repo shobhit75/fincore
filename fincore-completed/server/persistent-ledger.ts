@@ -1413,41 +1413,6 @@ export const persistentLedger = {
       connection.release();
     }
   },
-
-  async listWalletOwnershipRecoveryRequestsForUser(targetUserId: number) {
-    const pool = await acquirePool();
-    if (!pool) throw new Error("DATABASE_URL is required for customer wallet recovery");
-    const connection = await pool.getConnection();
-    try {
-      const found = await rows<RowDataPacket & {
-        id: number;
-        wallet_id: string;
-        previous_owner_user_id: number | null;
-        previous_owner_name: string | null;
-        requester_name: string | null;
-        reason: string;
-        created_at: Date | string;
-        approved_at: Date | string | null;
-      }>(
-        connection,
-        "SELECT recovery.id, recovery.wallet_id, recovery.previous_owner_user_id, previous_owner.name AS previous_owner_name, requester.name AS requester_name, recovery.reason, recovery.created_at, recovery.approved_at FROM wallet_ownership_recovery_requests recovery LEFT JOIN users previous_owner ON previous_owner.id = recovery.previous_owner_user_id JOIN users requester ON requester.id = recovery.requested_by_admin_id WHERE recovery.target_user_id = ? AND recovery.status = 'PENDING_RECIPIENT_CONFIRMATION' ORDER BY recovery.created_at ASC, recovery.id ASC",
-        [targetUserId],
-      );
-      return found.map((item) => ({
-        requestId: String(item.id),
-        walletId: item.wallet_id,
-        previousOwnerUserId: item.previous_owner_user_id === null ? null : Number(item.previous_owner_user_id),
-        previousOwnerName: item.previous_owner_name || "Unassigned wallet",
-        requestedByAdminName: item.requester_name || "Operations admin",
-        reason: item.reason,
-        createdAt: asIso(item.created_at),
-        approvedAt: item.approved_at ? asIso(item.approved_at) : null,
-      }));
-    } finally {
-      connection.release();
-    }
-  },
-
     async getWalletBalance(walletId: string) {
     const pool = await acquirePool();
     if (!pool) return demoLedger.getWalletBalance(walletId);
