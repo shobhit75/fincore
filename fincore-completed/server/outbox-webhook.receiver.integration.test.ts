@@ -78,7 +78,17 @@ describe.skipIf(!databaseAvailable)("FinCore sender to durable signed webhook re
            VALUES (?, ?, ?, ?)`,
           [event.eventId, event.eventType, event.payload, event.receivedAt],
         );
-        return result.affectedRows === 1 ? "inserted" : "duplicate";
+        if (result.affectedRows === 1) return "inserted";
+        const [existing] = await getTestPool().execute<(RowDataPacket & {
+          event_type: string;
+          payload: string;
+        })[]>(
+          `SELECT event_type, payload FROM \`${receiverTable}\` WHERE event_id = ?`,
+          [event.eventId],
+        );
+        return existing[0]?.event_type === event.eventType && existing[0]?.payload === event.payload
+          ? "duplicate"
+          : "conflict";
       },
     });
   }, 15_000);
@@ -114,6 +124,13 @@ describe.skipIf(!databaseAvailable)("FinCore sender to durable signed webhook re
     const duplicate = await postSignedEvent({ eventId: firstEventId, payload });
     expect(duplicate.status).toBe(200);
     expect(await duplicate.json()).toEqual({ accepted: true, duplicate: true });
+
+    const conflictingReuse = await postSignedEvent({
+      eventId: firstEventId,
+      payload: JSON.stringify({ transferId: `${prefix}:same-id-different-payload`, amountMinor: 1250 }),
+    });
+    expect(conflictingReuse.status).toBe(409);
+    expect(await conflictingReuse.json()).toEqual({ error: "IDEMPOTENCY_CONFLICT" });
 
     const invalidSignature = await postSignedEvent({
       eventId: String(Number(firstEventId) + 1),
