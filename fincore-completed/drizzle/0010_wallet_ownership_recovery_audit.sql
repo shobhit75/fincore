@@ -49,17 +49,3 @@ CREATE TABLE `wallet_ownership_events` (
   CONSTRAINT `wallet_ownership_events_actor_fk` FOREIGN KEY (`actor_user_id`) REFERENCES `users`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `wallet_ownership_events_recovery_request_fk` FOREIGN KEY (`recovery_request_id`) REFERENCES `wallet_ownership_recovery_requests`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 );
---> statement-breakpoint
-CREATE TRIGGER `wallet_ownership_events_no_update`
-BEFORE UPDATE ON `wallet_ownership_events`
-FOR EACH ROW
-BEGIN
-  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'wallet_ownership_events is append-only';
-END;
---> statement-breakpoint
-CREATE TRIGGER `wallet_ownership_events_no_delete`
-BEFORE DELETE ON `wallet_ownership_events`
-FOR EACH ROW
-BEGIN
-  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'wallet_ownership_events is append-only';
-END;
