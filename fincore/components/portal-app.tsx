@@ -528,7 +528,7 @@ export function PortalApp({ initialPath }: { initialPath: string }) {
     : pathname === "/transfers" ? <CustomerTransfersPage />
     : pathname === "/transfers/new" ? <CustomerTransferForm />
     : pathname === "/beneficiaries" ? <CustomerBeneficiariesPage />
-    : pathname === "/transactions" ? <CustomerTransfersPage />
+    : pathname === "/transactions" ? <CustomerTransfersPage title="Activity" eyebrow="Transfer activity" />
     : pathname === "/statements" ? <CustomerStatementsPage />
     : pathname === "/disputes" ? <DisputesPage mode={dataMode} setDataMode={setDataMode} />
     : pathname === "/profile" ? <ProfilePage mode={dataMode} setDataMode={setDataMode} />
@@ -565,6 +565,11 @@ export function PortalApp({ initialPath }: { initialPath: string }) {
         </header>
         <main className="mx-auto max-w-[1430px] p-4 sm:p-6 lg:p-9">
           {content}
+          {(pathname === "/disputes" || pathname === "/profile" || pathname === "/security") && (
+            <div className="mt-6 rounded-xl border border-[#eadcb9] bg-[#fff9e8] p-3 text-xs leading-5 text-[#77613b]">
+              <strong className="text-[#4f4027]">Prototype screen:</strong> this workflow is not connected to the customer API yet. The content is sample interface data, not your account record.
+            </div>
+          )}
           <div className="mt-8 rounded-xl border border-[#eadcb9] bg-[#fff9e8] p-3 text-xs leading-5 text-[#77613b]">
             <strong className="text-[#4f4027]">Integration status:</strong> authentication, identity and customer API session are live. Screens still marked as demo/prototype must not be treated as current account data; connect each remaining workflow to the API before relying on it.
           </div>
