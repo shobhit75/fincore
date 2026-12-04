@@ -67,7 +67,6 @@ export type CustomerPaymentIntent = {
 };
 
 export type CustomerRefund = {
-  id: string;
   reference: string;
   amount: string;
   reason: string;
@@ -78,7 +77,6 @@ export type CustomerRefund = {
 };
 
 export type CustomerDispute = {
-  id: string;
   reference: string;
   paymentReference: string;
   reason: string;
