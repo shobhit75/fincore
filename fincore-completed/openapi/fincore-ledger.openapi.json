@@ -514,6 +514,24 @@
       }
     },
     "/v1/customer/transfers": {
+      "get": {
+        "tags": [
+          "Customer Transfers"
+        ],
+        "summary": "List transfers associated with the authenticated customer's wallets",
+        "description": "Returns transfers where the signed-in customer owns either the source or destination wallet. The customer ID is derived from the verified session.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
       "post": {
         "tags": [
           "Customer Transfers"
