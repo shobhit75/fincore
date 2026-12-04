@@ -50,8 +50,8 @@ describe("transactional outbox storage", () => {
     const id = await insertEvent("claim-race");
     const now = new Date();
     const [first, second] = await Promise.all([
-      claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now }),
-      claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now }),
+      claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now, onlyIds: [id] }),
+      claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now, onlyIds: [id] }),
     ]);
     const matching = [...first, ...second].filter((event) => event.id === id);
     expect(matching).toHaveLength(1);
@@ -63,7 +63,7 @@ describe("transactional outbox storage", () => {
   it("schedules transient retries with backoff, then dead-letters at the attempt limit", async () => {
     const id = await insertEvent("retry-limit");
     const now = new Date();
-    const firstClaim = (await claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now }))
+    const firstClaim = (await claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now, onlyIds: [id] }))
       .find((event) => event.id === id);
     expect(firstClaim).toBeDefined();
 
@@ -89,6 +89,7 @@ describe("transactional outbox storage", () => {
       leaseMs: 30_000,
       maxAttempts: 8,
       now: dueAgain,
+      onlyIds: [id],
     })).find((event) => event.id === id);
     expect(secondClaim?.attemptCount).toBe(2);
 
@@ -104,7 +105,7 @@ describe("transactional outbox storage", () => {
     expect(finalState.last_error).toBe("HTTP_503");
 
     const later = new Date(dueAgain.getTime() + 60_000);
-    const claimsAfterDeadLetter = await claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now: later });
+    const claimsAfterDeadLetter = await claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now: later, onlyIds: [id] });
     expect(claimsAfterDeadLetter.some((event) => event.id === id)).toBe(false);
   });
 
@@ -133,10 +134,40 @@ describe("transactional outbox storage", () => {
     await expect(markOutboxEventPublished(newClaim!, reclaimAt)).resolves.toBe(true);
   });
 
+  it("dead-letters a worker crash after the final permitted lease expires", async () => {
+    const id = await insertEvent("crashed-final-attempt");
+    const start = new Date();
+    const finalAttempt = (await claimDueOutboxEvents({
+      limit: 10,
+      leaseMs: 1_000,
+      maxAttempts: 1,
+      now: start,
+      onlyIds: [id],
+    })).find((event) => event.id === id);
+    expect(finalAttempt?.attemptCount).toBe(1);
+
+    const afterLease = new Date(start.getTime() + 2_000);
+    await pool.execute(
+      "UPDATE outbox_events SET locked_until = DATE_SUB(?, INTERVAL 1 SECOND) WHERE id = ?",
+      [afterLease, id],
+    );
+    const retry = await claimDueOutboxEvents({
+      limit: 10,
+      leaseMs: 30_000,
+      maxAttempts: 1,
+      now: afterLease,
+      onlyIds: [id],
+    });
+    expect(retry.some((event) => event.id === id)).toBe(false);
+    const state = await readEvent(id);
+    expect(state.dead_lettered_at).not.toBeNull();
+    expect(state.last_error).toBe("MAX_ATTEMPTS_EXHAUSTED");
+  });
+
   it("dead-letters permanent delivery errors immediately", async () => {
     const id = await insertEvent("permanent-failure");
     const now = new Date();
-    const claimed = (await claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now }))
+    const claimed = (await claimDueOutboxEvents({ limit: 10, leaseMs: 30_000, maxAttempts: 8, now, onlyIds: [id] }))
       .find((event) => event.id === id);
     expect(claimed).toBeDefined();
 
