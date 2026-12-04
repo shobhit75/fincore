@@ -34,6 +34,23 @@ export const appRouter = router({
     }),
   }),
   wallet: router({
+    beneficiaries: protectedProcedure.query(async ({ ctx }) => {
+      try {
+        return await persistentLedger.listBeneficiariesForUser(ctx.user.id);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    addBeneficiary: protectedProcedure.input(z.object({
+      walletId: z.string().min(1).max(64),
+      alias: z.string().trim().min(1).max(80),
+    })).mutation(async ({ input, ctx }) => {
+      try {
+        return await persistentLedger.addBeneficiaryForUser(ctx.user.id, input.walletId, input.alias);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
     list: protectedProcedure.query(async ({ ctx }) => {
       try {
         return await persistentLedger.listWalletsForUser(ctx.user.id);
