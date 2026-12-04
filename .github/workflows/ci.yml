@@ -62,6 +62,9 @@ jobs:
           # Schema/trigger DDL needs a privileged migration identity. Tests
           # and runtime checks continue using the restricted fincore user.
           DATABASE_URL: mysql://root:fincore_root_test@127.0.0.1:3306/fincore_test
+          FINCORE_RUNTIME_DB_USER: fincore
+          FINCORE_RUNTIME_DB_HOST: "%"
+          FINCORE_RUNTIME_DB_NAME: fincore_test
       - name: Typecheck
         run: pnpm check
       - name: Unit and API tests
