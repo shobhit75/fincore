@@ -837,7 +837,26 @@
         "description": "Only pending requests addressed to the current owner of a destination wallet are returned. The recipient user ID is derived from the verified session.",
         "responses": {
           "200": {
-            "$ref": "#/components/responses/Success"
+            "description": "Pending requests for destination wallets owned by the signed-in customer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CustomerBeneficiaryRequestItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Error"
