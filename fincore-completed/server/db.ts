@@ -1,6 +1,6 @@
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import mysql, { type Pool } from "mysql2/promise";
+import mysql, { type Pool, type ResultSetHeader } from "mysql2/promise";
 import { authSessions, InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
@@ -212,6 +212,69 @@ export async function revokeAuthSession(input: {
       eq(authSessions.tokenHash, input.tokenHash),
       isNull(authSessions.revokedAt),
     ));
+}
+
+export type ActiveAuthSession = {
+  sessionId: string;
+  issuedAt: Date;
+  expiresAt: Date;
+};
+
+/** List only active sessions belonging to the authenticated customer. */
+export async function listActiveAuthSessionsForUser(
+  userId: number,
+  now = new Date(),
+): Promise<ActiveAuthSession[]> {
+  const database = await getDb();
+  if (!database) throw new Error("Database is not available; refusing session inventory");
+
+  return database
+    .select({
+      sessionId: authSessions.sessionId,
+      issuedAt: authSessions.issuedAt,
+      expiresAt: authSessions.expiresAt,
+    })
+    .from(authSessions)
+    .where(and(
+      eq(authSessions.userId, userId),
+      isNull(authSessions.revokedAt),
+      gt(authSessions.expiresAt, now),
+    ))
+    .orderBy(desc(authSessions.issuedAt))
+    .limit(25);
+}
+
+/**
+ * Revoke one active session only when it belongs to userId.
+ * Missing, expired, already-revoked and foreign sessions all return false.
+ */
+export async function revokeAuthSessionForUser(
+  userId: number,
+  sessionId: string,
+  revokedAt = new Date(),
+): Promise<boolean> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing session revocation");
+  const [result] = await pool.execute<ResultSetHeader>(
+    "UPDATE auth_sessions SET revoked_at = ?, revocation_reason = ? WHERE user_id = ? AND session_id = ? AND revoked_at IS NULL AND expires_at > ?",
+    [revokedAt, "REVOKED_BY_USER", userId, sessionId, revokedAt],
+  );
+  return result.affectedRows > 0;
+}
+
+/** Revoke every other active session while preserving the caller's current session. */
+export async function revokeOtherAuthSessionsForUser(
+  userId: number,
+  currentSessionId: string,
+  revokedAt = new Date(),
+): Promise<number> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing session revocation");
+  const [result] = await pool.execute<ResultSetHeader>(
+    "UPDATE auth_sessions SET revoked_at = ?, revocation_reason = ? WHERE user_id = ? AND session_id <> ? AND revoked_at IS NULL AND expires_at > ?",
+    [revokedAt, "REVOKED_BY_USER", userId, currentSessionId, revokedAt],
+  );
+  return result.affectedRows;
 }
 
 // TODO: add feature queries here as your schema grows.
