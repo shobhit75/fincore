@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import { getSqlPool } from "./db";
+import { loadOutboxWebhookConfig, processOutboxWebhookDeliveryBatch } from "./outbox-webhook";
 
 const MAX_ATTEMPTS = 8;
 const STALE_LOCK_SECONDS = 120;
@@ -48,7 +49,7 @@ async function getPool(): Promise<Pool> {
   return pool;
 }
 
-export async function dispatchOutboxBatch(limit = 50): Promise<number> {
+export async function dispatchOutboxBatch(limit = 50, includeSignedWebhookDeliveries = false): Promise<number> {
   const pool = await getPool();
   const connection = await pool.getConnection();
   try {
@@ -60,6 +61,13 @@ export async function dispatchOutboxBatch(limit = 50): Promise<number> {
       await execute(connection,
         "INSERT INTO outbox_deliveries (outbox_event_id, event_type, aggregate_id, payload, status, attempt_count, available_at, created_at) VALUES (?, ?, ?, ?, 'PENDING', 0, NOW(), NOW()) ON DUPLICATE KEY UPDATE outbox_event_id = VALUES(outbox_event_id)",
         [event.id, event.type, event.aggregate_id, event.payload]);
+      if (includeSignedWebhookDeliveries) {
+        // This is a second durable projection, not a second dispatcher. It is
+        // materialized in the same transaction as the notification projection.
+        await execute(connection,
+          "INSERT INTO outbox_webhook_deliveries (outbox_event_id, event_type, aggregate_id, payload, status, attempt_count, next_attempt_at, created_at) VALUES (?, ?, ?, ?, 'PENDING', 0, NOW(), NOW()) ON DUPLICATE KEY UPDATE outbox_event_id = VALUES(outbox_event_id)",
+          [event.id, event.type, event.aggregate_id, event.payload]);
+      }
       await execute(connection, "UPDATE outbox_events SET published_at = NOW() WHERE id = ? AND published_at IS NULL", [event.id]);
     }
     await connection.commit();
@@ -220,8 +228,14 @@ export async function processOutboxDeliveryBatch(workerId: string, limit = 25): 
 }
 
 export async function runOutboxWorkerOnce(workerId = `fincore-worker-${process.pid}-${randomUUID().slice(0, 8)}`) {
-  const dispatched = await dispatchOutboxBatch();
+  // Validate opt-in configuration before projecting events. Invalid enabled
+  // configuration must not silently mark new events as externally delivered.
+  const webhookConfig = loadOutboxWebhookConfig();
+  const dispatched = await dispatchOutboxBatch(50, webhookConfig !== null);
   const processed = await processOutboxDeliveryBatch(workerId);
+  const webhook = webhookConfig
+    ? await processOutboxWebhookDeliveryBatch(workerId, webhookConfig)
+    : { claimed: 0, delivered: 0, retryScheduled: 0, deadLettered: 0, leaseLost: 0, workerId };
   const pool = await getPool();
   // Expired JWTs are rejected by their exp claim even after their denylist row is removed.
   // A bounded delete prevents unbounded growth without monopolizing the worker connection.
@@ -230,5 +244,5 @@ export async function runOutboxWorkerOnce(workerId = `fincore-worker-${process.p
     "INSERT INTO worker_heartbeats (worker_name, last_seen_at, last_error, processed_count) VALUES (?, NOW(), NULL, 0) ON DUPLICATE KEY UPDATE last_seen_at = NOW(), last_error = NULL",
     [workerId],
   );
-  return { dispatched, ...processed, workerId };
+  return { dispatched, ...processed, webhook, workerId };
 }
