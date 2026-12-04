@@ -85,7 +85,7 @@ describe("transactional outbox storage", () => {
     expect(firstState.next_attempt_at.getTime()).toBeGreaterThan(now.getTime());
 
     const dueAgain = new Date(now.getTime() + 60_000);
-    await pool.execute(
+    await getTestPool().execute(
       "UPDATE outbox_events SET next_attempt_at = ?, locked_until = NULL WHERE id = ?",
       [new Date(dueAgain.getTime() - 1), id],
     );
@@ -122,7 +122,7 @@ describe("transactional outbox storage", () => {
     expect(oldClaim).toBeDefined();
 
     const reclaimAt = new Date(start.getTime() + 2_000);
-    await pool.execute(
+    await getTestPool().execute(
       "UPDATE outbox_events SET locked_until = DATE_SUB(?, INTERVAL 1 SECOND) WHERE id = ?",
       [reclaimAt, id],
     );
@@ -137,7 +137,10 @@ describe("transactional outbox storage", () => {
     expect(newClaim?.leaseToken).not.toBe(oldClaim?.leaseToken);
 
     await expect(markOutboxEventPublished(oldClaim!, reclaimAt)).resolves.toBe(false);
-    await expect(markOutboxEventPublished(newClaim!, reclaimAt)).resolves.toBe(true);
+    // The old lease token can no longer mutate state, even before a newer
+    // worker claims it; use a later, still-valid lease for the actual publish.
+    const validPublishTime = new Date(reclaimAt.getTime() + 1_000);
+    await expect(markOutboxEventPublished(newClaim!, validPublishTime)).resolves.toBe(true);
   });
 
   it("dead-letters a worker crash after the final permitted lease expires", async () => {
@@ -153,7 +156,7 @@ describe("transactional outbox storage", () => {
     expect(finalAttempt?.attemptCount).toBe(1);
 
     const afterLease = new Date(start.getTime() + 2_000);
-    await pool.execute(
+    await getTestPool().execute(
       "UPDATE outbox_events SET locked_until = DATE_SUB(?, INTERVAL 1 SECOND) WHERE id = ?",
       [afterLease, id],
     );
