@@ -265,6 +265,87 @@ export const persistentLedger = {
     }
   },
 
+  async listBeneficiariesForUser(userId: number) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer beneficiary access");
+    const connection = await pool.getConnection();
+    try {
+      const found = await rows<RowDataPacket & {
+        wallet_id: string;
+        alias: string;
+        created_at: Date | string;
+        currency: string;
+        status: string;
+      }>(
+        connection,
+        "SELECT beneficiary.wallet_id, beneficiary.alias, beneficiary.created_at, account.currency, account.status FROM wallet_beneficiaries beneficiary JOIN ledger_accounts account ON account.wallet_id = beneficiary.wallet_id WHERE beneficiary.user_id = ? ORDER BY beneficiary.created_at DESC, beneficiary.id DESC",
+        [userId],
+      );
+      return found.map((beneficiary) => ({
+        walletId: beneficiary.wallet_id,
+        alias: beneficiary.alias,
+        currency: beneficiary.currency,
+        status: beneficiary.status,
+        createdAt: asIso(beneficiary.created_at),
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
+  async addBeneficiaryForUser(userId: number, walletId: string, alias: string) {
+    const normalizedAlias = alias.trim();
+    if (!normalizedAlias || normalizedAlias.length > 80) {
+      throw new LedgerError("VALIDATION", "Beneficiary alias must contain 1 to 80 characters");
+    }
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer beneficiary access");
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const account = (await rows<AccountRow>(
+        connection,
+        "SELECT id, wallet_id, account_code, account_type, status FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [walletId],
+      ))[0];
+      if (!account || account.status !== "ACTIVE") {
+        throw new LedgerError("NOT_FOUND", "Beneficiary wallet not found");
+      }
+      const ownWallet = (await rows<RowDataPacket & { id: number }>(
+        connection,
+        "SELECT id FROM wallet_owners WHERE user_id = ? AND wallet_id = ? LIMIT 1",
+        [userId, walletId],
+      ))[0];
+      if (ownWallet) throw new LedgerError("VALIDATION", "A wallet cannot be added as its own beneficiary");
+
+      const existing = (await rows<RowDataPacket & { alias: string }>(
+        connection,
+        "SELECT alias FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ? LIMIT 1",
+        [userId, walletId],
+      ))[0];
+      if (existing) {
+        await connection.commit();
+        return { userId, walletId, alias: existing.alias, alreadyAdded: true };
+      }
+
+      await execute(
+        connection,
+        "INSERT INTO wallet_beneficiaries (user_id, wallet_id, alias, created_at) VALUES (?, ?, ?, NOW())",
+        [userId, walletId, normalizedAlias],
+      );
+      await connection.commit();
+      return { userId, walletId, alias: normalizedAlias, alreadyAdded: false };
+    } catch (error) {
+      await connection.rollback();
+      if ((error as { code?: string })?.code === "ER_DUP_ENTRY") {
+        throw new LedgerError("CONFLICT", "Beneficiary was added concurrently; retry the operation");
+      }
+      throw error;
+    } finally {
+      connection.release();
+    }
+  },
+
   async getWalletBalanceForUser(userId: number, walletId: string) {
     const pool = await acquirePool();
     if (!pool) throw new Error("DATABASE_URL is required for customer wallet access");
@@ -432,6 +513,12 @@ export const persistentLedger = {
       await connection.beginTransaction();
       if (input.ownerUserId !== undefined) {
         await assertWalletOwnership(connection, input.ownerUserId, input.sourceWalletId);
+        const beneficiary = (await rows<RowDataPacket & { id: number }>(
+          connection,
+          "SELECT id FROM wallet_beneficiaries WHERE user_id = ? AND wallet_id = ? LIMIT 1",
+          [input.ownerUserId, input.destinationWalletId],
+        ))[0];
+        if (!beneficiary) throw new LedgerError("NOT_FOUND", "Beneficiary not found");
       }
       await execute(connection,
         "INSERT INTO idempotency_records (principal_id, `key`, request_hash, status, response, expires_at, created_at) VALUES (?, ?, ?, 'IN_PROGRESS', NULL, DATE_ADD(NOW(), INTERVAL 1 DAY), NOW()) ON DUPLICATE KEY UPDATE id = id",
