@@ -107,6 +107,29 @@ export const appRouter = router({
   }),
   risk: router({
     assessments: adminProcedure.query(async () => persistentLedger.listRiskAssessments(100)),
+    assessTransfer: adminProcedure.input(z.object({
+      transferId: z.string().trim().min(1).max(96),
+      idempotencyKey: z.string().trim().min(1).max(255),
+    })).mutation(async ({ input }) => {
+      try {
+        return await persistentLedger.assessTransferRisk(input.transferId, input.idempotencyKey);
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
+    review: adminProcedure.input(z.object({
+      assessmentId: z.string().trim().min(1).max(32),
+      decision: z.enum(["APPROVED", "REJECTED"]),
+      note: z.string().trim().min(1).max(500),
+    })).mutation(async ({ input, ctx }) => {
+      try {
+        return await persistentLedger.reviewRiskAssessment(
+          input.assessmentId, ctx.user.id, input.decision, input.note,
+        );
+      } catch (error) {
+        return domainError(error);
+      }
+    }),
   }),
   operations: router({
     snapshot: adminProcedure.query(async () => persistentLedger.getOperationsSnapshot()),
