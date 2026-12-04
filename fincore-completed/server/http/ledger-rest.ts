@@ -21,6 +21,10 @@ const holdSchema = z.object({
 const reversalSchema = z.object({
   reason: z.string().trim().min(1).max(255),
 });
+const riskReviewSchema = z.object({
+  decision: z.enum(["APPROVED", "REJECTED"]),
+  note: z.string().trim().min(1).max(500),
+}).strict();
 
 function respondWithError(response: Response, error: unknown): void {
   if (error instanceof LedgerError) {
@@ -114,6 +118,25 @@ ledgerRestRouter.delete("/ledger/holds/:id", endpoint(async (request) =>
 ledgerRestRouter.get("/risk/assessments", endpoint(async () =>
   persistentLedger.listRiskAssessments(100),
 ));
+
+ledgerRestRouter.post("/ledger/transfers/:id/risk-assessments", endpoint(async (request) => {
+  const idempotencyKey = request.header("Idempotency-Key")?.trim();
+  if (!idempotencyKey || idempotencyKey.length > 255) {
+    throw new LedgerError("VALIDATION", "A valid Idempotency-Key header is required");
+  }
+  return persistentLedger.assessTransferRisk(request.params.id, idempotencyKey);
+}, 202));
+
+ledgerRestRouter.post("/risk/assessments/:id/review", endpoint(async (request, response) => {
+  const body = riskReviewSchema.parse(request.body);
+  const user = response.locals.authenticatedUser as { id: number | string };
+  return persistentLedger.reviewRiskAssessment(
+    request.params.id,
+    Number(user.id),
+    body.decision,
+    body.note,
+  );
+}));
 
 ledgerRestRouter.get("/operations/snapshot", endpoint(async () =>
   persistentLedger.getOperationsSnapshot(),
