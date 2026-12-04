@@ -33,7 +33,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 function createSession(userId: string, userAgent: string) {
   const sessionId = randomUUID();
   const refresh = randomToken();
-  const session = { id: sessionId, userId, userAgent, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, createdAt: store.now() };
+  const session = { id: sessionId, userId, userAgent, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, mfaVerified: store.profiles.get(userId)?.mfaEnabled !== true, createdAt: store.now() };
   store.sessions.set(sessionId, session);
   store.refreshTokens.set(randomUUID(), { id: randomUUID(), sessionId, tokenHash: hashToken(refresh), expiresAt: session.expiresAt });
   return { session, refresh };
@@ -126,6 +126,7 @@ authRouter.post("/mfa/verify", authenticate, requireCsrf, (request: Authenticate
     throw new HttpError(401, "MFA_INVALID", "MFA code is invalid");
   }
   challenge.verifiedAt = Date.now();
+  request.auth!.session.mfaVerified = true;
   const profile = store.profiles.get(request.auth!.user.id);
   if (profile) { profile.mfaEnabled = true; profile.updatedAt = store.now(); }
   store.audit(request.auth!.user.id, "MFA_VERIFIED", "mfa_challenge", challenge.id, request.requestId, {});
