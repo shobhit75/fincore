@@ -24,7 +24,7 @@ async function loginThroughPortal(context: BrowserContext, identity: Exclude<Tes
   await page.goto("/auth/login");
   await expect(page.getByRole("heading", { name: "Sign in securely." })).toBeVisible();
   await page.getByRole("button", { name: /Continue with FinCore identity/ }).click();
-  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 45_000 });
+  await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 45_000 });
   await expect(page.getByRole("heading", { name: "Your wallet, in plain sight." })).toBeVisible();
   return page;
 }
@@ -35,7 +35,7 @@ async function loginOperator(context: BrowserContext): Promise<Page> {
   await page.goto(`${PORTAL_ORIGIN}/auth/login`);
   await expect(page.getByRole("heading", { name: "Sign in securely." })).toBeVisible();
   await page.getByRole("button", { name: /Continue with FinCore identity/ }).click();
-  await expect(page).toHaveURL(/\\/dashboard$/, { timeout: 45_000 });
+  await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 45_000 });
 
   // The operator is authenticated but must not be accepted by customer-only APIs.
   // The same host-only session cookie is shared across localhost ports, allowing
