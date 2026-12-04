@@ -24,6 +24,49 @@ const requiredTriggers = [
   },
 ] as const;
 
+function quoteMysqlAccountPart(value: string, label: string): string {
+  if (!/^[A-Za-z0-9_.%$-]+$/.test(value)) {
+    throw new Error(`Invalid ${label} for runtime database principal`);
+  }
+  return `'${value}'`;
+}
+
+function quoteMysqlSchema(value: string): string {
+  if (!/^[A-Za-z0-9_$-]+$/.test(value)) {
+    throw new Error("Invalid runtime database schema name");
+  }
+  return `\`${value}\``;
+}
+
+async function restrictRuntimeDatabasePrincipal(
+  connection: Awaited<ReturnType<NonNullable<Awaited<ReturnType<typeof getSqlPool>>>["getConnection"]>>,
+): Promise<void> {
+  const username = process.env.FINCORE_RUNTIME_DB_USER;
+  const host = process.env.FINCORE_RUNTIME_DB_HOST ?? "%";
+  const schema = process.env.FINCORE_RUNTIME_DB_NAME;
+  if (!username && !schema) return;
+  if (!username || !schema) {
+    throw new Error("FINCORE_RUNTIME_DB_USER and FINCORE_RUNTIME_DB_NAME must be supplied together");
+  }
+
+  const userSql = quoteMysqlAccountPart(username, "user");
+  const hostSql = quoteMysqlAccountPart(host, "host");
+  const schemaSql = quoteMysqlSchema(schema);
+  const [currentRows] = await connection.query<(RowDataPacket & { current_user: string })[]>(
+    "SELECT CURRENT_USER() AS current_user",
+  );
+  const currentUser = String(currentRows[0]?.current_user ?? "");
+  if (currentUser.toLowerCase().startsWith(`${username.toLowerCase()}@`)) {
+    throw new Error("Migration and runtime database identities must be different");
+  }
+
+  await connection.query(`REVOKE ALL PRIVILEGES, GRANT OPTION FROM ${userSql}@${hostSql}`);
+  await connection.query(
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON ${schemaSql}.* TO ${userSql}@${hostSql}`,
+  );
+  console.info(`[Database] Restricted runtime principal ${username}@${host} to CRUD on ${schema}`);
+}
+
 async function main(): Promise<void> {
   const pool = await getSqlPool();
   if (!pool) {
@@ -56,6 +99,11 @@ async function main(): Promise<void> {
       await connection.query(trigger.sql);
       console.info(`[Database] Installed immutable audit trigger: ${trigger.name}`);
     }
+
+    // Docker's MYSQL_USER bootstrap grants ALL on the database. Revoke DDL and
+    // trigger privileges before the app starts so a runtime compromise cannot
+    // drop the audit triggers or change the schema. Runtime needs CRUD only.
+    await restrictRuntimeDatabasePrincipal(connection);
   } finally {
     connection.release();
     await pool.end();
