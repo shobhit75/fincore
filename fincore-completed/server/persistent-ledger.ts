@@ -336,7 +336,7 @@ async function respondToBeneficiaryRequest(
   if (!pool) throw new Error("DATABASE_URL is required for customer beneficiary access");
   const connection = await pool.getConnection();
   try {
-    await connection.beginTransaction();
+    await beginOwnershipTransaction(connection);
     // Read the wallet handle first without a lock, then acquire locks in the
     // same order as request creation: account -> wallet owner -> beneficiary.
     // Re-read and validate the request under lock before changing its state.
@@ -356,7 +356,7 @@ async function respondToBeneficiaryRequest(
 
     const owner = (await rows<RowDataPacket & { user_id: number }>(
       connection,
-      "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1",
+      "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
       [candidate.wallet_id],
     ))[0];
     if (!owner || Number(owner.user_id) !== recipientUserId) {
