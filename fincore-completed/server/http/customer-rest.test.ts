@@ -140,6 +140,13 @@ describe("customer REST API", () => {
     expect(response.headers.get("set-cookie")).toContain("Expires=");
   });
 
+  it("does not clear the browser cookie when persistent logout revocation fails", async () => {
+    vi.mocked(sdk.revokeSession).mockRejectedValueOnce(new Error("revocation database unavailable"));
+    const response = await fetch(`${baseUrl}/api/v1/customer/logout`, { method: "POST" });
+    expect(response.status).toBe(500);
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
   it("passes administrator ledger routes through the customer router to the admin router", async () => {
     vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 42, role: "admin" } as never);
     const response = await fetch(`${baseUrl}/api/v1/ledger/wallets/wlt_anna/balance`);
