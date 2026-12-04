@@ -33,6 +33,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 - [x] Payment Operations snapshot joins internal transfers, reversals, holds, integrity and outbox metadata.
 - [ ] Persist risk assessment decisions/alerts with human-review workflow before any operational action.
 - [x] Add opt-in generic signed transactional outbox delivery with leases, bounded concurrency, exponential retry and dead-letter handling.
+- [x] Add administrator-only dead-letter recovery with immutable action audit, transaction locking, mandatory reason and stable event ID preservation.
 - [ ] Add payment-provider adapters and inbound provider-webhook verification, settlement reconciliation and external refund/dispute lifecycle.
 
 ## API documentation
@@ -91,9 +92,14 @@ The canonical customer portal now provides an active-session inventory, single o
 
 ## Phase 7 runtime readiness notes
 
-The canonical API has separate liveness and readiness probes. Readiness confirms a live MySQL query, migration history through migration 0007 and visibility into pending/dead-lettered outbox states. The public probe does not expose payloads or counts.
+The canonical API has separate liveness and readiness probes. Readiness confirms a live MySQL query, migration history through migration 0008 and visibility into pending/dead-lettered outbox states. The public probe does not expose payloads or counts.
 
 
 ## Phase 8 transactional outbox delivery notes
 
 The generic outbound dispatcher is implemented behind an explicit opt-in flag and remains disabled until a trusted HTTPS receiver and signing secret are configured. Receivers must verify the timestamped HMAC-SHA256 signature and deduplicate by stable event ID because delivery is at-least-once. Migration 0007 persists leases, attempts, retry scheduling and dead-letter state. Provider rails, inbound provider-webhook verification, settlement, reconciliation, refunds and disputes remain release blockers.
+
+
+## Phase 9 dead-letter recovery notes
+
+Administrators can requeue one unpublished dead-letter event after providing a recovery reason. The actor and prior delivery state are recorded in the append-only `outbox_delivery_actions` table within the same transaction as the requeue. The stable event ID is preserved for receiver deduplication. This does not retry published events or bypass receiver signature/idempotency requirements.
