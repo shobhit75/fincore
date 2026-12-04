@@ -68,7 +68,7 @@ async function rows<T extends RowDataPacket>(connection: PoolConnection, sql: st
   return result;
 }
 
-async function execute(connection: PoolConnection, sql: string, values: unknown[] = []): Promise<ResultSetHeader> {
+async function execute(connection: PoolConnection, sql: string, values: any[] = []): Promise<ResultSetHeader> {
   const [result] = await connection.execute<ResultSetHeader>(sql, values);
   return result;
 }
