@@ -17,6 +17,8 @@ describe.skipIf(!databaseAvailable)("MySQL payment operations integration", () =
   let customerId: number | undefined;
   let adminId: number | undefined;
   let paymentReference: string | undefined;
+  let failedPaymentReference: string | undefined;
+  let failedWebhookEventId: string | undefined;
   let refundReference: string | undefined;
   let disputeReference: string | undefined;
   let reconciliationReferences: string[] = [];
@@ -55,8 +57,9 @@ describe.skipIf(!databaseAvailable)("MySQL payment operations integration", () =
         }
       }
       if (refundReference) await connection.execute("DELETE FROM refunds WHERE reference = ?", [refundReference]);
-      if (paymentReference) {
-        const aggregateRefs = [paymentReference, ...(refundReference ? [refundReference] : []), ...(disputeReference ? [disputeReference] : []), ...reconciliationReferences];
+      if (paymentReference || failedPaymentReference) {
+        const paymentReferences = [paymentReference, failedPaymentReference].filter((value): value is string => Boolean(value));
+        const aggregateRefs = [...paymentReferences, ...(refundReference ? [refundReference] : []), ...(disputeReference ? [disputeReference] : []), ...reconciliationReferences];
         const marks = aggregateRefs.map(() => "?").join(", ");
         const [eventRows] = await connection.query<(RowDataPacket & { id: number })[]>(
           `SELECT id FROM outbox_events WHERE aggregate_id IN (${marks})`, aggregateRefs,
@@ -75,8 +78,13 @@ describe.skipIf(!databaseAvailable)("MySQL payment operations integration", () =
           }
           await connection.execute(`DELETE FROM outbox_events WHERE id IN (${dmarks})`, deliveryIds);
         }
-        if (webhookEventId) await connection.execute("DELETE FROM provider_webhook_events WHERE provider = 'sandbox' AND provider_event_id = ?", [webhookEventId]);
-        await connection.execute("DELETE FROM payment_intents WHERE reference = ?", [paymentReference]);
+        const webhookIds = [webhookEventId, failedWebhookEventId].filter((value): value is string => Boolean(value));
+        if (webhookIds.length) {
+          const webhookMarks = webhookIds.map(() => "?").join(", ");
+          await connection.execute(`DELETE FROM provider_webhook_events WHERE provider = 'sandbox' AND provider_event_id IN (${webhookMarks})`, webhookIds);
+        }
+        const paymentMarks = paymentReferences.map(() => "?").join(", ");
+        await connection.execute(`DELETE FROM payment_intents WHERE reference IN (${paymentMarks})`, paymentReferences);
         const ledgerRefs = [`deposit:${paymentReference}`, ...(refundReference ? [`refund:${refundReference}`] : [])];
         const ledgerMarks = ledgerRefs.map(() => "?").join(", ");
         const [txRows] = await connection.query<(RowDataPacket & { id: number })[]>(
@@ -148,6 +156,17 @@ describe.skipIf(!databaseAvailable)("MySQL payment operations integration", () =
     };
     webhookEventId = webhook.id;
     await paymentService.processSandboxWebhook(webhook, Buffer.from(JSON.stringify(webhook)));
+
+    const failedIntent = await paymentService.createPaymentIntent(customerId, walletId, "5.00", `payment-ops-failed-${suffix}`);
+    failedPaymentReference = failedIntent.reference;
+    const failedEvent: SandboxWebhookEvent = {
+      id: `evt_payment_ops_failed_${suffix}`,
+      type: "payment.failed",
+      data: { payment_id: failedIntent.providerPaymentId, payment_reference: failedIntent.reference, amount: "5.00", currency: "INR" },
+    };
+    failedWebhookEventId = failedEvent.id;
+    const failedResult = await paymentService.processSandboxWebhook(failedEvent, Buffer.from(JSON.stringify(failedEvent)));
+    expect(failedResult).toMatchObject({ processingStatus: "PROCESSED", paymentStatus: "FAILED" });
     const beforeRefund = await persistentLedger.getWalletBalanceForUser(customerId, walletId);
     expect(beforeRefund.ledger).toBe("20");
 
@@ -212,5 +231,6 @@ describe.skipIf(!databaseAvailable)("MySQL payment operations integration", () =
     expect(notifications.some((item) => item.title === "Wallet funded")).toBe(true);
     expect(notifications.some((item) => item.title === "Refund completed")).toBe(true);
     expect(notifications.some((item) => item.title === "Dispute received")).toBe(true);
+    expect(notifications.some((item) => item.title === "Top-up not completed")).toBe(true);
   });
 });
