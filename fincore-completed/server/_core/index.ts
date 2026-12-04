@@ -9,6 +9,7 @@ import { appRouter } from "../routers";
 import { ledgerRestRouter } from "../http/ledger-rest";
 import { customerRestRouter } from "../http/customer-rest";
 import { createContext } from "./context";
+import { getRuntimeReadiness } from "./readiness";
 import { serveStatic, setupVite } from "./vite";
 
 async function startServer() {
@@ -17,7 +18,17 @@ async function startServer() {
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
-  app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  // Liveness stays independent from dependencies so orchestrators can
+  // distinguish a running process from one ready to serve financial APIs.
+  app.get("/api/health", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({ status: "ok" });
+  });
+  app.get("/api/ready", async (_req, res) => {
+    const readiness = await getRuntimeReadiness();
+    res.set("Cache-Control", "no-store")
+      .status(readiness.status === "ready" ? 200 : 503)
+      .json(readiness);
+  });
   // Customer REST routes perform their own customer-role authorization.
   // Keep them separate from the administrator-only ledger/operations router.
   app.use("/api/v1", customerRestRouter);

@@ -104,3 +104,12 @@ These are release blockers, not cosmetic TODOs.
 - Session list responses omit token hashes, raw JWTs, network identifiers and device fingerprints. No device or location labels are inferred from browser assumptions.
 - The Next.js security page uses the canonical REST API; mock MFA toggles and fabricated device/location rows are not used for the session inventory.
 - Integration tests cover user-scoped listing, one-session revocation, bulk revocation, current-session preservation, expiry and replay denial.
+
+
+## Runtime health and readiness — Phase 7
+
+- `GET /api/health` remains a liveness probe. It intentionally does not depend on MySQL, so an orchestrator can distinguish a running process from unavailable dependencies.
+- `GET /api/ready` performs a live MySQL query, checks the Drizzle migration watermark through migration 0006, and verifies that the transactional outbox can be inspected.
+- Readiness returns HTTP 200 only when the database and required schema are available and the outbox query works; it returns HTTP 503 otherwise.
+- Outbox state is reported as empty/pending, without exposing event counts or payloads. Pending events do not fail readiness because no dispatcher is included yet; the endpoint does not claim those events were delivered.
+- Probe responses are non-cacheable and do not disclose SQL exception details, database identifiers or connection configuration.

@@ -6,6 +6,7 @@ React / Express / tRPC / Drizzle starter, adapted from the Sandbox web-db-user t
 - `pnpm build` / `pnpm start`: build and serve `dist/index.js` and `dist/public/`.
 - `pnpm db:migrate`: apply reviewed, checked-in MySQL migrations. Do not use schema push against an existing financial database.
 - `pnpm check` / `pnpm test`: types and application tests.
+- `GET /api/health`: liveness only. `GET /api/ready`: MySQL, migration-watermark and outbox-observability readiness; returns 503 when required dependencies/schema are unavailable.
 
 Start with the Webdev skill's default-template guide. Platform login, storage, payments and service contracts live in its shared references; read the relevant capability before extending its helper.
 

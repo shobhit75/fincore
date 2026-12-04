@@ -45,7 +45,7 @@ Status refers to source inspected on the integration branch. A checked item mean
 
 ## Deployment and incident response
 - [x] Incident runbooks for DB outage, duplicate idempotency key, reversal pending and outbox backlog.
-- [ ] Add live readiness endpoint with DB query, migration version and outbox state.
+- [x] Add live `/api/ready` endpoint with a MySQL query, required migration watermark and outbox empty/pending state; retain `/api/health` as dependency-independent liveness.
 - [ ] Add metrics/tracing/log correlation, alert thresholds, backups and restore drills.
 - [ ] Test RPO/RTO and database restore from an encrypted backup.
 - [ ] Verify least-privilege database grants, TLS, secret rotation and audit retention.
@@ -86,3 +86,8 @@ The canonical OAuth/API session lifecycle now has a persistent MySQL registry an
 ## Phase 6 session-management notes
 
 The canonical customer portal now provides an active-session inventory, single other-session revocation and a revoke-other-sessions action that preserves the current request session. These features are backed by MySQL and tested through the persistent-session integration suite. Device fingerprints, location/IP telemetry, account-wide administrative revocation and the separate legacy identity project's session persistence remain open. This does not close the overall production release gate.
+
+
+## Phase 7 runtime readiness notes
+
+The canonical API now has separate liveness and readiness probes. Readiness confirms a live MySQL query, migration history through the persistent-session schema and outbox observability. Pending outbox events remain an informational state; no dispatcher or external-delivery guarantee is implied. Fresh post-merge CI and deployment-specific probe configuration are still required.
