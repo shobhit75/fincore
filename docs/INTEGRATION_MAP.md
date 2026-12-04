@@ -65,7 +65,7 @@ flowchart LR
 - User IDs come from the verified session context. A caller cannot choose the owner ID in request input.
 - Balance and statement queries require a persistent owner mapping. Transfers require both source-wallet ownership and an explicit beneficiary record for the destination, with financial writes remaining in the SQL transaction.
 - Beneficiary and ownership provisioning fail closed when `DATABASE_URL` is unavailable; customer routes do not fall back to the volatile demo ledger.
-- MySQL integration tests for competing ownership assignments, cross-user denial, beneficiary registration, customer transfer, compensating reversal and ledger balance pass in GitHub Actions on PR #2.
+- MySQL integration tests cover competing ownership assignments, cross-user denial, beneficiary registration, customer transfer, compensating reversal and ledger balance in the canonical CI workflow.
 
 ## Customer REST API — Phase 3
 
