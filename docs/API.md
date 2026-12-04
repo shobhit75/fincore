@@ -77,7 +77,7 @@ Beneficiary IDs are internal wallet handles; registering a handle does not indep
 
 ## tRPC procedures
 
-All canonical `ledger.*`, `risk.assessments` and `operations.snapshot` procedures require an authenticated administrator.
+All canonical `ledger.*`, `risk.assessments` and `operations.*` operator procedures require an authenticated administrator. `wallet.*` customer procedures require a customer session.
 
 | Procedure | Type | Input | Purpose |
 |---|---|---|---|
@@ -93,7 +93,8 @@ All canonical `ledger.*`, `risk.assessments` and `operations.snapshot` procedure
 | `ledger.holds` | query | none | Lists wallet holds |
 | `ledger.releaseHold` | mutation | `{ id }` | Releases an active hold |
 | `risk.assessments` | query | none | Returns up to 100 read-only risk assessments |
-| `operations.snapshot` | query | none | Returns internal transfer, holds, integrity and outbox summary |
+| `operations.snapshot` | query | none | Returns internal transfer, holds, integrity and outbox delivery/dead-letter summary |
+| `operations.requeueDeadLetter` | mutation | `{ eventId, reason }` | Requeues one unpublished dead-letter event; actor ID is derived from the authenticated administrator and an immutable recovery action is recorded |
 
 ## Customer wallet procedures (tRPC)
 
@@ -184,3 +185,12 @@ The top-level status is `ready` (HTTP 200) only when database and migration chec
 - Network errors, timeouts, HTTP 408/425/429 and 5xx responses use exponential backoff (capped at one hour). Permanent non-2xx responses, including unexpected redirects, dead-letter the event immediately. Exhausted attempt budgets dead-letter events, including a worker crash after the final claim expires.
 - Only stable error codes such as `HTTP_503` or `NETWORK_ERROR` are persisted; raw remote response text, payloads, signing secret and target URL are not logged by the worker.
 - This is a generic outbound webhook transport for internal events. No receiver endpoint, external payment provider, inbound signature verification, settlement, refund/dispute workflow or provider reconciliation is implemented by this phase.
+
+
+## Dead-letter recovery — Phase 9
+
+The administrator-only `operations.requeueDeadLetter` mutation accepts an outbox event ID and a required recovery reason. It does not accept an actor ID: the action is attributed to the verified administrator in server context.
+
+The operation succeeds only for an unpublished event currently in `DEAD_LETTER`. Within one MySQL transaction it locks the event row, records an immutable `outbox_delivery_actions` entry with actor, reason, prior attempt count and prior sanitized error code, then clears the dead-letter/lease state and resets the attempt budget. It preserves the original outbox event ID so downstream receivers can deduplicate repeated delivery.
+
+Published, pending, missing or otherwise ineligible events cannot be requeued. Requeue is an operator action, not a guarantee that the receiver is healthy. Delivery remains at-least-once and receiver-side idempotency is mandatory.
