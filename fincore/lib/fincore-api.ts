@@ -53,6 +53,50 @@ export type CustomerBeneficiary = {
   createdAt: string;
 };
 
+export type CustomerPaymentIntent = {
+  id: string;
+  reference: string;
+  walletId: string;
+  provider: "sandbox";
+  providerPaymentId: string;
+  checkoutReference: string;
+  amount: string;
+  currency: string;
+  status: "CREATED" | "SUCCEEDED" | "FAILED";
+  createdAt: string;
+  completedAt: string | null;
+};
+
+export type CustomerRefund = {
+  id: string;
+  reference: string;
+  amount: string;
+  reason: string;
+  status: "SUCCEEDED" | "FAILED";
+  errorCode: string | null;
+  createdAt: string;
+  completedAt: string | null;
+};
+
+export type CustomerDispute = {
+  id: string;
+  reference: string;
+  paymentReference: string;
+  reason: string;
+  status: "OPEN" | "UNDER_REVIEW" | "RESOLVED" | "REJECTED";
+  openedAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+};
+
+export type CustomerNotification = {
+  id: string;
+  title: string;
+  body: string;
+  readAt: string | null;
+  createdAt: string;
+};
+
 type ApiEnvelope<T> = { data: T };
 type ApiErrorEnvelope = {
   error?: { code?: string; message?: string };
@@ -159,5 +203,65 @@ export function createCustomerTransfer(
       headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(input),
     },
+  );
+}
+
+
+export function getCustomerPaymentIntents(walletId: string) {
+  return request<CustomerPaymentIntent[]>(
+    `/api/v1/customer/wallets/${encodeURIComponent(walletId)}/payment-intents`,
+  );
+}
+
+export function createCustomerPaymentIntent(walletId: string, amount: string, idempotencyKey: string) {
+  return request<CustomerPaymentIntent>(
+    `/api/v1/customer/wallets/${encodeURIComponent(walletId)}/payment-intents`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ amount }),
+    },
+  );
+}
+
+export function requestCustomerRefund(
+  paymentReference: string,
+  amount: string,
+  reason: string,
+  idempotencyKey: string,
+) {
+  return request<CustomerRefund>(
+    `/api/v1/customer/payment-intents/${encodeURIComponent(paymentReference)}/refunds`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ amount, reason }),
+    },
+  );
+}
+
+export function getCustomerRefunds() {
+  return request<CustomerRefund[]>("/api/v1/customer/refunds");
+}
+
+export function createCustomerDispute(paymentReference: string, reason: string) {
+  return request<CustomerDispute>(
+    `/api/v1/customer/payment-intents/${encodeURIComponent(paymentReference)}/disputes`,
+    { method: "POST", body: JSON.stringify({ reason }) },
+  );
+}
+
+export function getCustomerDisputes() {
+  return request<CustomerDispute[]>("/api/v1/customer/disputes");
+}
+
+export function getCustomerNotifications() {
+  return request<CustomerNotification[]>("/api/v1/customer/notifications");
+}
+
+export function markCustomerNotificationRead(notificationId: string) {
+  return request<{ id: string; read: boolean }>(
+    `/api/v1/customer/notifications/${encodeURIComponent(notificationId)}/read`,
+    { method: "POST", body: JSON.stringify({}) },
   );
 }
