@@ -21,5 +21,20 @@ export default function () {
       try { return JSON.parse(r.body).status === "ok"; } catch { return false; }
     },
   });
+
+  const readiness = http.get(`${baseUrl}/api/ready`);
+  check(readiness, {
+    "readiness endpoint returns 200": (r) => r.status === 200,
+    "readiness payload confirms database and migrations": (r) => {
+      try {
+        const body = JSON.parse(r.body);
+        return body.ready === true
+          && body.components?.database === "READY"
+          && body.components?.migrations === "CURRENT";
+      } catch {
+        return false;
+      }
+    },
+  });
   sleep(1);
 }
