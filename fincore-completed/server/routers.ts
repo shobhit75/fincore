@@ -185,7 +185,6 @@ export const appRouter = router({
         try { return await persistentLedger.listWalletOwnershipEventsForAdmins(input.walletId, input.limit); }
         catch (error) { return domainError(error); }
       }),
-    })
     }),
   }),
   risk: router({
