@@ -843,7 +843,7 @@ export const paymentOperations = {
     requireDatabase();
     const note = noteInput.trim();
     if (!note || note.length > 1000) throw new LedgerError("VALIDATION", "A retry reason is required");
-    if (!/^\\d+$/.test(deliveryId) || !Number.isSafeInteger(Number(deliveryId)) || Number(deliveryId) < 1) {
+    if (!/^\d+$/.test(deliveryId) || !Number.isSafeInteger(Number(deliveryId)) || Number(deliveryId) < 1) {
       throw new LedgerError("VALIDATION", "A valid webhook delivery ID is required");
     }
     const pool = await getSqlPool();
