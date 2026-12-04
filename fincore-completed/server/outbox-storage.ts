@@ -46,10 +46,16 @@ function boundedInteger(value: number, min: number, max: number, name: string): 
 export async function claimDueOutboxEvents(options: {
   limit: number;
   leaseMs: number;
+  maxAttempts: number;
   now?: Date;
+  /** Optional row filter used by isolated integration tests and admin tooling. */
+  onlyIds?: number[];
 }): Promise<ClaimedOutboxEvent[]> {
   const limit = boundedInteger(options.limit, 1, 100, "Outbox batch size");
   const leaseMs = boundedInteger(options.leaseMs, 1_000, 300_000, "Outbox lease");
+  const maxAttempts = boundedInteger(options.maxAttempts, 1, 20, "Outbox max attempts");
+  const onlyIds = options.onlyIds?.map((id) => boundedInteger(id, 1, Number.MAX_SAFE_INTEGER, "Outbox event ID"));
+  if (onlyIds && onlyIds.length === 0) return [];
   const now = options.now ?? new Date();
   const leaseUntil = new Date(now.getTime() + leaseMs);
   const pool = await getSqlPool();
@@ -61,18 +67,35 @@ export async function claimDueOutboxEvents(options: {
     await connection.beginTransaction();
     transactionStarted = true;
 
+    // If a process crashed after consuming its final permitted attempt,
+    // mark the unlocked lease as dead-lettered before selecting new work.
+    await connection.execute(
+      `UPDATE outbox_events
+          SET dead_lettered_at = ?,
+              locked_until = NULL,
+              lease_token = NULL,
+              last_error = 'MAX_ATTEMPTS_EXHAUSTED'
+        WHERE published_at IS NULL
+          AND dead_lettered_at IS NULL
+          AND attempt_count >= ?
+          AND (locked_until IS NULL OR locked_until <= ?)`,
+      [now, maxAttempts, now],
+    );
+
+    const idFilter = onlyIds ? ` AND id IN (${onlyIds.map(() => "?").join(",")})` : "";
     const due = await selectRows<OutboxRow>(
       connection,
       `SELECT id, type, aggregate_id, payload, attempt_count
          FROM outbox_events
         WHERE published_at IS NULL
           AND dead_lettered_at IS NULL
+          AND attempt_count < ?
           AND next_attempt_at <= ?
-          AND (locked_until IS NULL OR locked_until <= ?)
+          AND (locked_until IS NULL OR locked_until <= ?)${idFilter}
         ORDER BY next_attempt_at ASC, created_at ASC, id ASC
         LIMIT ?
         FOR UPDATE SKIP LOCKED`,
-      [now, now, limit],
+      [maxAttempts, now, now, ...(onlyIds ?? []), limit],
     );
 
     const claimed: ClaimedOutboxEvent[] = [];
