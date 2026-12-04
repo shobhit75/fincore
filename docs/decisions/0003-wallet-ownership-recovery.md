@@ -20,7 +20,8 @@ Ownership metadata is separate from the ledger. Recovery must never rewrite or d
    - a different administrator must approve or reject the request with a mandatory reason for rejection;
    - approval does not change ownership. It moves the request to `PENDING_RECIPIENT_CONFIRMATION`;
    - only the proposed target customer, using their own verified session, can confirm or decline;
-   - the service rechecks the wallet's owner snapshot at approval and confirmation, then updates the ownership row and recovery request in one transaction.
+   - each request stores both the previous owner ID and the latest immutable ownership-transition event ID. Approval and confirmation must match both snapshots, preventing an A→B→A (ABA) ownership change from reviving a stale request;
+   - stale requests may still be rejected/declined with an auditable reason, so a changed wallet cannot leave the operations/customer queue blocked.
 5. A recovery request can be opened for an unassigned wallet or for a wallet whose previous owner cannot complete voluntary release. Administrator approval is not a substitute for target-customer confirmation.
 6. Record `ASSIGNED`, `RELEASED`, `RECOVERY_REQUESTED`, `RECOVERY_APPROVED`, `RECOVERY_REJECTED` and `RECOVERED` events in `wallet_ownership_events`. Events record the wallet, previous/new owner, actor, optional recovery request, reason and timestamp.
 7. Enforce append-only audit behavior in MySQL with update/delete triggers on `wallet_ownership_events`. Audit writes share the same transaction as the corresponding ownership or recovery-state transition.
@@ -30,7 +31,7 @@ Ownership metadata is separate from the ledger. Recovery must never rewrite or d
 
 Ownership changes lock the wallet account row first, then lock/validate the current owner and the relevant recovery state. Voluntary release performs current locking reads of ledger entries and active holds after acquiring the account lock. Recovery confirmation changes the owner mapping, invalidates beneficiary consents, completes the request and appends its audit event in one MySQL transaction. If any check or write fails, all state changes roll back together.
 
-The current-owner snapshot is checked before administrator approval and again before target confirmation. A stale request cannot overwrite a later ownership change. Beneficiary approval is tied to the recipient user recorded in `wallet_owners`; the transfer service revalidates active consent against the current owner after acquiring wallet account locks.
+The current-owner ID and the latest `ASSIGNED`, `RELEASED` or `RECOVERED` event ID are captured when the request is created, then checked using current locking reads before administrator approval and again before target confirmation. The event ID is a monotonic ownership version: even if a wallet changes from owner A to B and back to A, the event snapshot has advanced and the old request cannot overwrite the intervening change. Beneficiary approval is tied to the recipient user recorded in `wallet_owners`; the transfer service revalidates active consent against the current owner after acquiring wallet account locks.
 
 ## API and user experience
 
@@ -44,7 +45,8 @@ The current-owner snapshot is checked before administrator approval and again be
 
 - MySQL integration coverage must test empty-wallet release, refusal for funded/held/in-flight wallets, rejection of self-approval, a distinct administrator approval, target-only confirmation/decline, stale-owner snapshot checks, automatic beneficiary invalidation, new-owner reapproval, and append-only trigger enforcement.
 - REST and tRPC tests must prove that actor/target identity is scoped to the verified session and that customers cannot invoke administrator recovery operations.
-- CI must pass the migration, typecheck, full MySQL/Vitest suite, production build, Docker Compose validation and application container build before this ADR is considered verified.
+- CI must pass the migration, privileged trigger bootstrap, typecheck, full MySQL/Vitest suite, production build, Docker Compose validation and application container build before this ADR is considered verified.
+- Migrations and trigger installation use a privileged one-shot database identity; the running application and test suite use the restricted application identity. Production migration credentials must be managed separately from runtime secrets.
 
 ## Security limitations
 
