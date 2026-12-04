@@ -77,7 +77,7 @@ The customer transfer-create response is also privacy-limited: it does not retur
 
 The customer router rejects anonymous sessions, cron identities and administrator identities before calling wallet services. It does not accept `userId`, `principalId` or `ownerUserId` from request bodies. Customer transfer identity is constructed from the authenticated database user returned by the canonical session validator. Unknown and non-owned wallet reads use the same 404 response.
 
-Beneficiary IDs are internal wallet handles; registering a handle does not independently verify the real-world recipient identity. Beneficiary identity verification, change/removal audit and transfer limits remain pending. These endpoints are still an educational internal-wallet simulation, not a real-money payment API.
+Beneficiary IDs are internal wallet handles. Adding another customer's wallet creates a PENDING request bound to the wallet's current owner; only that current owner can approve or reject it. Transfers require ACTIVE consent and revalidate both source ownership and beneficiary ownership after locking both wallet accounts. A wallet ownership release or recovery invalidates every pending/active beneficiary consent for that wallet, requiring a fresh request and approval. These controls are still an educational internal-wallet simulation, not a real-money payment API.
 
 ## tRPC procedures
 
@@ -115,6 +115,12 @@ All canonical `ledger.*`, `risk.*` and `operations.*` procedures require an auth
 | `operations.outboundWebhookDeliveries` | query | none | Lists signed outbound webhook delivery metadata without exposing event payloads, target URLs or signing secrets |
 | `operations.retryOutboundWebhookDeadLetter` | mutation | `{ deliveryId, note }` | Requeues one dead-letter signed webhook delivery and writes an administrator audit event atomically |
 | `operations.auditEvents` | query | none | Lists append-only administrator payment-operations audit events |
+| `administration.walletOwnership.assign` | mutation | `{ userId, walletId, reason? }` | Assigns an unassigned wallet and writes an immutable ownership event |
+| `administration.walletOwnership.recoveryRequests` | query | none | Lists maker-checker wallet recovery cases |
+| `administration.walletOwnership.requestRecovery` | mutation | `{ walletId, targetUserId, reason }` | Opens a recovery case with an ownership-history snapshot |
+| `administration.walletOwnership.approveRecovery` | mutation | `{ requestId }` | Requires a different administrator from the requester; moves the case to customer confirmation |
+| `administration.walletOwnership.rejectRecovery` | mutation | `{ requestId, reason }` | Rejects a pending case with an auditable reason |
+| `administration.walletOwnership.events` | query | `{ walletId?, limit? }` | Lists immutable ownership events |
 
 ## Customer wallet procedures (tRPC)
 
@@ -126,13 +132,21 @@ Customer procedures require the canonical authenticated session. The customer ID
 | `wallet.transfers` | query | none | Lists transfers where the current user owns the source or destination wallet |
 | `wallet.balance` | query | `{ walletId }` | Reads a wallet only after checking ownership |
 | `wallet.statement` | query | `{ walletId }` | Reads statement lines only after checking ownership |
-| `wallet.beneficiaries` | query | none | Lists the current user's registered internal-wallet beneficiaries |
-| `wallet.addBeneficiary` | mutation | `{ walletId, alias }` | Registers an active internal wallet as a beneficiary; duplicate registration is idempotent |
-| `wallet.transfer` | mutation | `{ idempotencyKey, sourceWalletId, destinationWalletId, amount, reason? }` | Creates a transfer only when the caller owns the source and has registered the destination as a beneficiary |
+| `wallet.beneficiaries` | query | none | Lists the current user's beneficiaries, including PENDING/ACTIVE/REJECTED consent state |
+| `wallet.addBeneficiary` | mutation | `{ walletId, alias }` | Creates or refreshes a PENDING request for an active wallet owned by another customer |
+| `wallet.beneficiaryRequests` | query | none | Lists pending requests addressed to the signed-in wallet owner |
+| `wallet.approveBeneficiaryRequest` | mutation | `{ requestId }` | Allows only the current wallet owner to grant consent |
+| `wallet.rejectBeneficiaryRequest` | mutation | `{ requestId }` | Allows only the current wallet owner to reject consent |
+| `wallet.ownershipRecoveryRequests` | query | none | Lists wallet recovery offers requiring this customer’s confirmation |
+| `wallet.ownershipHistory` | query | none | Lists ownership events involving this customer |
+| `wallet.confirmOwnershipRecovery` | mutation | `{ requestId }` | Confirms a maker-checker-approved recovery after wallet/hold/transfer checks |
+| `wallet.declineOwnershipRecovery` | mutation | `{ requestId, reason }` | Declines a recovery offer with a reason |
+| `wallet.releaseOwnership` | mutation | `{ walletId, reason }` | Releases only an active, zero-balance wallet with no active holds or in-flight transfers |
+| `wallet.transfer` | mutation | `{ idempotencyKey, sourceWalletId, destinationWalletId, amount, reason? }` | Creates a transfer only when caller owns the source and holds ACTIVE recipient consent |
 
-Wallet ownership is write-once in the application layer: there is no customer-facing ownership reassignment or deletion operation. Unknown and non-owned wallet reads return the same not-found result. A customer cannot register their own wallet as a beneficiary. Beneficiary registration is an explicit customer action; internal destination IDs are treated as recipient handles, not as proof of recipient identity verification.
+Wallet ownership changes are recorded in `wallet_ownership_events`. Events are protected by MySQL BEFORE UPDATE/DELETE triggers. Initial assignment requires an administrator; recovery requires a maker-checker pair, a current ownership-history snapshot, target-customer confirmation, and no active holds or in-flight transfers. The snapshot also rejects stale A→B→A transitions. A customer may release only a zero-balance wallet with no active holds or in-flight transfers. Every release/recovery invalidates old beneficiary consent.
 
-The separate `administration.walletOwnership.assign` mutation requires the administrator role and explicitly assigns an existing wallet to an existing user. It never auto-assigns demo wallets. Operator-only ledger, risk and operations procedures remain administrator-only.
+Migrations `0011_beneficiary_recipient_consent.sql` and `0012_wallet_ownership_recovery_audit.sql` are append-only additions after main's existing `0010_signed_webhook_outbox.sql`; earlier main migration identities remain unchanged. The migration service uses a privileged identity to apply DDL and install audit triggers, then restricts the runtime DB account to CRUD. Operator-only ledger, risk and operations procedures remain administrator-only.
 
 **Frontend scope limitation:** core customer workflows in the separate Next.js portal now use the canonical customer REST API. Disputes, profile/security and operations screens remain prototypes; the canonical operator console uses the administrator tRPC API.
 
