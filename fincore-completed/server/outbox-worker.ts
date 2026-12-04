@@ -49,14 +49,25 @@ async function getPool(): Promise<Pool> {
   return pool;
 }
 
-export async function dispatchOutboxBatch(limit = 50, includeSignedWebhookDeliveries = false): Promise<number> {
+export async function dispatchOutboxBatch(
+  limit = 50,
+  includeSignedWebhookDeliveries = false,
+  onlyIds?: number[],
+): Promise<number> {
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+  const scopedIds = onlyIds?.map((id) => {
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error("Outbox event IDs must be positive safe integers");
+    return id;
+  });
+  if (scopedIds && scopedIds.length === 0) return 0;
+  const idFilter = scopedIds ? ` AND id IN (${scopedIds.map(() => "?").join(",")})` : "";
   const pool = await getPool();
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
     const events = await query<OutboxEventRow>(connection,
-      "SELECT id, type, aggregate_id, payload FROM outbox_events WHERE published_at IS NULL ORDER BY id ASC LIMIT ? FOR UPDATE SKIP LOCKED",
-      [Math.max(1, Math.min(200, Math.floor(limit)))]);
+      `SELECT id, type, aggregate_id, payload FROM outbox_events WHERE published_at IS NULL${idFilter} ORDER BY id ASC LIMIT ? FOR UPDATE SKIP LOCKED`,
+      [...(scopedIds ?? []), safeLimit]);
     for (const event of events) {
       await execute(connection,
         "INSERT INTO outbox_deliveries (outbox_event_id, event_type, aggregate_id, payload, status, attempt_count, available_at, created_at) VALUES (?, ?, ?, ?, 'PENDING', 0, NOW(), NOW()) ON DUPLICATE KEY UPDATE outbox_event_id = VALUES(outbox_event_id)",
