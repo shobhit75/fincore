@@ -39,6 +39,7 @@ For a local Node development session:
 cd fincore-completed
 corepack enable
 pnpm install --frozen-lockfile
+docker compose up -d db
 pnpm db:migrate
 pnpm check
 pnpm test
