@@ -63,23 +63,23 @@ ledgerRestRouter.use((request, response, next) => {
     });
 });
 
-ledgerRestRouter.get("/v1/ledger/wallets/:walletId/balance", endpoint(async (request) =>
+ledgerRestRouter.get("/ledger/wallets/:walletId/balance", endpoint(async (request) =>
   persistentLedger.getWalletBalance(request.params.walletId),
 ));
 
-ledgerRestRouter.get("/v1/ledger/wallets/:walletId/statement", endpoint(async (request) =>
+ledgerRestRouter.get("/ledger/wallets/:walletId/statement", endpoint(async (request) =>
   persistentLedger.getStatement(request.params.walletId),
 ));
 
-ledgerRestRouter.get("/v1/ledger/transfers", endpoint(async () =>
+ledgerRestRouter.get("/ledger/transfers", endpoint(async () =>
   persistentLedger.listTransfers(),
 ));
 
-ledgerRestRouter.get("/v1/ledger/transfers/:id", endpoint(async (request) =>
+ledgerRestRouter.get("/ledger/transfers/:id", endpoint(async (request) =>
   persistentLedger.getTransfer(request.params.id),
 ));
 
-ledgerRestRouter.post("/v1/ledger/transfers", endpoint(async (request, response) => {
+ledgerRestRouter.post("/ledger/transfers", endpoint(async (request, response) => {
   const body = transferSchema.parse(request.body);
   const idempotencyKey = request.header("Idempotency-Key");
   if (!idempotencyKey) throw new LedgerError("VALIDATION", "Idempotency-Key header is required");
@@ -91,28 +91,28 @@ ledgerRestRouter.post("/v1/ledger/transfers", endpoint(async (request, response)
   });
 }, 201));
 
-ledgerRestRouter.post("/v1/ledger/transfers/:id/reversals", endpoint(async (request) => {
+ledgerRestRouter.post("/ledger/transfers/:id/reversals", endpoint(async (request) => {
   const body = reversalSchema.parse(request.body);
   return persistentLedger.reverseTransfer(request.params.id, body.reason);
 }, 201));
 
-ledgerRestRouter.get("/v1/ledger/holds", endpoint(async () =>
+ledgerRestRouter.get("/ledger/holds", endpoint(async () =>
   persistentLedger.listHolds(),
 ));
 
-ledgerRestRouter.post("/v1/ledger/wallets/:walletId/holds", endpoint(async (request) => {
+ledgerRestRouter.post("/ledger/wallets/:walletId/holds", endpoint(async (request) => {
   const body = holdSchema.parse(request.body);
   return persistentLedger.createHold(request.params.walletId, body.amount, body.reason);
 }, 201));
 
-ledgerRestRouter.delete("/v1/ledger/holds/:id", endpoint(async (request) =>
+ledgerRestRouter.delete("/ledger/holds/:id", endpoint(async (request) =>
   persistentLedger.releaseHold(request.params.id),
 ));
 
-ledgerRestRouter.get("/v1/risk/assessments", endpoint(async () =>
+ledgerRestRouter.get("/risk/assessments", endpoint(async () =>
   persistentLedger.listRiskAssessments(100),
 ));
 
-ledgerRestRouter.get("/v1/operations/snapshot", endpoint(async () =>
+ledgerRestRouter.get("/operations/snapshot", endpoint(async () =>
   persistentLedger.getOperationsSnapshot(),
 ));
