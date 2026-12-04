@@ -10,6 +10,8 @@ import {
   getCustomerAuthSessions,
   getCustomerBeneficiaries,
   getCustomerBeneficiaryRequests,
+  getCustomerOwnershipHistory,
+  getCustomerOwnershipRecoveryRequests,
   getCustomerStatement,
   revokeCustomerAuthSession,
   revokeOtherCustomerAuthSessions,
@@ -17,6 +19,9 @@ import {
   getCustomerTransfers,
   getCustomerWallets,
   rejectCustomerBeneficiaryRequest,
+  confirmCustomerOwnershipRecovery,
+  declineCustomerOwnershipRecovery,
+  releaseCustomerWalletOwnership,
 } from "@/lib/fincore-api";
 import type {
   CustomerAuthSession,
@@ -170,13 +175,187 @@ export function CustomerDashboard() {
 }
 
 export function CustomerWalletsPage() {
+  const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["fincore", "customer-wallets"], queryFn: getCustomerWallets, retry: false });
+  const recoveryQuery = useQuery({
+    queryKey: ["fincore", "customer-wallet-ownership-recovery"],
+    queryFn: getCustomerOwnershipRecoveryRequests,
+    retry: false,
+  });
+  const historyQuery = useQuery({
+    queryKey: ["fincore", "customer-wallet-ownership-history"],
+    queryFn: getCustomerOwnershipHistory,
+    retry: false,
+  });
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [declineReasons, setDeclineReasons] = useState<Record<string, string>>({});
+  const [releaseWalletId, setReleaseWalletId] = useState<string | null>(null);
+  const [releaseReason, setReleaseReason] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const refreshOwnershipData = async () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-wallets"] }),
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-wallet-ownership-recovery"] }),
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-wallet-ownership-history"] }),
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiaries"] }),
+    queryClient.invalidateQueries({ queryKey: ["fincore", "customer-beneficiary-requests"] }),
+  ]);
+
+  const confirmRecovery = async (requestId: string) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setPendingAction(requestId);
+    try {
+      await confirmCustomerOwnershipRecovery(requestId);
+      await refreshOwnershipData();
+      setActionSuccess("Wallet ownership confirmed. Previous beneficiary approvals have been invalidated; senders must request your approval again.");
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Wallet recovery could not be confirmed");
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  const declineRecovery = async (requestId: string) => {
+    const reason = declineReasons[requestId]?.trim() ?? "";
+    if (reason.length < 3 || reason.length > 255) {
+      setActionError("Enter a decline reason between 3 and 255 characters.");
+      return;
+    }
+    setActionError(null);
+    setActionSuccess(null);
+    setPendingAction(requestId);
+    try {
+      await declineCustomerOwnershipRecovery(requestId, reason);
+      await refreshOwnershipData();
+      setDeclineReasons((current) => ({ ...current, [requestId]: "" }));
+      setActionSuccess("Wallet recovery request declined. No ownership change was made.");
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Wallet recovery could not be declined");
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  const releaseOwnership = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!releaseWalletId) return;
+    const reason = releaseReason.trim();
+    if (reason.length < 3 || reason.length > 255) {
+      setActionError("Enter a release reason between 3 and 255 characters.");
+      return;
+    }
+    setActionError(null);
+    setActionSuccess(null);
+    setPendingAction(releaseWalletId);
+    try {
+      await releaseCustomerWalletOwnership(releaseWalletId, reason);
+      await refreshOwnershipData();
+      setActionSuccess("Wallet ownership released. Its previous beneficiary approvals were invalidated.");
+      setReleaseWalletId(null);
+      setReleaseReason("");
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Wallet ownership could not be released");
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
   return (
     <div className="animate-in">
-      <PageHeading title="Wallets" eyebrow="Money spaces" description="Only wallets assigned to your verified customer identity are shown." />
-      {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
-        query.data.length ? <div className="grid gap-4 lg:grid-cols-2">{query.data.map((wallet) => <WalletCard key={wallet.walletId} wallet={wallet} />)}</div> :
-        <EmptyState title="No wallets yet" detail="Ask an operations administrator to provision a wallet for this customer." />}
+      <PageHeading title="Wallets" eyebrow="Money spaces" description="Only wallets assigned to your verified customer identity are shown. Ownership recovery requires your confirmation; voluntary release is allowed only when the wallet is empty and has no active holds or in-flight transfers." />
+      {actionError && <p role="alert" className="mb-4 rounded-xl border border-[#f0c9c4] bg-white p-3 text-xs text-[#a33f36]">{actionError}</p>}
+      {actionSuccess && <div className="mb-4"><SuccessNote>{actionSuccess}</SuccessNote></div>}
+
+      <section className="mb-8">
+        <div className="mb-4">
+          <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Your current wallets</p>
+          <h2 className="mt-1 text-xl font-semibold text-ink">Wallet ownership</h2>
+        </div>
+        {query.isPending ? <LoadingState /> : query.isError ? <ApiError message={query.error.message} retry={() => { void query.refetch(); }} /> :
+          query.data.length ? <div className="grid gap-4 lg:grid-cols-2">{query.data.map((wallet) => (
+            <div key={wallet.walletId} className="space-y-3">
+              <WalletCard wallet={wallet} />
+              <div className="flex justify-end">
+                <Button type="button" size="sm" variant="secondary" disabled={pendingAction !== null} onClick={() => {
+                  setActionError(null);
+                  setReleaseWalletId((current) => current === wallet.walletId ? null : wallet.walletId);
+                  setReleaseReason("");
+                }}>
+                  {releaseWalletId === wallet.walletId ? "Cancel release" : "Release ownership"}
+                </Button>
+              </div>
+              {releaseWalletId === wallet.walletId && (
+                <form onSubmit={releaseOwnership} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+                  <h3 className="text-sm font-semibold text-ink">Release {wallet.walletId}</h3>
+                  <p className="mt-1 text-xs leading-5 text-[#71808c]">The server will refuse release unless the ledger balance is zero, no active holds remain, and no transfer is in flight. This does not delete the wallet or its ledger history.</p>
+                  <label className="mt-3 block text-xs font-semibold text-ink">Reason
+                    <textarea value={releaseReason} onChange={(event) => setReleaseReason(event.target.value)} minLength={3} maxLength={255} required rows={2} className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" placeholder="Closing an unused wallet" />
+                  </label>
+                  <div className="mt-3 flex justify-end">
+                    <Button type="submit" size="sm" variant="danger" disabled={pendingAction !== null || releaseReason.trim().length < 3}>
+                      {pendingAction === wallet.walletId ? "Releasing..." : "Confirm release"}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ))}</div> : <EmptyState title="No wallets yet" detail="Ask an operations administrator to provision a wallet for this customer." />}
+      </section>
+
+      <section className="mb-8">
+        <div className="mb-4">
+          <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Account recovery</p>
+          <h2 className="mt-1 text-xl font-semibold text-ink">Confirm wallet ownership</h2>
+          <p className="mt-1 text-xs leading-5 text-[#71808c]">A recovery is reviewed by a second administrator. The proposed new owner must then confirm it from this authenticated customer account.</p>
+        </div>
+        {recoveryQuery.isPending ? <LoadingState /> : recoveryQuery.isError ? <ApiError message={recoveryQuery.error.message} retry={() => { void recoveryQuery.refetch(); }} /> :
+          recoveryQuery.data.length ? <div className="space-y-3">{recoveryQuery.data.map((request) => (
+            <article key={request.requestId} className="rounded-2xl border border-[#dfe1da] bg-white p-4 shadow-soft">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono-ui text-sm font-semibold text-ink">{request.walletId}</p>
+                  <p className="mt-1 text-xs text-[#71808c]">Previous owner: {request.previousOwnerName} · Requested by {request.requestedByAdminName}</p>
+                  <p className="mt-2 text-xs leading-5 text-[#52616a]">{request.reason}</p>
+                  <p className="mt-1 text-[10px] text-[#89949b]">Created {formatCustomerDate(request.createdAt)}{request.approvedAt ? " · Approved " + formatCustomerDate(request.approvedAt) : ""}</p>
+                </div>
+                <StatusBadge status="PENDING_CONFIRMATION" label="Awaiting your confirmation" />
+              </div>
+              <label className="mt-4 block text-xs font-semibold text-ink">Decline reason (only required when declining)
+                <input value={declineReasons[request.requestId] ?? ""} onChange={(event) => setDeclineReasons((current) => ({ ...current, [request.requestId]: event.target.value }))} maxLength={255} className="mt-2 w-full rounded-xl border border-[#d7dad3] bg-white p-3 text-sm outline-none focus:border-ink" placeholder="I did not request this wallet" />
+              </label>
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                <Button type="button" size="sm" variant="danger" disabled={pendingAction !== null || (declineReasons[request.requestId]?.trim().length ?? 0) < 3} onClick={() => { void declineRecovery(request.requestId); }}>
+                  {pendingAction === request.requestId ? "Saving..." : "Decline recovery"}
+                </Button>
+                <Button type="button" size="sm" variant="lime" disabled={pendingAction !== null} onClick={() => { void confirmRecovery(request.requestId); }}>
+                  {pendingAction === request.requestId ? "Confirming..." : "Confirm ownership"}
+                </Button>
+              </div>
+            </article>
+          ))}</div> : <EmptyState title="No recovery requests" detail="If operations initiates a reviewed recovery for one of your wallets, the confirmation will appear here." />}
+      </section>
+
+      <section>
+        <div className="mb-4">
+          <p className="font-mono-ui text-[10px] font-bold uppercase tracking-[0.14em] text-[#7d8a92]">Immutable ownership log</p>
+          <h2 className="mt-1 text-xl font-semibold text-ink">Ownership history</h2>
+        </div>
+        {historyQuery.isPending ? <LoadingState /> : historyQuery.isError ? <ApiError message={historyQuery.error.message} retry={() => { void historyQuery.refetch(); }} /> :
+          historyQuery.data.length ? <div className="overflow-hidden rounded-2xl border border-[#dfe1da] bg-white shadow-soft">
+            {historyQuery.data.map((event) => (
+              <div key={event.eventId} className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eef0ea] p-4 last:border-0">
+                <div>
+                  <p className="text-sm font-semibold text-ink">{event.eventType.replaceAll("_", " ")}</p>
+                  <p className="font-mono-ui mt-1 text-[10px] text-[#89949b]">{event.walletId} · {formatCustomerDate(event.createdAt)}</p>
+                  <p className="mt-1 text-xs text-[#71808c]">{event.reason}</p>
+                </div>
+                <StatusBadge status={event.eventType} />
+              </div>
+            ))}
+          </div> : <EmptyState title="No ownership changes recorded" detail="Initial assignment, release and recovery actions will appear here as immutable audit events." />}
+      </section>
     </div>
   );
 }
