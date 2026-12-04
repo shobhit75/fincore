@@ -46,10 +46,13 @@ async function main(): Promise<void> {
   requireE2eDatabase();
   const pool = await getSqlPool();
   if (!pool) throw new Error("DATABASE_URL did not create a MySQL pool");
+  console.log("[e2e-seed] Runtime MySQL pool created.");
 
   // Initialize the canonical system/demo ledger accounts before provisioning
   // isolated customer wallets. The seed DB is disposable and never reused.
+  console.log("[e2e-seed] Initializing canonical ledger accounts.");
   await persistentLedger.listWalletsForUser(-987654321);
+  console.log("[e2e-seed] Canonical ledger accounts initialized.");
 
   const suffix = randomUUID().replaceAll("-", "").slice(0, 20);
   const customerOpenId = `playwright-customer-${suffix}`;
@@ -60,10 +63,12 @@ async function main(): Promise<void> {
   const customerName = "Playwright E2E Customer";
   const recipientName = "Playwright E2E Recipient";
 
+  console.log("[e2e-seed] Creating disposable admin and customer identities.");
   const adminId = await createUser(adminOpenId, "Playwright E2E Administrator", "admin", `admin-${suffix}@example.test`);
   const customerId = await createUser(customerOpenId, customerName, "user", `customer-${suffix}@example.test`);
   const recipientId = await createUser(recipientOpenId, recipientName, "user", `recipient-${suffix}@example.test`);
 
+  console.log("[e2e-seed] Creating disposable source and recipient wallet accounts.");
   const setup = await pool.getConnection();
   try {
     await setup.beginTransaction();
@@ -83,9 +88,11 @@ async function main(): Promise<void> {
   }
 
   // Use the exact production provisioning and audit path, not direct owner writes.
+  console.log("[e2e-seed] Provisioning wallet ownership and immutable audit events.");
   await persistentLedger.assignWalletOwner(adminId, customerId, sourceWalletId, "Disposable Playwright source wallet");
   await persistentLedger.assignWalletOwner(adminId, recipientId, destinationWalletId, "Disposable Playwright recipient wallet");
 
+  console.log("[e2e-seed] Posting balanced opening funds.");
   const seedConnection = await pool.getConnection();
   try {
     await seedConnection.beginTransaction();
@@ -119,6 +126,7 @@ async function main(): Promise<void> {
   }
 
   // Tokens are signed and persisted by the same SDK/database path as OAuth login.
+  console.log("[e2e-seed] Issuing three database-backed signed sessions.");
   const customerSessionToken = await sdk.createPersistentSessionToken(customerOpenId, customerId, {
     name: customerName,
     expiresInMs: 60 * 60 * 1000,
@@ -145,6 +153,7 @@ async function main(): Promise<void> {
     expectedEndingBalance: "87.66",
   };
   await writeFile(process.env.FINCORE_E2E_STATE_FILE!, JSON.stringify(state), { mode: 0o600 });
+  console.log("[e2e-seed] State saved outside the repository.");
   console.log("Seeded disposable MySQL users, audited wallets, balanced opening funds and persistent browser sessions.");
 }
 
