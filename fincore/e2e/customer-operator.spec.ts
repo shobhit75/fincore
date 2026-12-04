@@ -1,0 +1,176 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { createTRPCProxyClient, httpBatchLink } from "@trpc/client";
+import superjson from "superjson";
+
+const PORTAL_ORIGIN = "http://localhost:3000";
+const API_ORIGIN = "http://localhost:3001";
+const OAUTH_ORIGIN = "http://localhost:3010";
+
+type TestIdentity = "customer" | "recipient" | "operator";
+
+async function setIdentity(context: BrowserContext, identity: TestIdentity) {
+  await context.addCookies([{
+    name: "e2e_identity",
+    value: identity,
+    domain: "localhost",
+    path: "/",
+    sameSite: "Lax",
+    secure: false,
+    httpOnly: false,
+  }]);
+}
+
+async function loginThroughPortal(context: BrowserContext, identity: Exclude<TestIdentity, "operator">): Promise<Page> {
+  await setIdentity(context, identity);
+  const page = await context.newPage();
+  await page.goto("/auth/login");
+  await expect(page.getByRole("heading", { name: "Sign in securely." })).toBeVisible();
+  await page.getByRole("button", { name: /Continue with FinCore identity/ }).click();
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 45_000 });
+  await expect(page.getByRole("heading", { name: "Your wallet, in plain sight." })).toBeVisible();
+  return page;
+}
+
+async function loginOperatorDirectly(context: BrowserContext): Promise<Page> {
+  await setIdentity(context, "operator");
+  const page = await context.newPage();
+  const nonce = randomUUID();
+  await context.addCookies([{
+    name: "__Host-oauth_state",
+    value: nonce,
+    url: API_ORIGIN,
+    path: "/",
+    secure: true,
+    sameSite: "None",
+    httpOnly: false,
+  }]);
+
+  const state = Buffer.from(JSON.stringify({
+    redirectUri: `${API_ORIGIN}/api/oauth/callback`,
+    nonce,
+  })).toString("base64");
+  const authorization = new URL("/app-auth", OAUTH_ORIGIN);
+  authorization.searchParams.set("appId", "fincore-e2e");
+  authorization.searchParams.set("redirectUri", `${API_ORIGIN}/api/oauth/callback`);
+  authorization.searchParams.set("state", state);
+  authorization.searchParams.set("responseType", "code");
+
+  // The canonical operator app has no separate customer-style login screen.
+  // This uses the same OAuth authorization-code callback and cookie issuance.
+  await page.goto(authorization.toString());
+  await expect(page.getByText("Operations admin", { exact: true })).toBeVisible({ timeout: 45_000 });
+  return page;
+}
+
+async function getCustomerId(context: BrowserContext): Promise<number> {
+  const response = await context.request.get(`${PORTAL_ORIGIN}/api/v1/customer/me`);
+  expect(response.ok()).toBeTruthy();
+  const body = await response.json() as { data: { id: string } };
+  const userId = Number(body.data.id);
+  expect(Number.isSafeInteger(userId)).toBeTruthy();
+  expect(userId).toBeGreaterThan(0);
+  return userId;
+}
+
+function getTrpcClient(context: BrowserContext) {
+  return createTRPCProxyClient<any>({
+    links: [
+      httpBatchLink({
+        url: `${API_ORIGIN}/api/trpc`,
+        transformer: superjson,
+        headers: async () => {
+          const cookies = await context.cookies(API_ORIGIN);
+          return {
+            cookie: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; "),
+          };
+        },
+      }),
+    ],
+  });
+}
+
+test("customer login, recipient-approved transfer, statement and operator reversal", async ({ browser }: { browser: Browser }) => {
+  test.setTimeout(150_000);
+
+  const customerContext = await browser.newContext();
+  const recipientContext = await browser.newContext();
+  const operatorContext = await browser.newContext();
+
+  try {
+    const customerPage = await loginThroughPortal(customerContext, "customer");
+    const recipientPage = await loginThroughPortal(recipientContext, "recipient");
+    const operatorPage = await loginOperatorDirectly(operatorContext);
+
+    // Initial customer reads trigger the canonical ledger's idempotent demo-account
+    // initialization. Provisioning itself is always performed by the admin-only
+    // ownership procedure, never by direct SQL writes from the browser test.
+    await expect(customerPage.getByText(/No wallets assigned/)).toBeVisible();
+    await expect(recipientPage.getByText(/No wallets assigned/)).toBeVisible();
+
+    const [customerId, recipientId] = await Promise.all([
+      getCustomerId(customerContext),
+      getCustomerId(recipientContext),
+    ]);
+    const operatorTrpc = getTrpcClient(operatorContext);
+    await operatorTrpc.administration.walletOwnership.assign.mutate({
+      userId: customerId,
+      walletId: "wlt_anna",
+      reason: "Playwright E2E customer wallet provisioning",
+    });
+    await operatorTrpc.administration.walletOwnership.assign.mutate({
+      userId: recipientId,
+      walletId: "wlt_rohan",
+      reason: "Playwright E2E recipient wallet provisioning",
+    });
+
+    // A valid customer session must not be accepted by administrator procedures.
+    const customerTrpc = getTrpcClient(customerContext);
+    await expect(customerTrpc.operations.snapshot.query()).rejects.toThrow(/required permission/i);
+
+    await customerPage.goto("/beneficiaries");
+    await customerPage.getByLabel("Internal wallet ID").fill("wlt_rohan");
+    await customerPage.getByLabel("Alias").fill("E2E recipient");
+    await customerPage.getByRole("button", { name: /Request approval/ }).click();
+    await expect(customerPage.getByText(/Approval request submitted/)).toBeVisible();
+
+    await recipientPage.goto("/beneficiaries");
+    await expect(recipientPage.getByRole("heading", { name: "Incoming approval requests" })).toBeVisible();
+    await expect(recipientPage.getByText(/E2E Customer requested access as a beneficiary/)).toBeVisible();
+    await recipientPage.getByRole("button", { name: "Approve request" }).click();
+    await expect(recipientPage.getByText("E2E recipient", { exact: true })).toBeVisible();
+
+    await customerPage.goto("/transfers/new");
+    await expect(customerPage.getByRole("heading", { name: "New transfer" })).toBeVisible();
+    await customerPage.getByLabel("Amount (INR)").fill("125.50");
+    await customerPage.getByLabel("Note (optional)").fill("Playwright E2E internal transfer");
+    await customerPage.getByRole("button", { name: /Review transfer/ }).click();
+    await expect(customerPage.getByText("Review before sending")).toBeVisible();
+    await customerPage.getByRole("button", { name: /Confirm transfer/ }).click();
+    await expect(customerPage.getByRole("heading", { name: "Transfer request recorded." })).toBeVisible();
+
+    const reference = (await customerPage.locator("text=Reference").locator("..").innerText())
+      .replace(/^Reference\s*/i, "")
+      .trim();
+    expect(reference).toMatch(/^trf_[a-f0-9]+$/i);
+
+    await customerPage.goto("/statements");
+    await expect(customerPage.getByRole("heading", { name: "Statements" })).toBeVisible();
+    await expect(customerPage.getByText(reference, { exact: true })).toBeVisible();
+
+    await operatorPage.getByRole("button", { name: "Transfers", exact: true }).click();
+    const transferRow = operatorPage.getByRole("row").filter({ hasText: reference });
+    await expect(transferRow).toBeVisible();
+    await transferRow.click();
+    await expect(operatorPage.getByText("Protected transfer", { exact: true })).toBeVisible();
+    await operatorPage.getByRole("button", { name: /Request reversal/ }).click();
+    await expect(operatorPage.getByText("Reversal recorded", { exact: false })).toBeVisible();
+    await expect(operatorPage.getByText("Reversed", { exact: true })).toBeVisible();
+  } finally {
+    await Promise.all([
+      customerContext.close(),
+      recipientContext.close(),
+      operatorContext.close(),
+    ]);
+  }
+});
