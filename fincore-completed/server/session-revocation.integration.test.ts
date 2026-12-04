@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Request } from "express";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   createAuthSession,
   getSqlPool,
@@ -22,6 +22,12 @@ function requestFor(token: string): Request {
 }
 
 describe("persistent session revocation", () => {
+  afterEach(async () => {
+    if (!userId) return;
+    const pool = await getSqlPool();
+    if (pool) await pool.execute("DELETE FROM auth_sessions WHERE user_id = ?", [userId]);
+  });
+
   beforeAll(async () => {
     process.env.MANUS_PROJECT_ID = "fincore-session-test";
     process.env.MANUS_JWT_SECRET = "fincore-session-tests-use-a-long-random-secret";
