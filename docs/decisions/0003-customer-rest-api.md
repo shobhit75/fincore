@@ -22,6 +22,7 @@ Project 02 explicitly requires Node/Express REST APIs and customer/resource-leve
 ## Routes
 
 - `GET /api/v1/customer/wallets`
+- `GET /api/v1/customer/transfers`
 - `GET /api/v1/customer/wallets/{walletId}/balance`
 - `GET /api/v1/customer/wallets/{walletId}/statement`
 - `GET /api/v1/customer/beneficiaries`
@@ -30,7 +31,7 @@ Project 02 explicitly requires Node/Express REST APIs and customer/resource-leve
 
 ## Verification
 
-Route-level tests cover customer context propagation, ignoring client-supplied principal fields, required idempotency header, anonymous denial, administrator denial and cron denial. Typecheck, migrations, the full Vitest suite, production build and container build are required before this PR can be marked ready.
+Route-level tests cover customer context propagation, customer transfer history, ignoring client-supplied principal fields, required idempotency header, anonymous denial, administrator denial and cron denial. Typecheck, migrations, the full Vitest suite, production build and container build are required before this PR can be marked ready.
 
 ## Consequences and open work
 
