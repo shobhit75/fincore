@@ -16,6 +16,7 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership recovery and immutab
     const sourceWalletId = `test_recovery_src_${suffix}`;
     const releasableWalletId = `test_recovery_release_${suffix}`;
     const forcedWalletId = `test_recovery_forced_${suffix}`;
+    const staleWalletId = `test_recovery_stale_${suffix}`;
     const openIds = {
       oldOwner: `recovery-old-${suffix}`,
       sender: `recovery-sender-${suffix}`,
@@ -88,6 +89,7 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership recovery and immutab
     await persistentLedger.assignWalletOwner(adminMakerId, oldOwnerId, releasableWalletId, "Initial wallet setup");
     await persistentLedger.assignWalletOwner(adminMakerId, oldOwnerId, forcedWalletId, "Initial wallet setup");
     await persistentLedger.assignWalletOwner(adminMakerId, senderId, sourceWalletId, "Initial wallet setup");
+    await persistentLedger.assignWalletOwner(adminMakerId, oldOwnerId, staleWalletId, "Initial wallet setup");
 
     // An existing active beneficiary is deliberately established before the
     // wallet is released/recovered, so the test can prove that old consent dies.
@@ -166,6 +168,56 @@ describe.skipIf(!databaseAvailable)("MySQL wallet ownership recovery and immutab
       .rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(persistentLedger.getWalletBalanceForUser(forcedNewOwnerId, forcedWalletId))
       .resolves.toMatchObject({ walletId: forcedWalletId });
+
+    // A->B->A must not pass the old owner-ID-only snapshot check. Even
+    // though the current owner ends up back at A, the intervening immutable
+    // ownership events advance the snapshot version and invalidate the request.
+    const staleRequest = await persistentLedger.requestWalletOwnershipRecovery(
+      adminMakerId, staleWalletId, newOwnerId, "Test ABA recovery protection",
+    );
+    const staleConnection = await pool.getConnection();
+    try {
+      await staleConnection.beginTransaction();
+      await staleConnection.query(
+        "SELECT id FROM ledger_accounts WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [staleWalletId],
+      );
+      const [ownerRows] = await staleConnection.query<(RowDataPacket & { user_id: number })[]>(
+        "SELECT user_id FROM wallet_owners WHERE wallet_id = ? LIMIT 1 FOR UPDATE",
+        [staleWalletId],
+      );
+      const originalOwner = Number(ownerRows[0]?.user_id);
+      expect(originalOwner).toBe(oldOwnerId);
+      await staleConnection.execute(
+        "UPDATE wallet_owners SET user_id = ?, created_at = NOW() WHERE wallet_id = ?",
+        [newOwnerId, staleWalletId],
+      );
+      await staleConnection.execute(
+        "INSERT INTO wallet_ownership_events (wallet_id, previous_owner_user_id, new_owner_user_id, actor_user_id, event_type, recovery_request_id, reason, created_at) VALUES (?, ?, ?, ?, 'RECOVERED', NULL, 'Simulated ownership transition A to B', NOW())",
+        [staleWalletId, oldOwnerId, newOwnerId, adminCheckerId],
+      );
+      await staleConnection.execute(
+        "UPDATE wallet_owners SET user_id = ?, created_at = NOW() WHERE wallet_id = ?",
+        [oldOwnerId, staleWalletId],
+      );
+      await staleConnection.execute(
+        "INSERT INTO wallet_ownership_events (wallet_id, previous_owner_user_id, new_owner_user_id, actor_user_id, event_type, recovery_request_id, reason, created_at) VALUES (?, ?, ?, ?, 'RECOVERED', NULL, 'Simulated ownership transition B to A', NOW())",
+        [staleWalletId, newOwnerId, oldOwnerId, adminCheckerId],
+      );
+      await staleConnection.commit();
+    } catch (error) {
+      await staleConnection.rollback();
+      throw error;
+    } finally {
+      staleConnection.release();
+    }
+    await expect(persistentLedger.getWalletBalanceForUser(oldOwnerId, staleWalletId))
+      .resolves.toMatchObject({ walletId: staleWalletId });
+    await expect(persistentLedger.approveWalletOwnershipRecovery(adminCheckerId, Number(staleRequest.requestId)))
+      .rejects.toMatchObject({ code: "CONFLICT", message: "Wallet ownership history changed after the recovery request was created" });
+    await expect(persistentLedger.rejectWalletOwnershipRecovery(
+      adminCheckerId, Number(staleRequest.requestId), "Recovery snapshot is stale after ownership changes",
+    )).resolves.toMatchObject({ status: "REJECTED" });
 
     const audit = await persistentLedger.listWalletOwnershipEventsForAdmins(releasableWalletId, 50);
     expect(audit.map((event) => event.eventType)).toEqual(expect.arrayContaining([
