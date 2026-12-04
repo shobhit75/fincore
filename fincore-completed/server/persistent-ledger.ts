@@ -10,7 +10,6 @@ type AccountRow = RowDataPacket & {
   account_type: string;
   status: string;
 };
-type BalanceRow = RowDataPacket & { balance: string | number | null; held: string | number | null };
 type TransferRow = RowDataPacket & {
   id: number;
   reference: string;
