@@ -301,6 +301,22 @@ export const persistentLedger = {
     }
   },
 
+  async listTransfersForUser(userId: number) {
+    const pool = await acquirePool();
+    if (!pool) throw new Error("DATABASE_URL is required for customer transfer history");
+    const connection = await pool.getConnection();
+    try {
+      const found = await rows<TransferRow>(
+        connection,
+        "SELECT transfer.id, transfer.reference, transfer.source_wallet_id, transfer.destination_wallet_id, transfer.amount, transfer.reason, transfer.status, transfer.ledger_transaction_id, transfer.idempotency_key, transfer.created_at FROM transfers transfer WHERE EXISTS (SELECT 1 FROM wallet_owners owner WHERE owner.user_id = ? AND owner.wallet_id = transfer.source_wallet_id) OR EXISTS (SELECT 1 FROM wallet_owners owner WHERE owner.user_id = ? AND owner.wallet_id = transfer.destination_wallet_id) ORDER BY transfer.created_at DESC, transfer.id DESC LIMIT 250",
+        [userId, userId],
+      );
+      return found.map(mapTransfer);
+    } finally {
+      connection.release();
+    }
+  },
+
   async listBeneficiariesForUser(userId: number) {
     const pool = await acquirePool();
     if (!pool) throw new Error("DATABASE_URL is required for customer beneficiary access");
