@@ -1,0 +1,176 @@
+{
+  "info": {
+    "_postman_id": "3f89b6b5-bab8-40a5-bd9c-1a3d2e4a1001",
+    "name": "FinCore — Ledger, Risk & Operations REST API",
+    "description": "Authenticated administrator requests for the canonical FinCore REST facade. Educational internal wallet simulation; no external payment provider is connected.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{sessionToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "sessionToken",
+      "value": ""
+    },
+    {
+      "key": "walletId",
+      "value": "wlt_anna"
+    },
+    {
+      "key": "destinationWalletId",
+      "value": "wlt_rohan"
+    },
+    {
+      "key": "transferId",
+      "value": ""
+    },
+    {
+      "key": "holdId",
+      "value": ""
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "replace-with-a-new-unique-key"
+    }
+  ],
+  "item": [
+    {
+      "name": "Wallets",
+      "item": [
+        {
+          "name": "Get wallet balance",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/wallets/{{walletId}}/balance"
+          }
+        },
+        {
+          "name": "Get wallet statement",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/wallets/{{walletId}}/statement"
+          }
+        },
+        {
+          "name": "List holds",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/holds"
+          }
+        },
+        {
+          "name": "Place hold",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"25.00\",\n  \"reason\": \"Postman assurance check\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/ledger/wallets/{{walletId}}/holds"
+          }
+        },
+        {
+          "name": "Release hold",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/v1/ledger/holds/{{holdId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Transfers",
+      "item": [
+        {
+          "name": "List transfers",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/transfers"
+          }
+        },
+        {
+          "name": "Create internal transfer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceWalletId\": \"{{walletId}}\",\n  \"destinationWalletId\": \"{{destinationWalletId}}\",\n  \"amount\": \"1.00\",\n  \"reason\": \"Postman integration check\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/ledger/transfers"
+          }
+        },
+        {
+          "name": "Get transfer",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/ledger/transfers/{{transferId}}"
+          }
+        },
+        {
+          "name": "Request reversal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman reversal assurance check\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/ledger/transfers/{{transferId}}/reversals"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Risk & Operations",
+      "item": [
+        {
+          "name": "List risk assessments (read only)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/risk/assessments"
+          }
+        },
+        {
+          "name": "Operations snapshot",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/operations/snapshot"
+          }
+        }
+      ]
+    }
+  ]
+}
