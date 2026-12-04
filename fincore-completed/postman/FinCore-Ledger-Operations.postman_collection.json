@@ -238,7 +238,7 @@
           }
         },
         {
-          "name": "Add beneficiary",
+          "name": "Request beneficiary approval",
           "request": {
             "method": "POST",
             "header": [
@@ -320,7 +320,8 @@
               "raw": "{\n  \"sourceWalletId\": \"{{customerWalletId}}\",\n  \"destinationWalletId\": \"{{customerBeneficiaryWalletId}}\",\n  \"amount\": \"1.00\",\n  \"reason\": \"Customer REST assurance check\"\n}"
             },
             "url": "{{baseUrl}}/api/v1/customer/transfers"
-          }
+          },
+          "description": "The destination must have an ACTIVE beneficiary consent request. First register the destination, then have its authenticated owner approve the pending request."
         },
         {
           "name": "List my active sessions",
