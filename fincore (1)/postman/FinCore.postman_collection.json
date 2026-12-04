@@ -1,6 +1,6 @@
 {
   "info": { "name": "FinCore Identity & Core API", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
-  "variable": [{ "key": "baseUrl", "value": "http://localhost:3000/api/v1" }, { "key": "csrf", "value": "" }],
+  "variable": [{ "key": "baseUrl", "value": "http://localhost:3001/api/v1" }, { "key": "csrf", "value": "" }],
   "item": [
     { "name": "Register", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"new.customer@fincore.test\",\n  \"password\": \"DemoPass123!\",\n  \"fullName\": \"New Customer\",\n  \"phone\": \"+1 415 555 0199\"\n}" }, "url": "{{baseUrl}}/auth/register" } },
     { "name": "Login", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"jane.park@fincore.test\",\n  \"password\": \"DemoPass123!\"\n}" }, "url": "{{baseUrl}}/auth/login" } },
