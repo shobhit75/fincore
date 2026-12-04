@@ -89,6 +89,12 @@ describe.skipIf(!databaseAvailable)("MySQL payment operations integration", () =
           await connection.execute(`DELETE FROM ledger_transactions WHERE id IN (${tmarks})`, txIds);
         }
       }
+      if (customerId && adminId) {
+        await connection.execute(
+          "DELETE FROM operations_audit_events WHERE actor_user_id IN (?, ?)",
+          [customerId, adminId],
+        );
+      }
       await connection.execute("DELETE FROM wallet_owners WHERE wallet_id = ?", [walletId]);
       await connection.execute("DELETE FROM ledger_accounts WHERE wallet_id = ?", [walletId]);
       if (customerId) await connection.execute("DELETE FROM users WHERE id = ?", [customerId]);
