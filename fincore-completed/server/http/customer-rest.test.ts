@@ -213,7 +213,7 @@ describe("customer REST API", () => {
   });
 
   it("scopes refunds, disputes and notifications to the verified customer session", async () => {
-    const refund = await fetch(\`\${baseUrl}/api/v1/customer/payment-intents/pay_test_1/refunds\`, {
+    const refund = await fetch(`${baseUrl}/api/v1/customer/payment-intents/pay_test_1/refunds`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": "customer-refund-1" },
       body: JSON.stringify({ amount: "5.00", reason: "Duplicate charge", userId: 999 }),
@@ -221,7 +221,7 @@ describe("customer REST API", () => {
     expect(refund.status).toBe(400);
     expect(paymentOperations.createRefund).not.toHaveBeenCalled();
 
-    const createdRefund = await fetch(\`\${baseUrl}/api/v1/customer/payment-intents/pay_test_1/refunds\`, {
+    const createdRefund = await fetch(`${baseUrl}/api/v1/customer/payment-intents/pay_test_1/refunds`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": "customer-refund-1" },
       body: JSON.stringify({ amount: "5.00", reason: "Duplicate charge" }),
@@ -231,7 +231,7 @@ describe("customer REST API", () => {
       41, "pay_test_1", "5.00", "Duplicate charge", "customer-refund-1",
     );
 
-    const createdDispute = await fetch(\`\${baseUrl}/api/v1/customer/payment-intents/pay_test_1/disputes\`, {
+    const createdDispute = await fetch(`${baseUrl}/api/v1/customer/payment-intents/pay_test_1/disputes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason: "I do not recognize this funding event" }),
@@ -239,17 +239,17 @@ describe("customer REST API", () => {
     expect(createdDispute.status).toBe(201);
     expect(paymentOperations.createDispute).toHaveBeenCalledWith(41, "pay_test_1", "I do not recognize this funding event");
 
-    const disputes = await fetch(\`\${baseUrl}/api/v1/customer/disputes\`);
+    const disputes = await fetch(`${baseUrl}/api/v1/customer/disputes`);
     expect(disputes.status).toBe(200);
     expect(paymentOperations.listDisputes).toHaveBeenCalledWith(41);
-    const refunds = await fetch(\`\${baseUrl}/api/v1/customer/refunds\`);
+    const refunds = await fetch(`${baseUrl}/api/v1/customer/refunds`);
     expect(refunds.status).toBe(200);
     expect(paymentOperations.listRefunds).toHaveBeenCalledWith(41);
 
-    const notifications = await fetch(\`\${baseUrl}/api/v1/customer/notifications\`);
+    const notifications = await fetch(`${baseUrl}/api/v1/customer/notifications`);
     expect(notifications.status).toBe(200);
     expect(paymentOperations.listNotifications).toHaveBeenCalledWith(41);
-    const read = await fetch(\`\${baseUrl}/api/v1/customer/notifications/51/read\`, { method: "POST" });
+    const read = await fetch(`${baseUrl}/api/v1/customer/notifications/51/read`, { method: "POST" });
     expect(read.status).toBe(200);
     expect(paymentOperations.markNotificationRead).toHaveBeenCalledWith(41, "51");
   });
