@@ -35,6 +35,7 @@ flowchart LR
 3. The SQL ledger service commits the ledger transaction, debit/credit entries, transfer, idempotency response and outbox event in the same SQL transaction.
 4. MySQL row locks are acquired in ascending ledger-account ID order for two-wallet operations. The process-local in-memory adapter is retained for non-production tests only.
 5. MySQL migrations and the first CI/container scaffolding are registered under `fincore-completed/`.
+6. Migration `0004_wallet_ownership.sql` and the Drizzle `walletOwners` model now provide a persistent, one-owner-per-wallet relation. No demo wallet is auto-assigned; customer routes remain disabled until ownership-aware service checks and provisioning are implemented.
 
 ## Risk and Payment Operations now surfaced in the canonical app
 
@@ -42,6 +43,13 @@ flowchart LR
 - The Payment Operations page queries `operations.snapshot` and shows internal transfer records, reversal states, active holds, ledger integrity and transactional outbox events.
 - The dashboard distinguishes an event written to the transactional outbox from actual webhook delivery. There is no dispatcher/provider adapter yet.
 - The old `fincore (3)` and `fincoreops` screens are preserved as design/prototype sources; their synthetic fixtures are not presented as live operational facts.
+
+## Ownership foundation added in Phase 1
+
+- The new `wallet_owners` table references canonical users and ledger accounts, enforces one owner per wallet, and indexes ownership lookups.
+- The migration intentionally leaves existing demo wallets unowned. Ownership must be established by an explicit, authenticated provisioning workflow.
+- This is only the persistence foundation. It does not yet provide customer access or replace the administrator-only route guards.
+- See [ADR 0001](decisions/0001-wallet-ownership.md) for the security rules and rollout gate.
 
 ## Deliberately not claimed as complete
 
