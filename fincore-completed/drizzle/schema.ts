@@ -149,6 +149,31 @@ export const idempotencyRecords = mysqlTable("idempotency_records", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, table => ({ principalKey: uniqueIndex("idempotency_principal_key").on(table.principalId, table.key) }));
 
+export const riskAssessments = mysqlTable("risk_assessments", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  transferId: bigint("transfer_id", { mode: "number" }).notNull().references(() => transfers.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  requestKey: varchar("request_key", { length: 64 }).notNull(),
+  customerReference: varchar("customer_reference", { length: 80 }).notNull(),
+  transferReference: varchar("transfer_reference", { length: 96 }).notNull(),
+  amount: decimal("amount", { precision: 20, scale: 4 }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull().default("INR"),
+  score: int("score"),
+  decision: mysqlEnum("decision", ["APPROVE", "REVIEW", "DECLINE"]),
+  assessmentStatus: mysqlEnum("assessment_status", ["SUCCEEDED", "FAILED"]).notNull(),
+  rulesetVersion: varchar("ruleset_version", { length: 40 }),
+  reasons: text("reasons").notNull(),
+  errorCode: varchar("error_code", { length: 64 }),
+  reviewStatus: mysqlEnum("review_status", ["NOT_REQUIRED", "PENDING_REVIEW", "APPROVED", "REJECTED", "REQUIRES_RETRY"]).notNull().default("PENDING_REVIEW"),
+  reviewedBy: int("reviewed_by").references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+  reviewedAt: timestamp("reviewed_at"),
+  reviewNote: varchar("review_note", { length: 500 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  requestKeyUnique: uniqueIndex("risk_assessments_request_key_unique").on(table.requestKey),
+  transferCreated: index("risk_assessments_transfer_created_idx").on(table.transferId, table.createdAt),
+  reviewStatus: index("risk_assessments_review_status_idx").on(table.reviewStatus, table.createdAt),
+}));
+
 export const outboxEvents = mysqlTable("outbox_events", {
   id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
   type: varchar("type", { length: 96 }).notNull(),
