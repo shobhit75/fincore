@@ -14,7 +14,7 @@ export type RiskServiceRequest = {
 const riskServiceResponseSchema = z.object({
   customer_reference: z.string().min(1).max(80),
   transfer_reference: z.string().min(1).max(80),
-  amount: z.string().regex(/^\\d{1,16}(?:\\.\\d{1,4})?$/),
+  amount: z.string().regex(/^\d{1,16}(?:\.\d{1,4})?$/),
   currency: z.literal("INR"),
   score: z.number().int().min(0).max(100),
   decision: z.enum(["APPROVE", "REVIEW", "DECLINE"]),
