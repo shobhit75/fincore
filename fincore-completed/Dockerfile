@@ -5,7 +5,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 RUN CI=1 pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm build
+RUN pnpm build && chown -R node:node /app
+USER node
 ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
