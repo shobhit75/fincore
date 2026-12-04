@@ -43,7 +43,9 @@ Set `baseUrl` to the app base address and `sessionToken` to a valid administrato
 | GET | `/api/v1/ledger/holds` | List holds |
 | POST | `/api/v1/ledger/wallets/{walletId}/holds` | Place a hold |
 | DELETE | `/api/v1/ledger/holds/{id}` | Release an active hold |
-| GET | `/api/v1/risk/assessments` | Read-only derived risk assessments |
+| GET | `/api/v1/risk/assessments` | List persisted risk assessments and their review state |
+| POST | `/api/v1/ledger/transfers/{id}/risk-assessments` | Run an on-demand FastAPI assessment; requires `Idempotency-Key`; does not change transfer/ledger state |
+| POST | `/api/v1/risk/assessments/{id}/review` | Record an administrator approve/reject decision with a mandatory note |
 | GET | `/api/v1/operations/snapshot` | Internal Payment Operations snapshot |
 
 Every successful REST response is wrapped in `{ "data": ... }`; errors are wrapped in `{ "error": { "code", "message" } }`.
@@ -70,11 +72,11 @@ The customer transfer-create response is also privacy-limited: it does not retur
 
 The customer router rejects anonymous sessions, cron identities and administrator identities before calling wallet services. It does not accept `userId`, `principalId` or `ownerUserId` from request bodies. Customer transfer identity is constructed from the authenticated database user returned by the canonical session validator. Unknown and non-owned wallet reads use the same 404 response.
 
-Beneficiary IDs are internal wallet handles; registering a handle does not independently verify the real-world recipient identity. Beneficiary identity verification, change/removal audit, transfer limits and risk review remain pending. These endpoints are still an educational internal-wallet simulation, not a real-money payment API.
+Beneficiary IDs are internal wallet handles; registering a handle does not independently verify the real-world recipient identity. Beneficiary identity verification, change/removal audit and transfer limits remain pending. These endpoints are still an educational internal-wallet simulation, not a real-money payment API.
 
 ## tRPC procedures
 
-All canonical `ledger.*`, `risk.assessments` and `operations.snapshot` procedures require an authenticated administrator.
+All canonical `ledger.*`, `risk.*` and `operations.snapshot` procedures require an authenticated administrator.
 
 | Procedure | Type | Input | Purpose |
 |---|---|---|---|
@@ -89,7 +91,9 @@ All canonical `ledger.*`, `risk.assessments` and `operations.snapshot` procedure
 | `ledger.hold` | mutation | `{ walletId, amount, reason? }` | Places an available-balance hold |
 | `ledger.holds` | query | none | Lists wallet holds |
 | `ledger.releaseHold` | mutation | `{ id }` | Releases an active hold |
-| `risk.assessments` | query | none | Returns up to 100 read-only risk assessments |
+| `risk.assessments` | query | none | Returns up to 100 persisted risk assessments, including service failures and human-review state |
+| `risk.assessTransfer` | mutation | `{ transferId, idempotencyKey }` | Calls the private FastAPI service and persists an advisory assessment |
+| `risk.review` | mutation | `{ assessmentId, decision, note }` | Stores an explicit administrator APPROVED/REJECTED decision, reviewer and timestamp; does not mutate transfer state |
 | `operations.snapshot` | query | none | Returns internal transfer, holds, integrity and outbox summary |
 
 ## Customer wallet procedures (tRPC)
@@ -110,11 +114,18 @@ Wallet ownership is write-once in the application layer: there is no customer-fa
 
 The separate `administration.walletOwnership.assign` mutation requires the administrator role and explicitly assigns an existing wallet to an existing user. It never auto-assigns demo wallets. Operator-only ledger, risk and operations procedures remain administrator-only.
 
-**Frontend scope limitation:** customer-scoped tRPC and REST operations now exist on the canonical API. The separate Next.js customer portal is still a mock-data prototype and is not yet connected to these endpoints. Its current customer/operations persona switch is demo UI only, not an authentication or authorization control.
+**Frontend scope limitation:** core customer workflows in the separate Next.js portal now use the canonical customer REST API. Disputes, profile/security and operations screens remain prototypes; the canonical operator console uses the administrator tRPC API.
 
-## Risk model boundary
+## Risk service and human-review boundary
 
-Risk score uses five explainable features: recent source-wallet velocity, amount relative to the source wallet's recent median, first-observed destination, recent cancelled/reversal activity, and UTC off-hours. Rule version is `RV-2026.12-demo`. A score is a review signal only; it does not authorize, block, or declare a transfer fraudulent. The current dataset does not contain customer identity, device/IP, external beneficiary, provider decline, or chargeback telemetry.
+- The canonical Node API calls the private FastAPI service at `RISK_SERVICE_URL` using the server-only `RISK_SERVICE_API_KEY`. Requests contain opaque customer/transfer references, exact INR decimal strings and aggregate transfer counts only.
+- Calls have a four-second timeout and strict response validation. A timeout, unavailable service, invalid response or unsupported currency is persisted as `assessmentStatus=FAILED` and `reviewStatus=REQUIRES_RETRY`; it is not silently treated as APPROVE.
+- An assessment is created on demand by an administrator for a persisted transfer. `Idempotency-Key` is scoped to that transfer; repeating a successful request returns the stored result.
+- The MySQL `risk_assessments` table stores score, decision, reason codes, ruleset version, error code and review history. Re-assessments are separate records unless retrying a failed request with the same key.
+- APPROVE maps to `NOT_REQUIRED`; REVIEW and DECLINE map to `PENDING_REVIEW`. An administrator records APPROVED or REJECTED with a mandatory note and authenticated reviewer ID.
+- The score is advisory only. Assessment and review endpoints never change the transfer status, wallet balance, ledger postings or outbox events.
+- Current ledger telemetry provides source-wallet transaction velocity and first-observed destination only. `failed_attempts_1h` is sent as zero because customer attempt failures are not yet persisted; device/IP, provider failures and chargeback signals are also unavailable.
+- Ruleset versioning is explicit. These deterministic thresholds are demonstration heuristics, not calibrated fraud probabilities or production AML/fraud controls.
 
 ## Payment Operations boundary
 
