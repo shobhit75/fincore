@@ -36,7 +36,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 
 type TransferStatus = "completed" | "processing" | "pending" | "cancelled" | "reversed" | "reversal_pending";
@@ -122,6 +123,49 @@ export default function Home() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [form, setForm] = useState({ source: "wlt_anna", destination: "wlt_rohan", amount: "", reason: "Operations transfer" });
   const [formError, setFormError] = useState("");
+  const utils = trpc.useUtils();
+  const annaBalanceQuery = trpc.ledger.balance.useQuery({ walletId: "wlt_anna" }, { refetchInterval: 15000 });
+  const rohanBalanceQuery = trpc.ledger.balance.useQuery({ walletId: "wlt_rohan" }, { refetchInterval: 15000 });
+  const nishaBalanceQuery = trpc.ledger.balance.useQuery({ walletId: "wlt_nisha" }, { refetchInterval: 15000 });
+  const ishaanBalanceQuery = trpc.ledger.balance.useQuery({ walletId: "wlt_ishaan" }, { refetchInterval: 15000 });
+  const transfersQuery = trpc.ledger.transfers.useQuery(undefined, { refetchInterval: 10000 });
+  const createTransferMutation = trpc.ledger.transfer.useMutation();
+  const cancelTransferMutation = trpc.ledger.cancel.useMutation();
+  const reverseTransferMutation = trpc.ledger.reverse.useMutation();
+  const idempotencyKeyRef = useRef(`idem_${crypto.randomUUID()}`);
+
+  useEffect(() => {
+    const snapshots = [annaBalanceQuery.data, rohanBalanceQuery.data, nishaBalanceQuery.data, ishaanBalanceQuery.data];
+    if (!snapshots.some(Boolean)) return;
+    setWallets((current) => current.map((wallet) => {
+      const snapshot = snapshots.find((item) => item?.walletId === wallet.id);
+      if (!snapshot) return wallet;
+      return { ...wallet, balance: Number(snapshot.ledger), held: Number(snapshot.held) };
+    }));
+  }, [annaBalanceQuery.data, rohanBalanceQuery.data, nishaBalanceQuery.data, ishaanBalanceQuery.data]);
+
+  useEffect(() => {
+    if (!transfersQuery.data) return;
+    const labels = new Map(initialWallets.map((wallet) => [wallet.id, wallet.name]));
+    const statusMap: Record<string, TransferStatus> = {
+      PENDING: "pending", PROCESSING: "processing", COMPLETED: "completed",
+      CANCELLED: "cancelled", REVERSED: "reversed", REVERSAL_PENDING: "reversal_pending",
+    };
+    setTransfers(transfersQuery.data.map((item) => ({
+      id: item.id,
+      reference: item.reference,
+      source: item.sourceWalletId,
+      sourceName: labels.get(item.sourceWalletId) ?? item.sourceWalletId,
+      destination: item.destinationWalletId,
+      destinationName: labels.get(item.destinationWalletId) ?? item.destinationWalletId,
+      amount: Number(item.amount),
+      status: statusMap[item.status] ?? "pending",
+      createdAt: new Date(item.createdAt).toLocaleString(),
+      rail: "Internal",
+      reason: item.reason,
+      idempotencyKey: item.idempotencyKey,
+    })));
+  }, [transfersQuery.data]);
 
   const totalLedger = useMemo(() => wallets.reduce((sum, wallet) => sum + wallet.balance, 0), [wallets]);
   const totalHeld = useMemo(() => wallets.reduce((sum, wallet) => sum + wallet.held, 0), [wallets]);
@@ -141,7 +185,7 @@ export default function Home() {
     setTransferOpen(true);
   };
 
-  const submitTransfer = () => {
+  const submitTransfer = async () => {
     if (!transferAmount || transferAmount <= 0) {
       setFormError("Enter an amount greater than ₹0.");
       return;
@@ -157,37 +201,46 @@ export default function Home() {
       return;
     }
 
-    const suffix = Math.random().toString(36).slice(2, 8).toUpperCase();
-    const newTransfer: Transfer = {
-      id: `tr_${Date.now()}`,
-      reference: `trf_${suffix}`,
-      source: sourceWallet.id,
-      sourceName: sourceWallet.name,
-      destination: destinationWallet.id,
-      destinationName: destinationWallet.name,
-      amount: transferAmount,
-      status: "processing",
-      createdAt: "Just now",
-      rail: "Internal",
-      reason: form.reason || "Operations transfer",
-      idempotencyKey: `idem_${Math.random().toString(16).slice(2, 10)}`,
-    };
-    setTransfers((current) => [newTransfer, ...current]);
-    setWallets((current) => current.map((wallet) => {
-      if (wallet.id === sourceWallet.id) return { ...wallet, balance: wallet.balance - transferAmount };
-      if (wallet.id === destinationWallet.id) return { ...wallet, balance: wallet.balance + transferAmount };
-      return wallet;
-    }));
-    setTransferOpen(false);
-    setForm({ source: sourceWallet.id, destination: destinationWallet.id, amount: "", reason: "Operations transfer" });
-    toast.success("Transfer accepted", { description: `${formatINR(transferAmount)} is processing · ${newTransfer.reference}` });
+    try {
+      const created = await createTransferMutation.mutateAsync({
+        idempotencyKey: idempotencyKeyRef.current,
+        sourceWalletId: form.source,
+        destinationWalletId: form.destination,
+        amount: form.amount,
+        reason: form.reason,
+      });
+      idempotencyKeyRef.current = `idem_${crypto.randomUUID()}`;
+      await Promise.all([
+        utils.ledger.balance.invalidate(),
+        utils.ledger.transfers.invalidate(),
+        utils.ledger.integrity.invalidate(),
+      ]);
+      setTransferOpen(false);
+      setForm({ source: sourceWallet.id, destination: destinationWallet.id, amount: "", reason: "Operations transfer" });
+      toast.success("Transfer posted to ledger", { description: `${formatINR(Number(created.amount))} · ${created.reference}` });
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "Transfer could not be posted.");
+    }
   };
 
-  const updateTransfer = (id: string, status: TransferStatus) => {
-    setTransfers((current) => current.map((transfer) => transfer.id === id ? { ...transfer, status } : transfer));
-    const next = transfers.find((transfer) => transfer.id === id);
-    if (next) toast.success(status === "cancelled" ? "Transfer cancelled" : "Reversal initiated", { description: next.reference });
-    setSelectedTransfer(null);
+  const updateTransfer = async (id: string, status: TransferStatus) => {
+    try {
+      if (status === "cancelled") {
+        await cancelTransferMutation.mutateAsync({ id });
+      } else if (status === "reversed") {
+        await reverseTransferMutation.mutateAsync({ id, reason: "Operator requested reversal" });
+      }
+      await Promise.all([
+        utils.ledger.balance.invalidate(),
+        utils.ledger.transfers.invalidate(),
+        utils.ledger.integrity.invalidate(),
+      ]);
+      const next = transfers.find((transfer) => transfer.id === id);
+      toast.success(status === "cancelled" ? "Transfer cancelled" : "Reversal recorded", { description: next?.reference ?? id });
+      setSelectedTransfer(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Transfer state change failed.");
+    }
   };
 
   const navItems: { id: Section; label: string; icon: typeof LayoutDashboard; count?: string }[] = [
