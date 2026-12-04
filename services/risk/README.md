@@ -33,7 +33,7 @@ $env:RISK_RULESET_VERSION = 'heuristics-1.0.0'
 Start the service:
 
 ```bash
-uvicorn app.main:app --app-dir services/risk --host 127.0.0.1 --port 8000
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Interactive OpenAPI documentation: http://127.0.0.1:8000/docs
