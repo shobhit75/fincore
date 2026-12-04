@@ -45,10 +45,11 @@ describe("customer REST API", () => {
     vi.mocked(persistentLedger.listTransfersForUser).mockResolvedValue([{
       id: "1",
       reference: "trf_customer_1",
-      sourceWalletId: "wlt_customer_1",
-      destinationWalletId: "wlt_recipient_1",
+      direction: "OUTGOING",
+      walletId: "wlt_customer_1",
       amount: "5.00",
       status: "COMPLETED",
+      createdAt: "2026-12-04T09:00:00.000Z",
     }] as never);
     vi.mocked(persistentLedger.listWalletsForUser).mockResolvedValue([{
       walletId: "wlt_customer_1",
