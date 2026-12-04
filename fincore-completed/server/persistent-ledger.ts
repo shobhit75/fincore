@@ -438,6 +438,33 @@ export const persistentLedger = {
     }
   },
 
+  async listHolds() {
+    const pool = await acquirePool();
+    if (!pool) return demoLedger.listHolds();
+    const connection = await pool.getConnection();
+    try {
+      const found = await rows<RowDataPacket & {
+        id: number;
+        wallet_id: string | null;
+        amount: string | number;
+        status: "ACTIVE" | "CAPTURED" | "RELEASED" | "EXPIRED";
+        reason: string | null;
+        expires_at: Date | string | null;
+      }>(connection,
+        "SELECT h.id, account.wallet_id, h.amount, h.status, h.reason, h.expires_at FROM holds h JOIN ledger_accounts account ON account.id = h.account_id ORDER BY h.created_at DESC, h.id DESC");
+      return found.map((hold) => ({
+        id: String(hold.id),
+        walletId: hold.wallet_id ?? "",
+        amount: String(hold.amount),
+        status: hold.status,
+        reason: hold.reason,
+        expiresAt: hold.expires_at ? asIso(hold.expires_at) : null,
+      }));
+    } finally {
+      connection.release();
+    }
+  },
+
   async releaseHold(id: string) {
     const pool = await acquirePool();
     if (!pool) return demoLedger.releaseHold(id);
