@@ -1,0 +1,47 @@
+name: Refresh identity API dependency lockfile
+
+on:
+  push:
+    branches: ["integration/**"]
+    paths:
+      - "fincore (1)/package.json"
+      - ".github/workflows/refresh-identity-lockfile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fincore (1)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Regenerate lockfile and apply compatible security updates
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit
+          npm audit fix --ignore-scripts
+      - name: Verify patched dependency tree
+        run: |
+          npm ci
+          npm audit --audit-level high
+          npm test
+      - name: Commit lockfile
+        run: |
+          if git -C .. diff --quiet -- "fincore (1)/package-lock.json"; then
+            echo "No lockfile changes to commit."
+          else
+            git -C .. config user.name "github-actions[bot]"
+            git -C .. config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C .. add "fincore (1)/package-lock.json"
+            git -C .. commit -m "Update patched identity API dependency lockfile"
+            git -C .. push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
