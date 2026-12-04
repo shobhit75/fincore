@@ -18,6 +18,8 @@ describe("API documentation artifacts", () => {
     expect(spec.paths["/v1/customer/sessions/revoke-others"].post).toBeDefined();
     expect(spec.paths["/v1/operations/reconciliation"].post).toBeDefined();
     expect(spec.paths["/v1/operations/outbox/deliveries/{id}/retry"].post).toBeDefined();
+    expect(spec.paths["/v1/operations/outbox/webhook-deliveries"].get).toBeDefined();
+    expect(spec.paths["/v1/operations/outbox/webhook-deliveries/{id}/retry"].post).toBeDefined();
     expect(spec.paths["/v1/operations/audit"].get).toBeDefined();
     expect(spec.paths["/ready"].get.responses["503"]).toBeDefined();
   });
