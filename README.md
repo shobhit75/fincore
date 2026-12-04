@@ -50,6 +50,24 @@ pnpm dev
 
 The canonical ledger initializes four clearly identified demo wallets on first use. Set `DATABASE_URL` to a persistent MySQL database in production; the production ledger refuses to silently fall back to process memory.
 
+## Run the Python risk service
+
+The internal risk analytics service is under `services/risk/`. It is included in the canonical Docker Compose network but does not publish port 8000 to the host. Configure `RISK_SERVICE_API_KEY` in `fincore-completed/.env`; the value is shared only between backend containers.
+
+For local development:
+
+```bash
+cd services/risk
+python -m venv .venv
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+export RISK_SERVICE_API_KEY='replace-with-a-local-random-secret'
+uvicorn app.main:app --app-dir services/risk --host 127.0.0.1 --port 8000
+```
+
+See [risk service documentation](services/risk/README.md) for Windows configuration, API contracts and tests. The scoring rules are deterministic, explainable demonstration heuristics; the output is advisory and is not a validated fraud probability.
+
 ## Run the separate identity API prototype
 
 This service is intentionally isolated from the canonical ledger because its current user/session store is process-memory only. Run it only as a local assessment prototype:
