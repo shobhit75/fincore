@@ -90,6 +90,14 @@ describe("customer REST API", () => {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   });
 
+  it("clears the browser session cookie on customer logout", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/customer/logout`, { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { signedOut: true } });
+    expect(response.headers.get("set-cookie")).toContain("webdev_app_session=");
+    expect(response.headers.get("set-cookie")).toContain("Expires=");
+  });
+
   it("returns a minimal customer session profile from the verified principal", async () => {
     const response = await fetch(`${baseUrl}/api/v1/customer/me`);
     expect(response.status).toBe(200);
