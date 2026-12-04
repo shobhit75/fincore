@@ -213,8 +213,8 @@ gpg --batch --yes --pinentry-mode loopback --passphrase-file "$passphrase_file" 
   --decrypt --output - "$backup" | gzip -t
 
 printf '[backup-restore-drill] Recreating only the named disposable schema and restoring the encrypted backup...\n'
-mysql_cli --execute="DROP DATABASE `$database`"
-mysql_cli --execute="CREATE DATABASE `$database` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
+mysql_cli --execute="DROP DATABASE $database"
+mysql_cli --execute="CREATE DATABASE $database CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
 
 gpg --batch --yes --pinentry-mode loopback --passphrase-file "$passphrase_file" \
   --decrypt --output - "$backup" |
