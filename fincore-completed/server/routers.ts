@@ -33,6 +33,12 @@ export const appRouter = router({
       return { success: true } as const;
     }),
   }),
+  risk: router({
+    assessments: adminProcedure.query(async () => persistentLedger.listRiskAssessments(100)),
+  }),
+  operations: router({
+    snapshot: adminProcedure.query(async () => persistentLedger.getOperationsSnapshot()),
+  }),
   ledger: router({
     integrity: adminProcedure.query(async () => persistentLedger.integrity()),
     balance: adminProcedure.input(z.object({ walletId: z.string().min(1) })).query(async ({ input }) => {
