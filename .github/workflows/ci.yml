@@ -80,7 +80,7 @@ jobs:
           RESTORE_CONFIRM: YES
           BACKUP_PASSPHRASE: fincore-ci-backup-passphrase-32-bytes-minimum
           BACKUP_DIR: /tmp/fincore-ci-backup
-        run: ./scripts/backup-restore-drill.sh
+        run: bash ./scripts/backup-restore-drill.sh
 
   identity-security:
     name: Identity API build and Supertest security suite
