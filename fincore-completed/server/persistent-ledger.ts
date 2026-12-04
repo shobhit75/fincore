@@ -1542,7 +1542,10 @@ export const persistentLedger = {
         ))[0];
         if (!beneficiary) throw new LedgerError("NOT_FOUND", "Beneficiary not found");
       }
-      const sourceBalance = await balanceAndHolds(connection, source.id);
+      // accountRowsForWallets locked both wallet rows above. Use current locking
+      // reads for postings and active holds so a transfer waiting behind another
+      // debit cannot evaluate the source balance from an older REPEATABLE READ snapshot.
+      const sourceBalance = await lockedWalletBalanceAndHolds(connection, source.id);
       if (sourceBalance.ledger - sourceBalance.held < amount) throw new LedgerError("INSUFFICIENT_FUNDS", "Insufficient available balance");
 
       const reference = `trf_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
