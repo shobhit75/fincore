@@ -691,17 +691,16 @@ export const paymentOperations = {
     if (!verifySandboxWebhookSignature({ rawBody, timestamp, signature, secret })) {
       throw new Error("Internal sandbox webhook signature verification failed");
     }
-    const result = await paymentService.processSandboxWebhook(event, rawBody);
     const auditConnection = await pool.getConnection();
     try {
       await auditConnection.beginTransaction();
       await recordAudit(
         auditConnection,
         adminUserId,
-        "SANDBOX_WEBHOOK_SIMULATED",
+        "SANDBOX_WEBHOOK_SIMULATION_REQUESTED",
         "PAYMENT",
         paymentReference,
-        { providerEventId: event.id, eventType: type, result },
+        { providerEventId: event.id, eventType: type },
       );
       await auditConnection.commit();
     } catch (error) {
@@ -710,6 +709,7 @@ export const paymentOperations = {
     } finally {
       auditConnection.release();
     }
+    const result = await paymentService.processSandboxWebhook(event, rawBody);
     return { ...result, simulatedBy: String(adminUserId), sandboxOnly: true as const };
   },
 
