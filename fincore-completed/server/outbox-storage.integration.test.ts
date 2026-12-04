@@ -96,10 +96,12 @@ describe("transactional outbox storage", () => {
     expect(firstState.dead_lettered_at).toBeNull();
     expect(firstState.next_attempt_at.getTime()).toBeGreaterThan(now.getTime());
 
+    // Accelerate the scheduled retry deterministically. The DB column is a
+    // second-precision TIMESTAMP, so avoid JS millisecond boundary comparisons.
     const dueAgain = new Date(now.getTime() + 60_000);
     await getTestPool().execute(
-      "UPDATE outbox_events SET next_attempt_at = ?, locked_until = NULL WHERE id = ?",
-      [new Date(dueAgain.getTime() - 1), id],
+      "UPDATE outbox_events SET next_attempt_at = '2000-01-01 00:00:00', locked_until = NULL WHERE id = ?",
+      [id],
     );
     const secondClaim = (await claimDueOutboxEvents({
       limit: 10,
