@@ -1,0 +1,128 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FinCore Ledger and Operations API",
+    "version": "1.0.0",
+    "description": "Authenticated administrator REST facade over the canonical MySQL ledger. Educational internal-wallet simulation; no external provider is connected."
+  },
+  "servers": [{ "url": "/api" }],
+  "security": [{ "FinCoreSession": [] }],
+  "paths": {
+    "/v1/ledger/wallets/{walletId}/balance": {
+      "get": {
+        "tags": ["Wallets"],
+        "summary": "Get wallet balance",
+        "parameters": [{ "name": "walletId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "$ref": "#/components/responses/Success" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/ledger/wallets/{walletId}/statement": {
+      "get": {
+        "tags": ["Wallets"],
+        "summary": "Get wallet statement lines",
+        "parameters": [{ "name": "walletId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "$ref": "#/components/responses/Success" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/ledger/transfers": {
+      "get": {
+        "tags": ["Transfers"],
+        "summary": "List internal transfers",
+        "responses": { "200": { "$ref": "#/components/responses/Success" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } }
+      },
+      "post": {
+        "tags": ["Transfers"],
+        "summary": "Create an internal transfer",
+        "parameters": [{ "name": "Idempotency-Key", "in": "header", "required": true, "description": "Reuse the same key and request body when retrying an uncertain request.", "schema": { "type": "string", "minLength": 1, "maxLength": 255 } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateTransfer" } } } },
+        "responses": { "201": { "$ref": "#/components/responses/Success" }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/ledger/transfers/{id}": {
+      "get": {
+        "tags": ["Transfers"],
+        "summary": "Get transfer by ID or reference",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "$ref": "#/components/responses/Success" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/ledger/transfers/{id}/reversals": {
+      "post": {
+        "tags": ["Transfers"],
+        "summary": "Create a compensating reversal",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "reason": { "type": "string", "minLength": 1, "maxLength": 255 } }, "required": ["reason"] } } } },
+        "responses": { "201": { "$ref": "#/components/responses/Success" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/ledger/holds": {
+      "get": {
+        "tags": ["Wallets"],
+        "summary": "List wallet holds",
+        "responses": { "200": { "$ref": "#/components/responses/Success" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/ledger/wallets/{walletId}/holds": {
+      "post": {
+        "tags": ["Wallets"],
+        "summary": "Place a wallet funds hold",
+        "parameters": [{ "name": "walletId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateHold" } } } },
+        "responses": { "201": { "$ref": "#/components/responses/Success" }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/ledger/holds/{id}": {
+      "delete": {
+        "tags": ["Wallets"],
+        "summary": "Release an active wallet hold",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "$ref": "#/components/responses/Success" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/risk/assessments": {
+      "get": {
+        "tags": ["Risk"],
+        "summary": "List read-only ledger-derived heuristic assessments",
+        "responses": { "200": { "$ref": "#/components/responses/Success" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/operations/snapshot": {
+      "get": {
+        "tags": ["Operations"],
+        "summary": "Get internal Payment Operations snapshot",
+        "responses": { "200": { "$ref": "#/components/responses/Success" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "FinCoreSession": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "FinCore signed platform session; the regular signed session cookie is also accepted." }
+    },
+    "schemas": {
+      "CreateTransfer": {
+        "type": "object",
+        "properties": {
+          "sourceWalletId": { "type": "string" },
+          "destinationWalletId": { "type": "string" },
+          "amount": { "type": "string", "pattern": "^\\d+(\\.\\d{1,4})?$", "description": "Positive INR decimal string, up to four fractional digits." },
+          "reason": { "type": "string", "maxLength": 255 }
+        },
+        "required": ["sourceWalletId", "destinationWalletId", "amount"]
+      },
+      "CreateHold": {
+        "type": "object",
+        "properties": { "amount": { "type": "string", "pattern": "^\\d+(\\.\\d{1,4})?$" }, "reason": { "type": "string", "maxLength": 255 } },
+        "required": ["amount"]
+      },
+      "Error": {
+        "type": "object",
+        "properties": { "error": { "type": "object", "properties": { "code": { "type": "string" }, "message": { "type": "string" } }, "required": ["code", "message"] } },
+        "required": ["error"]
+      }
+    },
+    "responses": {
+      "Success": { "description": "Successful operation; response data is in the data property.", "content": { "application/json": { "schema": { "type": "object", "properties": { "data": {} }, "required": ["data"] } } } },
+      "Error": { "description": "Unauthorized, forbidden, validation, conflict or not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    }
+  }
+}
