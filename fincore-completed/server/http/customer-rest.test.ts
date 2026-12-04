@@ -14,12 +14,14 @@ vi.mock("../persistent-ledger", () => ({
     listBeneficiariesForUser: vi.fn(),
     addBeneficiaryForUser: vi.fn(),
     createTransfer: vi.fn(),
+    getWalletBalance: vi.fn(),
   },
 }));
 
 import { sdk } from "../_core/sdk";
 import { persistentLedger } from "../persistent-ledger";
 import { customerRestRouter } from "./customer-rest";
+import { ledgerRestRouter } from "./ledger-rest";
 
 describe("customer REST API", () => {
   let server: Server;
@@ -28,7 +30,9 @@ describe("customer REST API", () => {
   beforeAll(async () => {
     const app = express();
     app.use(express.json());
+    // Match production mount order: customer router first, admin router second.
     app.use("/api/v1", customerRestRouter);
+    app.use("/api/v1", ledgerRestRouter);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
@@ -76,6 +80,9 @@ describe("customer REST API", () => {
       alias: "Rent",
       alreadyAdded: false,
     } as never);
+    vi.mocked(persistentLedger.getWalletBalance).mockResolvedValue({
+      walletId: "wlt_anna", ledger: "100.00", held: "0.00", available: "100.00", currency: "INR",
+    } as never);
     vi.mocked(persistentLedger.createTransfer).mockResolvedValue({
       id: "1",
       reference: "trf_customer_1",
@@ -97,6 +104,16 @@ describe("customer REST API", () => {
     expect(await response.json()).toEqual({ data: { signedOut: true } });
     expect(response.headers.get("set-cookie")).toContain("webdev_app_session=");
     expect(response.headers.get("set-cookie")).toContain("Expires=");
+  });
+
+  it("passes administrator ledger routes through the customer router to the admin router", async () => {
+    vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 42, role: "admin" } as never);
+    const response = await fetch(`${baseUrl}/api/v1/ledger/wallets/wlt_anna/balance`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: { walletId: "wlt_anna", available: "100.00" },
+    });
+    expect(persistentLedger.getWalletBalance).toHaveBeenCalledWith("wlt_anna");
   });
 
   it("returns a minimal customer session profile from the verified principal", async () => {
