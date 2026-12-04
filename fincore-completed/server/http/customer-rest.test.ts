@@ -141,6 +141,14 @@ describe("customer REST API", () => {
     expect(missing.status).toBe(400);
     expect(persistentLedger.createTransfer).not.toHaveBeenCalled();
 
+    const numericAmount = await fetch(`${baseUrl}/api/v1/customer/transfers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "customer-rest-numeric-amount" },
+      body: JSON.stringify({ ...body, amount: 5.25 }),
+    });
+    expect(numericAmount.status).toBe(400);
+    expect(persistentLedger.createTransfer).not.toHaveBeenCalled();
+
     const response = await fetch(`${baseUrl}/api/v1/customer/transfers`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": "customer-rest-1" },
