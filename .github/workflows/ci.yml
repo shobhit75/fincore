@@ -69,6 +69,18 @@ jobs:
         run: env MYSQL_PASSWORD=fincore_ci MYSQL_ROOT_PASSWORD=fincore_ci RISK_SERVICE_API_KEY=fincore_ci_risk_secret docker compose config --quiet
       - name: Build application container
         run: docker build --tag fincore:ci .
+      - name: Encrypted MySQL backup and restore drill
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: 3306
+          MYSQL_USER: root
+          MYSQL_PASSWORD: fincore_root_test
+          MYSQL_DATABASE: fincore_test
+          RESTORE_DATABASE: fincore_test_restore_drill
+          RESTORE_CONFIRM: YES
+          BACKUP_PASSPHRASE: fincore-ci-backup-passphrase-32-bytes-minimum
+          BACKUP_DIR: /tmp/fincore-ci-backup
+        run: ./scripts/backup-restore-drill.sh
 
   identity-security:
     name: Identity API build and Supertest security suite
