@@ -183,7 +183,7 @@ customerRestRouter.get("/customer/wallets/:walletId/payment-intents", endpoint(a
   const walletId = walletIdSchema.parse(request.params.walletId);
   const items = await paymentService.listPaymentIntents(user.id, walletId);
   // A customer may see their provider reference, but never the internal SQL ledger transaction ID.
-  return items.map(({ ledgerTransactionId: _ledgerTransactionId, ...item }) => item);
+  return items.map(({ id: _id, ledgerTransactionId: _ledgerTransactionId, ...item }) => item);
 }));
 
 customerRestRouter.post("/customer/wallets/:walletId/payment-intents", endpoint(async (request, response) => {
@@ -195,7 +195,7 @@ customerRestRouter.post("/customer/wallets/:walletId/payment-intents", endpoint(
     throw new LedgerError("VALIDATION", "A valid Idempotency-Key header is required");
   }
   const created = await paymentService.createPaymentIntent(user.id, walletId, body.amount, idempotencyKey);
-  const { ledgerTransactionId: _ledgerTransactionId, ...customerView } = created;
+  const { id: _id, ledgerTransactionId: _ledgerTransactionId, ...customerView } = created;
   return customerView;
 }, 201));
 
