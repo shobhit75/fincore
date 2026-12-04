@@ -240,10 +240,31 @@ async function accountRowsForWallets(connection: PoolConnection, walletIds: stri
 }
 
 async function balanceAndHolds(connection: PoolConnection, accountId: number): Promise<{ ledger: bigint; held: bigint }> {
-  const found = await rows<BalanceRow>(connection,
-    "SELECT COALESCE(SUM(CASE WHEN entry.entry_type = 'CREDIT' THEN entry.amount ELSE -entry.amount END), 0) AS balance, (SELECT COALESCE(SUM(h.amount), 0) FROM holds h WHERE h.account_id = ? AND h.status = 'ACTIVE' AND (h.expires_at IS NULL OR h.expires_at > NOW())) AS held FROM ledger_entries entry WHERE entry.account_id = ?",
-    [accountId, accountId]);
-  return { ledger: asAmount(found[0]?.balance), held: asAmount(found[0]?.held) };
+  // A transfer can begin its transaction and read authorization metadata before
+  // it obtains the wallet-account lock. Under InnoDB REPEATABLE READ, a later
+  // ordinary aggregate SELECT would keep using that earlier snapshot, even if
+  // this transaction waited for another transfer to commit. Locking reads are
+  // current reads: after the account lock is acquired, read the latest committed
+  // postings and holds so a waiting debit cannot spend a stale balance.
+  const entries = await rows<RowDataPacket & {
+    entry_type: "DEBIT" | "CREDIT";
+    amount: string | number;
+  }>(
+    connection,
+    "SELECT entry_type, amount FROM ledger_entries WHERE account_id = ? ORDER BY id FOR UPDATE",
+    [accountId],
+  );
+  const holds = await rows<RowDataPacket & { amount: string | number }>(
+    connection,
+    "SELECT amount FROM holds WHERE account_id = ? AND status = 'ACTIVE' AND (expires_at IS NULL OR expires_at > NOW()) ORDER BY id FOR UPDATE",
+    [accountId],
+  );
+  const ledger = entries.reduce(
+    (balance, entry) => balance + (entry.entry_type === "CREDIT" ? asAmount(entry.amount) : -asAmount(entry.amount)),
+    0n,
+  );
+  const held = holds.reduce((total, hold) => total + asAmount(hold.amount), 0n);
+  return { ledger, held };
 }
 
 async function writePosting(
