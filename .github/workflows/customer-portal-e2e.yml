@@ -1,0 +1,113 @@
+name: FinCore Customer Portal E2E
+
+on:
+  pull_request:
+    branches: [main, "integration/**", "work/**"]
+    paths:
+      - "fincore/**"
+      - "fincore-completed/**"
+      - "docs/RELEASE_READINESS.md"
+      - ".github/workflows/customer-portal-e2e.yml"
+  push:
+    branches: [main, "integration/**", "work/**"]
+    paths:
+      - "fincore/**"
+      - "fincore-completed/**"
+      - "docs/RELEASE_READINESS.md"
+      - ".github/workflows/customer-portal-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-e2e:
+    name: Customer portal and operator browser journey
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: fincore_root_test
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: fincore_test
+          MYSQL_USER: fincore
+          MYSQL_PASSWORD: fincore_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfincore_root_test --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      DATABASE_URL: mysql://fincore:fincore_test@127.0.0.1:3306/fincore_test
+      NODE_ENV: test
+      MANUS_PROJECT_ID: fincore-e2e
+      MANUS_JWT_SECRET: fincore-e2e-session-secret-at-least-thirty-two-characters
+      MANUS_OAUTH_API_URL: http://localhost:3010
+      MANUS_OAUTH_PORTAL_URL: http://localhost:3010
+      OWNER_OPEN_ID: e2e-operator
+      FINCORE_OUTBOX_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: fincore-completed/pnpm-lock.yaml
+
+      - name: Install canonical API dependencies
+        run: pnpm --dir fincore-completed install --frozen-lockfile
+
+      - name: Apply canonical migrations and install immutable audit triggers
+        run: pnpm --dir fincore-completed db:migrate
+        env:
+          DATABASE_URL: mysql://root:fincore_root_test@127.0.0.1:3306/fincore_test
+          FINCORE_RUNTIME_DB_USER: fincore
+          FINCORE_RUNTIME_DB_HOST: "%"
+          FINCORE_RUNTIME_DB_NAME: fincore_test
+
+      - name: Build canonical API and operator console
+        run: pnpm --dir fincore-completed build
+
+      - name: Install customer portal dependencies
+        working-directory: fincore
+        run: npm install --no-package-lock --no-audit --no-fund
+
+      - name: Install pinned Playwright runner
+        working-directory: fincore
+        run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.65.2
+
+      - name: Install Chromium and system dependencies
+        working-directory: fincore
+        run: npx playwright install --with-deps chromium
+
+      - name: Build customer portal
+        working-directory: fincore
+        env:
+          FINCORE_API_ORIGIN: http://localhost:3001
+          NEXT_PUBLIC_MANUS_PROJECT_ID: fincore-e2e
+          NEXT_PUBLIC_MANUS_OAUTH_PORTAL_URL: http://localhost:3010
+        run: npm run build
+
+      - name: Run customer and operator browser journeys
+        working-directory: fincore
+        run: npm run test:e2e
+
+      - name: Upload Playwright report and failure traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fincore-playwright-report
+          path: |
+            fincore/playwright-report/
+            fincore/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

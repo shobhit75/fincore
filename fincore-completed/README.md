@@ -1,44 +1,63 @@
-# FinCore Ledger & Transfer Engine
+# FinCore — canonical ledger and payment-operations application
 
-React / Express / tRPC / Drizzle starter, adapted from the Sandbox web-db-user template.
+This directory contains the canonical MySQL-backed financial application: the React operator console, Express REST API, tRPC procedures, Drizzle data model, ledger engine, migrations and outbox worker. The customer-facing Next.js portal is in the repository's fincore/ directory; the private Python FastAPI risk service is in services/risk/.
 
-- `pnpm dev`: development server; honors `PORT` (default 3000).
-- `pnpm build` / `pnpm start`: build and serve `dist/index.js` and `dist/public/`.
-- `pnpm db:migrate`: apply reviewed, checked-in MySQL migrations and install immutable wallet-ownership audit triggers. Use the privileged migration identity; the application/worker account should retain CRUD-only grants. Do not use schema push against an existing financial database.
-- `pnpm check` / `pnpm test`: types and application tests.
-- The admin Risk & Analytics page runs the private FastAPI service on demand and stores each result in MySQL. Review/decline recommendations require a human decision; an unavailable service produces a persisted retry-required status and does not alter the transfer.
-- Customer wallet top-ups use a **sandbox-only** payment adapter. Payment intents are customer/wallet scoped and idempotent; a valid timestamped HMAC webhook credits the wallet through a balanced ledger posting and records a deduplicated webhook inbox event. This does not connect to a real payment provider or collect money.
-- Configure `SANDBOX_WEBHOOK_SECRET` to a fresh random secret before sending a sandbox callback. `POST /api/v1/webhooks/sandbox` accepts raw JSON signed with `X-Sandbox-Timestamp` and `X-Sandbox-Signature` (`v1=<hex HMAC-SHA256>`); timestamps older than five minutes are rejected. The callback is intentionally a test integration, not a production PSP contract.
+## Runtime services
 
-Start with the Webdev skill's default-template guide. Platform login, storage, payments and service contracts live in its shared references; read the relevant capability before extending its helper.
+| Service | Responsibility | Data boundary |
+|---|---|---|
+| app | Operator console, REST v1, tRPC and customer APIs | MySQL-backed session, wallet and ledger services |
+| db | MySQL 8.4/InnoDB | Financial source of truth and durable outbox |
+| migrate | One-shot schema migration and audit-trigger installation | Separate privileged migration identity |
+| worker | Transactional outbox, notifications and optional signed webhook delivery | Separate runtime DB identity; bounded retries and dead letters |
+| risk | Private FastAPI/Pydantic risk assessment | Server-to-server bearer token; no ledger write access |
 
-`server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
+The canonical store is **MySQL**, not PostgreSQL. The durable queue is a **MySQL transactional outbox and worker**, not Redis/BullMQ. These are deliberate substitutions described in [the integration map](../docs/INTEGRATION_MAP.md) and [delivery status](TODO.md); they should be treated as such when comparing the implementation to the original rubric.
 
-Platform configuration is readable and editable through `webdev.config`. Default settings are initial values, not enforced constraints. The agent may modify the files, commands and configuration or follow the flexible guide for another stack.
+## Local setup
 
+Requirements: Docker Engine and Docker Compose. Interactive login also requires the configured platform OAuth/runtime values.
 
-## Customer session security
+1. Copy .env.example to .env and generate fresh local-only values for database passwords, session signing, risk-service authentication and sandbox webhook signing.
+2. Start from this directory:
 
-Interactive OAuth login writes a row to `auth_sessions` before the HTTP-only cookie is issued. Migration `0009_auth_sessions.sql` stores the session JTI, database owner, SHA-256 hash of the exact signed token, issue/expiry timestamps and revocation state. The token itself is never stored. Customer API requests fail closed when the matching registry row is missing, expired, revoked, owned by a different user or bound to a different token hash.
+```bash
+docker compose up --build
+```
 
-The customer portal's Security & sessions screen lists up to 25 active sessions for the signed-in account, lets the customer revoke one other session, and can revoke all other sessions while preserving the current request. It does not claim to identify a device, IP address or location because this application does not collect that telemetry. Existing stateless browser sessions from before migration 0009 must sign in again to obtain a registered session.
+3. Open http://localhost:3000. Liveness is /api/health; database/migration/worker readiness is /api/ready.
+4. Swagger UI is /api/docs/; REST v1 is under /api/v1; tRPC is under /api/trpc.
+5. The separate worker consumes the durable outbox. Use docker compose ps and docker compose logs app worker risk migrate to inspect service state.
+6. Stop with docker compose down. Use docker compose down -v only when intentionally deleting the local database volume.
 
+For local Node development:
 
-## Durable outbox and optional signed webhook lane
+```bash
+corepack enable
+pnpm install --frozen-lockfile
+docker compose up -d db
+pnpm db:migrate
+pnpm check
+pnpm test
+pnpm build
+pnpm dev
+```
 
-The canonical worker remains a single process for both outbox projections. It first materializes the event into the existing in-app notification queue; when signed delivery is explicitly enabled, the same transaction also creates an independent `outbox_webhook_deliveries` record. Internal notifications and external HTTP delivery therefore share the source event and worker, but have separate leases, attempts, results and dead-letter states.
+Run the separate worker with pnpm worker. Do not point development, test or browser-E2E commands at a production database.
 
-External delivery is disabled by default. Set `FINCORE_OUTBOX_ENABLED=true`, `FINCORE_OUTBOX_WEBHOOK_URL` and `FINCORE_OUTBOX_SIGNING_SECRET` on the worker only. The secret must contain at least 32 UTF-8 bytes. Production requires HTTPS; the target is operator-configured, redirects are not followed, and event fields cannot change the destination. The worker signs timestamp + stable event ID + event type + exact stored payload using HMAC-SHA256. Delivery is at-least-once; a receiver must validate the signature and replay window and deduplicate by stable event ID.
+## Financial and security invariants
 
-Transient network errors/timeouts and HTTP 408, 425, 429 and 5xx retry with capped exponential backoff. Permanent responses or exhausted attempts enter dead letter. Administrator tRPC procedures list safe webhook delivery metadata and requeue one dead-letter row with a mandatory reason and an append-only audit event. The signed queue never exposes payloads, target URLs or signing secrets through the operations view.
+- Money is represented with decimal-safe values; posted ledger transactions must balance.
+- Ledger writes, idempotency records and outbox events use database transactions. Writes are not blindly retried after ambiguous connection loss.
+- Reversals and refunds create compensating postings; posted history is not rewritten.
+- Customer IDs and ownership are derived from verified server-side sessions. Wallet reads and transfers enforce persistent owner and beneficiary-consent checks.
+- The runtime application/worker DB identity is separate from the privileged migration identity; migrations install immutable wallet-ownership audit triggers and restrict runtime grants.
+- Sandbox callbacks use timestamped raw-body HMAC-SHA256 verification and event deduplication. No real payment provider is connected.
+- Risk assessments are deterministic educational heuristics and advisory only; administrators record any explicit review decision.
+- Customer sessions are persisted by owner, JTI and SHA-256 token hash; revoked, expired, foreign or unregistered tokens fail closed.
 
-Migration `0010_signed_webhook_outbox.sql` creates the independent queue. The optional projection is created for events dispatched while the feature is enabled; previously published events are not automatically backfilled when enabling it later. See `docs/runbooks/outbox-backlog.md` before configuring a receiver or retrying dead letters.
+## Assurance and operations
 
+Run pnpm check, pnpm test and pnpm build before local review. The repository CI additionally performs MySQL-backed integration tests, full Compose startup, readiness/worker checks, MySQL restart and network-partition recovery, image vulnerability scanning, and encrypted backup/restore verification. The customer/recipient/operator Playwright journey lives in fincore/e2e/ and is run by .github/workflows/customer-portal-e2e.yml.
 
-## Recipient consent and wallet ownership recovery
-
-A beneficiary request is bound to the wallet's current owner and starts in `PENDING`. Only that current owner can approve or reject it. Customer transfers require an `ACTIVE` consent row that still matches the current wallet owner after the source and destination account rows are locked. Releasing or recovering a wallet invalidates the old pending/active consents.
-
-Wallet ownership transitions are recorded in `wallet_ownership_events`; database triggers reject UPDATE and DELETE. New recovery cases require a maker-checker pair (the requester cannot approve/reject their own case), an unchanged ownership-history snapshot, customer confirmation, and a wallet with no active holds or in-flight transfers. The snapshot prevents stale A→B→A recovery approvals. Voluntary release is allowed only for a zero-balance wallet with no active holds or in-flight transfers.
-
-Migrations `0011_beneficiary_recipient_consent.sql` and `0012_wallet_ownership_recovery_audit.sql` extend the existing main migration history without renaming/replaying migrations `0006`–`0010`. The migration identity must be privileged to apply schema DDL and install triggers. The trigger installer then revokes all privileges from the runtime principal and grants CRUD only. Docker Compose and CI run migrations using a separate migration identity; see `docs/API.md` and `.env.example` for local setup.
+Operational procedures are in [the database outage runbook](../docs/runbooks/database-outage.md), [incident drills](../docs/INCIDENT_DRILLS.md), and [deployment guide](../docs/DEPLOYMENT.md). The application is an educational simulation, not a production financial service. Do not process real funds.

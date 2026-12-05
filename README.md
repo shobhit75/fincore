@@ -104,6 +104,21 @@ It listens on `http://localhost:3001`. The OpenAPI 3.1 file is served at `/opena
 - Payment operations are a sandbox simulator: signed callbacks can post wallet top-ups, while refunds post compensating entries and settlement reconciliation records match/exception results. No real payment network is connected.
 - App-issued JWTs include a JTI; logout persists revocation in MySQL and authentication fails closed when revocation state cannot be checked.
 
+
+## Reviewer guide and assessment alignment
+
+The canonical submission is the integrated MySQL-backed ledger and operations service in the fincore-completed directory, with the Next.js customer portal in fincore/ and the private Python FastAPI risk service in services/risk/. The customer, recipient and operator browser journey is exercised by the dedicated [Playwright E2E workflow](.github/workflows/customer-portal-e2e.yml); it uses a fixed test-only identity provider and a disposable MySQL database, never production identities or data.
+
+### Explicit architecture choices
+
+The original assessment baseline names PostgreSQL and Redis/BullMQ. The canonical implementation deliberately uses **MySQL 8.4/InnoDB with Drizzle** for the financial system of record and a **MySQL transactional outbox plus a separate worker** for durable asynchronous delivery. The REST facade is Express; tRPC is also used for the operator/customer application procedures. The Python risk boundary is FastAPI/Pydantic. This gives the ledger and its outbox atomic database transactions, but it is an explicit technology substitution: the repository does not claim to implement PostgreSQL or Redis/BullMQ. Review these choices against the assessment rubric rather than inferring technology parity from similar behavior.
+
+### Review evidence
+
+- Canonical CI applies migrations, typechecks, runs the MySQL-backed suite, builds the application image, starts the complete Compose stack, injects MySQL/API/worker failures, scans the image and runs encrypted backup/restore verification. The merged recovery change passed in [CI run #786](https://github.com/shobhit75/fincore/actions/runs/47571184390); post-merge main verification passed in [CI run #787](https://github.com/shobhit75/fincore/actions/runs/47572296018).
+- Browser E2E coverage is maintained separately from unit/integration tests and verifies customer login, recipient consent, transfer, statement, operator reversal, role denial and persistent logout revocation.
+- The assessment prototypes are retained as historical/design evidence. The canonical runtime does not use their process-memory stores as financial or identity sources of truth.
+
 ## Security and data warning
 
 Never put real customer, bank, card, or production credentials into this repository. Use test data only. Do not deploy this prototype to process real funds. See [container release and deployment](docs/DEPLOYMENT.md), [security policy](SECURITY.md) and [release readiness](docs/RELEASE_READINESS.md) before treating any feature as production-ready.
