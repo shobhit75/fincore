@@ -13,6 +13,7 @@ on:
     paths:
       - "fincore/**"
       - "fincore-completed/**"
+      - "docs/RELEASE_READINESS.md"
       - ".github/workflows/customer-portal-e2e.yml"
   workflow_dispatch:
 
