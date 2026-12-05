@@ -6,7 +6,7 @@ Status reflects the consolidated canonical implementation. A checked item means 
 - [x] Canonical app Dockerfile exists.
 - [x] MySQL Compose topology and environment template added.
 - [x] Migrations run as a one-shot container before app startup.
-- [x] Run a disposable MySQL backup/restore drill in CI and compare restored user and ledger transaction counts; fresh-host restart persistence still requires the target deployment environment.
+- [x] Run a disposable MySQL backup/restore drill in CI and compare restored user and ledger transaction counts; CI also exercises an in-place MySQL container restart and verifies the Compose volume preserves a canary row. Fresh-host restart persistence still requires the target deployment environment.
 - [x] Run the application container as a non-root user.
 - [x] Add Trivy HIGH/CRITICAL vulnerability scans to canonical app and Python risk-service container CI builds; the tag workflow publishes both versioned images. Immutable promotion still depends on release tagging and GHCR policy.
 
@@ -24,7 +24,7 @@ Status reflects the consolidated canonical implementation. A checked item means 
 - [x] Identity API Supertest security suite.
 - [x] Identity API Zod upgrade and lockfile refresh; `npm audit --audit-level high` passes. Moderate advisories remain documented by npm audit and are not treated as high/critical release blockers.
 - [x] MySQL-backed integration tests for transfer idempotency races, reversal postings, hold lifecycle and Risk/Operations read models.
-- [x] Add MySQL integration cases for duplicate callbacks, refund rollback/over-refund, dispute state constraints, reconciliation exceptions, outbox delivery and session revocation; broader host-level crash/restart fault injection remains deployment-specific.
+- [x] Add MySQL integration cases for duplicate callbacks, refund rollback/over-refund, dispute state constraints, reconciliation exceptions, outbox delivery and session revocation; CI also injects a MySQL restart and app/worker database-network partitions, asserting fail-closed readiness and recovery. Host-level crash/restart testing remains deployment-specific.
 - [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
 
