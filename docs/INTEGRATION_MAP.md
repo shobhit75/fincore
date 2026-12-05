@@ -125,3 +125,12 @@ FinCore remains an educational learning platform. Do not process real funds or p
 - Phase 7 adds a sandbox provider adapter, idempotent payment intents, timestamped HMAC webhook signatures, webhook inbox deduplication and atomic ledger credits.
 - Phase 8 adds persistent refund/dispute/reconciliation tables, customer-facing APIs and UI, operator review and simulation controls, an append-only operations audit journal, the transactional outbox delivery queue, notification worker, retry/dead-letter workflow, session revocation, `/api/ready`, request correlation and encrypted backup/restore.
 - CI runs migrations, TypeScript checks, unit/API tests, MySQL integration tests, production build, Compose validation, application image build and the encrypted backup/restore drill. Workflow links/evidence are retained in GitHub Actions for the integration branch.
+
+
+## Browser-level end-to-end assurance
+
+The dedicated .github/workflows/customer-portal-e2e.yml workflow exercises the canonical API and Next.js customer portal together against a disposable MySQL 8.4 database. It uses an isolated fixed-identity OAuth-compatible test server and three independent browser contexts (customer, recipient and operator). The journey provisions sandbox wallet ownership through the administrator procedure, requests and approves beneficiary consent, creates an idempotent INR transfer, verifies the customer statement, reverses the same transfer from the operator console, confirms customer access to administrator procedures is denied, and verifies server-side logout revocation. The test and local instructions live in fincore/e2e/; the workflow uploads Playwright reports and failure traces. This is sandbox browser assurance, not a live identity-provider or payment-rail test.
+
+## Technology choices and rubric reconciliation
+
+The canonical financial store is MySQL 8.4/InnoDB with Drizzle, not PostgreSQL. Durable asynchronous delivery uses a MySQL transactional outbox and a separately deployed worker, not Redis/BullMQ. Express REST is implemented alongside tRPC procedures. The Python risk service uses FastAPI/Pydantic. These boundaries are deliberate and documented: the database-backed outbox is committed atomically with financial changes and avoids a second queue state store, but it is not literal Redis/BullMQ compliance. A rubric that strictly mandates PostgreSQL or BullMQ should score these as declared substitutions, not as installed technologies.

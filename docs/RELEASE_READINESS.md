@@ -26,7 +26,7 @@ Status reflects the consolidated canonical implementation. A checked item means 
 - [x] MySQL-backed integration tests for transfer idempotency races, reversal postings, hold lifecycle and Risk/Operations read models.
 - [x] Add MySQL integration cases for duplicate callbacks, refund rollback/over-refund, dispute state constraints, reconciliation exceptions, outbox delivery and session revocation; host-level crash/restart testing remains deployment-specific.
 - [x] Verify MySQL container restart persistence plus API and worker database-network recovery in the disposable Compose CI stack (FinCore CI run #786, 2026-12-05).
-- [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
+- [x] Run the integrated Playwright customer/recipient/operator browser journey on the current main-based branch (portal CI run [#47574164057](https://github.com/shobhit75/fincore/actions/runs/47574164057) passed). Coverage includes login, beneficiary consent, transfer, statement, operator reversal, role denial and persistent logout revocation.
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
 
 ## Risk and Payment Operations
