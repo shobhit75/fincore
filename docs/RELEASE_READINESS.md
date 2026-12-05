@@ -52,7 +52,7 @@ Status reflects the consolidated canonical implementation. A checked item means 
 - [ ] Verify least-privilege database grants, TLS, secret rotation and audit retention.
 
 ## Functional integration
-- [ ] Integrate and validate canonical five-role RBAC: MySQL role/assignment/audit migrations, REST + tRPC permission enforcement, staff workspaces, role-administration UI and MySQL-backed grant/revocation tests. Do not check this gate until the new migration and all role-specific CI tests pass.
+- [x] Integrate and validate canonical five-role RBAC: MySQL role/assignment/audit migrations, REST + tRPC permission enforcement, staff workspaces, role-administration UI and MySQL-backed grant/revocation tests. Verified by core CI run [#47577433854](https://github.com/shobhit75/fincore/actions/runs/47577433854) and portal/Playwright CI run [#47577433821](https://github.com/shobhit75/fincore/actions/runs/47577433821), both passed on the final RBAC application head.
 - [x] Canonical operator UI calls ledger procedures for financial reads and mutations.
 - [x] Connect the customer portal to the canonical customer session and wallet REST APIs through its same-origin BFF and ownership checks.
 - [x] Canonical customer sessions are bound to MySQL registry rows by owner, JTI and SHA-256 token hash; customer session inventory, single-session revocation and revoke-others preserve the current request session. Administrator operations and dispute actions are audit-persisted. The separate legacy Project 2 prototype still has its own process-memory store and is not the canonical identity provider.

@@ -1,6 +1,6 @@
 # ADR 0005: Persist and enforce the five-role FinCore access model
 
-- **Status:** Proposed pending CI verification
+- **Status:** Accepted
 - **Date:** 2026-12-06
 - **Decision owners:** FinCore project
 
@@ -45,3 +45,10 @@ The Project 2 identity prototype defines five roles—customer, support_agent, o
 - REST and tRPC authorization tests prove every role's allowed and denied actions.
 - Customer and staff UI builds; staff views expose only their assigned workspace.
 - Full canonical CI and dependency security audit pass.
+
+
+## Acceptance evidence
+
+- Core CI run [#47577433854](https://github.com/shobhit75/fincore/actions/runs/47577433854) passed migrations, typecheck, unit/API tests (including the MySQL RBAC integration suite), production build, container build, Compose readiness, MySQL restart/API-worker network fault injection, HIGH/CRITICAL image scan and encrypted backup/restore.
+- Customer Portal CI run [#47577433821](https://github.com/shobhit75/fincore/actions/runs/47577433821) passed portal typecheck/build and the full customer/recipient/operator Playwright browser journey using the canonical role mapping.
+- Dependency security audit passed on the same final application head.
