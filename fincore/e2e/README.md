@@ -14,14 +14,39 @@ The browser test signs in as a customer, recipient and operator through the real
 
 ## Run in CI
 
-The dedicated GitHub Actions workflow creates a disposable MySQL 8.4 database, applies the canonical migrations and ownership audit triggers, builds the backend and portal, installs Chromium, and runs the browser suite from the fincore directory with:
+The dedicated GitHub Actions workflow creates a disposable MySQL 8.4 database, applies the canonical migrations and ownership audit triggers, builds the backend and portal, installs Chromium, and runs the browser suite from the `fincore/` directory with:
 
-    npm run test:e2e
+```bash
+npm run test:e2e
+```
 
 CI installs the frontend dependencies and pinned Playwright runner in its ephemeral workspace. Browser traces, screenshots and the HTML report are uploaded for failed-run diagnosis. The workflow database is discarded after the job.
 
 ## Local prerequisites
 
-Start a disposable MySQL 8.4 instance and apply the canonical migrations from the fincore-completed directory using the same database credentials configured in DATABASE_URL. Build the backend and portal before running the browser suite. The Playwright configuration starts the local OAuth test provider, backend and portal itself.
+Use a disposable MySQL 8.4 database. Never point this test at a production database. The suite creates test users, wallet ownership, beneficiary consent, a transfer and a reversal; discard the database after the run.
 
-Never point the E2E suite at a production database. The test creates users, wallet ownership, beneficiary consent, transfer and reversal records, then relies on the disposable database being discarded.
+1. In `fincore-completed/`, configure `DATABASE_URL` for the disposable database, then install, migrate and build the canonical backend:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm db:migrate
+pnpm build
+```
+
+2. In `fincore/`, install the portal dependencies and the same pinned Playwright runner used by CI:
+
+```bash
+npm install --no-package-lock --no-audit --no-fund
+npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.65.2
+npx playwright install chromium
+```
+
+3. Build the portal with the local E2E identity-provider settings, then run the suite:
+
+```bash
+FINCORE_API_ORIGIN=http://localhost:3001 NEXT_PUBLIC_MANUS_PROJECT_ID=fincore-e2e NEXT_PUBLIC_MANUS_OAUTH_PORTAL_URL=http://localhost:3010 npm run build
+npm run test:e2e
+```
+
+The Playwright configuration starts the local test OAuth provider, backend and portal. It supplies fixed, test-only JWT and owner settings to the backend process; no external OAuth credentials are needed.
