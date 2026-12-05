@@ -10,7 +10,6 @@ umask 077
 readonly DB_SERVICE="db"
 readonly APP_SERVICE="app"
 readonly WORKER_SERVICE="worker"
-readonly API_URL="http://127.0.0.1:3000/api/ready"
 readonly PROBE_OPEN_ID="fincore-recovery-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 
 DB_STOPPED=0
@@ -126,7 +125,7 @@ wait_for_worker_heartbeat_after() {
   local attempt
   local latest
   for attempt in $(seq 1 60); do
-    latest="$(worker_heartbeat_epoch)"
+    latest="$(worker_heartbeat_epoch 2>/dev/null || echo 0)"
     if [[ "$latest" =~ ^[0-9]+$ ]] && (( latest > baseline )); then
       log "Worker heartbeat advanced after recovery (before=$baseline, after=$latest)"
       return 0
