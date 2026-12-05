@@ -48,7 +48,7 @@ export default function RoleWorkspace({ roles, permissions, displayName }: Props
     retry: false,
     refetchInterval: 30_000,
   });
-  const candidates = trpc.operations.riskCandidates.useQuery(undefined, {
+  const candidates = trpc.risk.candidates.useQuery(undefined, {
     enabled: canAssessRisk,
     retry: false,
     refetchInterval: 30_000,
@@ -57,7 +57,7 @@ export default function RoleWorkspace({ roles, permissions, displayName }: Props
   const assess = trpc.risk.assessTransfer.useMutation({
     onSuccess: async () => {
       await utils.risk.assessments.invalidate();
-      await utils.operations.riskCandidates.invalidate();
+      await utils.risk.candidates.invalidate();
     },
   });
 

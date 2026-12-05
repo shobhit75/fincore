@@ -145,7 +145,6 @@ export const appRouter = router({
       }
     }),
   }),
-  administration: router({
     accessControl: router({
       roles: adminProcedure.query(async () => ACCESS_ROLE_NAMES.map(roleName => ({
         roleName,
@@ -174,6 +173,7 @@ export const appRouter = router({
         }
       }),
     }),
+  administration: router({
     walletOwnership: router({
       assign: adminProcedure.input(z.object({
         userId: z.number().int().positive(),
