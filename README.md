@@ -122,3 +122,8 @@ The original assessment baseline names PostgreSQL and Redis/BullMQ. The canonica
 ## Security and data warning
 
 Never put real customer, bank, card, or production credentials into this repository. Use test data only. Do not deploy this prototype to process real funds. See [container release and deployment](docs/DEPLOYMENT.md), [security policy](SECURITY.md) and [release readiness](docs/RELEASE_READINESS.md) before treating any feature as production-ready.
+
+
+## Canonical identity and five-role access control
+
+The integrated application retains the signed OAuth/JWT session registry and stores active roles in MySQL. It enforces five assessment roles—customer, support_agent, operations_analyst, finance_admin and platform_admin—through one shared permission matrix used by both REST and tRPC. Role assignment/revocation is platform-admin-only, reason-required, transactionally serialized and recorded in an append-only audit journal. The legacy identity prototype is retained as design evidence, not as the live identity database. See [the RBAC architecture decision](docs/decisions/0005-five-role-rbac.md).

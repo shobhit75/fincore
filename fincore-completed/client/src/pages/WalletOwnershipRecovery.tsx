@@ -6,7 +6,7 @@ import { trpc } from "@/lib/trpc";
 export default function WalletOwnershipRecovery() {
   const utils = trpc.useUtils();
   const meQuery = trpc.auth.me.useQuery(undefined, { staleTime: 30_000 });
-  const isAdmin = meQuery.data?.role === "admin";
+  const isAdmin = meQuery.data?.roles?.includes("platform_admin") === true;
   const requestsQuery = trpc.administration.walletOwnership.recoveryRequests.useQuery(undefined, {
     enabled: isAdmin,
     retry: false,

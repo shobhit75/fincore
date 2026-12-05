@@ -3,7 +3,7 @@
   "info": {
     "title": "FinCore Customer, Ledger and Operations API",
     "version": "1.0.0",
-    "description": "Authenticated customer and administrator REST APIs over the canonical MySQL ledger. Customer endpoints enforce the signed user's wallet ownership and registered-beneficiary rules. Educational internal-wallet simulation; no external provider is connected. Sandbox wallet top-ups use a non-networked simulator and timestamped HMAC webhooks; no real payment provider is connected. Customer payment intents, refund/dispute workflows, sandbox reconciliation and outbox administration are persisted in MySQL. The payment adapter is a simulator, not a live PSP."
+    "description": "Authenticated customer and administrator REST APIs over the canonical MySQL ledger. Customer endpoints enforce the signed user's wallet ownership and registered-beneficiary rules. Educational internal-wallet simulation; no external provider is connected. Sandbox wallet top-ups use a non-networked simulator and timestamped HMAC webhooks; no real payment provider is connected. Customer payment intents, refund/dispute workflows, sandbox reconciliation and outbox administration are persisted in MySQL. The payment adapter is a simulator, not a live PSP. Canonical access management uses five MySQL-backed roles and permission checks on both REST and tRPC. Staff support endpoints are read-only, and role management is restricted to platform administrators."
   },
   "servers": [
     {
@@ -2315,6 +2315,295 @@
           }
         }
       }
+    },
+    "/v1/access-control/roles": {
+      "get": {
+        "tags": [
+          "Access control"
+        ],
+        "summary": "List the canonical five-role permission catalogue",
+        "description": "Requires platform:write (platform_admin).",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/access-control/users": {
+      "get": {
+        "tags": [
+          "Access control"
+        ],
+        "summary": "List users and their active persisted roles",
+        "description": "Returns safe account metadata and active role assignments. Requires platform:write.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/access-control/events": {
+      "get": {
+        "tags": [
+          "Access control"
+        ],
+        "summary": "List append-only role assignment and revocation events",
+        "description": "Requires platform:write. No bearer tokens or credential material are returned.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/access-control/users/{userId}/roles": {
+      "post": {
+        "tags": [
+          "Access control"
+        ],
+        "summary": "Assign an access role",
+        "description": "Requires platform:write. A reason is mandatory. Self-role changes are rejected.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "Database user ID receiving the role.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roleName": {
+                    "type": "string",
+                    "enum": [
+                      "customer",
+                      "support_agent",
+                      "operations_analyst",
+                      "finance_admin",
+                      "platform_admin"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "roleName",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/access-control/users/{userId}/roles/{roleName}": {
+      "delete": {
+        "tags": [
+          "Access control"
+        ],
+        "summary": "Revoke an access role",
+        "description": "Requires platform:write. A reason is mandatory. The configured OAuth owner and final active platform administrator cannot be demoted.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "Database user ID losing the role.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "roleName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "customer",
+                "support_agent",
+                "operations_analyst",
+                "finance_admin",
+                "platform_admin"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/support/customers": {
+      "get": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "Search customer accounts",
+        "description": "Requires customer:read and an active staff role. Read-only; staff accounts are excluded.",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/support/customers/{userId}/wallets": {
+      "get": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "List a customer's owned wallet metadata",
+        "description": "Requires wallet:read and an active staff role. Returns safe wallet metadata only.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "Database customer user ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/support/customers/{userId}/beneficiaries": {
+      "get": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "List a customer's beneficiary metadata",
+        "description": "Requires beneficiary:read and an active staff role.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "Database customer user ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2915,6 +3204,41 @@
         },
         "required": [
           "data"
+        ],
+        "additionalProperties": false
+      },
+      "AccessRole": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "support_agent",
+          "operations_analyst",
+          "finance_admin",
+          "platform_admin"
+        ]
+      },
+      "AccessRoleAssignment": {
+        "type": "object",
+        "properties": {
+          "roleName": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "support_agent",
+              "operations_analyst",
+              "finance_admin",
+              "platform_admin"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "roleName",
+          "reason"
         ],
         "additionalProperties": false
       }

@@ -5,6 +5,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 vi.mock("../_core/sdk", () => ({
   sdk: { authenticateRequest: vi.fn() },
 }));
+
+vi.mock("../db", () => ({
+  getUserAccessRoles: vi.fn(),
+  listAccessControlUsers: vi.fn(),
+  listAccessRoleEvents: vi.fn(),
+  setUserAccessRole: vi.fn(),
+  listSupportCustomers: vi.fn(),
+  listSupportWalletsForCustomer: vi.fn(),
+  listSupportBeneficiariesForCustomer: vi.fn(),
+}));
+
 vi.mock("../persistent-ledger", () => ({
   persistentLedger: {
     getWalletBalance: vi.fn(),
@@ -36,6 +47,7 @@ vi.mock("../payment-operations", () => ({
 }));
 
 import { sdk } from "../_core/sdk";
+import { getUserAccessRoles, listAccessControlUsers, listSupportCustomers, setUserAccessRole } from "../db";
 import { persistentLedger } from "../persistent-ledger";
 import { paymentService } from "../payment-service";
 import { paymentOperations } from "../payment-operations";
@@ -59,6 +71,10 @@ describe("canonical REST facade", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 42, role: "admin" } as never);
+    vi.mocked(getUserAccessRoles).mockResolvedValue(["platform_admin"]);
+    vi.mocked(listAccessControlUsers).mockResolvedValue([{ id: 43, name: "Support Reviewer", email: "support@example.test", legacyRole: "user", roles: ["support_agent"] }] as never);
+    vi.mocked(listSupportCustomers).mockResolvedValue([{ id: 43, name: "Customer", email: "customer@example.test", lastSignedIn: new Date() }] as never);
+    vi.mocked(setUserAccessRole).mockResolvedValue(["support_agent"]);
     vi.mocked(persistentLedger.getWalletBalance).mockResolvedValue({
       walletId: "wlt_anna",
       ledger: "100.00",
@@ -149,10 +165,78 @@ describe("canonical REST facade", () => {
 
   it("rejects non-administrator users before invoking ledger services", async () => {
     vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 43, role: "user" } as never);
+    vi.mocked(getUserAccessRoles).mockResolvedValue(["customer"]);
     const response = await fetch(`${baseUrl}/api/v1/ledger/wallets/wlt_anna/balance`);
     expect(response.status).toBe(403);
     expect(persistentLedger.getWalletBalance).not.toHaveBeenCalled();
   });
+
+
+  it("allows operations analysts operational and advisory-risk reads but denies ledger and review writes", async () => {
+    vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 44, role: "user" } as never);
+    vi.mocked(getUserAccessRoles).mockResolvedValue(["operations_analyst"]);
+
+    const riskRead = await fetch(`${baseUrl}/api/v1/risk/assessments`);
+    expect(riskRead.status).toBe(200);
+
+    const operationsAudit = await fetch(`${baseUrl}/api/v1/operations/audit`);
+    expect(operationsAudit.status).toBe(200);
+
+    const financeRead = await fetch(`${baseUrl}/api/v1/ledger/wallets/wlt_anna/balance`);
+    expect(financeRead.status).toBe(403);
+    expect(persistentLedger.getWalletBalance).not.toHaveBeenCalled();
+
+    const riskReview = await fetch(`${baseUrl}/api/v1/risk/assessments/7/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision: "APPROVED", note: "Analyst cannot approve reviews" }),
+    });
+    expect(riskReview.status).toBe(403);
+    expect(persistentLedger.reviewRiskAssessment).not.toHaveBeenCalled();
+  });
+
+  it("gives support agents read-only support access without ledger or risk privileges", async () => {
+    vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 45, role: "user" } as never);
+    vi.mocked(getUserAccessRoles).mockResolvedValue(["support_agent"]);
+
+    const customers = await fetch(`${baseUrl}/api/v1/support/customers`);
+    expect(customers.status).toBe(200);
+    expect(listSupportCustomers).toHaveBeenCalledWith("");
+
+    const ledger = await fetch(`${baseUrl}/api/v1/ledger/transfers`);
+    expect(ledger.status).toBe(403);
+
+    const risk = await fetch(`${baseUrl}/api/v1/risk/assessments`);
+    expect(risk.status).toBe(403);
+  });
+
+  it("exposes persistent role management only to platform administrators", async () => {
+    vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 42, role: "admin" } as never);
+    vi.mocked(getUserAccessRoles).mockResolvedValue(["platform_admin"]);
+
+    const roles = await fetch(`${baseUrl}/api/v1/access-control/roles`);
+    expect(roles.status).toBe(200);
+    const body = await roles.json();
+    expect(body.data.map((role: { roleName: string }) => role.roleName)).toEqual([
+      "customer", "support_agent", "operations_analyst", "finance_admin", "platform_admin",
+    ]);
+
+    const users = await fetch(`${baseUrl}/api/v1/access-control/users`);
+    expect(users.status).toBe(200);
+    expect(listAccessControlUsers).toHaveBeenCalledWith(200);
+
+    const assigned = await fetch(`${baseUrl}/api/v1/access-control/users/43/roles`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roleName: "support_agent", reason: "Assign support review duties" }),
+    });
+    expect(assigned.status).toBe(201);
+    expect(setUserAccessRole).toHaveBeenCalledWith({
+      actorUserId: 42, targetUserId: 43, roleName: "support_agent",
+      action: "ASSIGN", reason: "Assign support review duties",
+    });
+  });
+
 
   it("fails closed when the platform session is invalid", async () => {
     vi.mocked(sdk.authenticateRequest).mockRejectedValue(new Error("invalid session"));
@@ -240,6 +324,7 @@ describe("canonical REST facade", () => {
 
   it("blocks all payment operations for non-administrators", async () => {
     vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 43, role: "user" } as never);
+    vi.mocked(getUserAccessRoles).mockResolvedValue(["customer"]);
     const response = await fetch(`${baseUrl}/api/v1/operations/reconciliation`, {
       method: "GET",
     });

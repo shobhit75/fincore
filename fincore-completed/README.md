@@ -61,3 +61,14 @@ Run the separate worker with pnpm worker. Do not point development, test or brow
 Run pnpm check, pnpm test and pnpm build before local review. The repository CI additionally performs MySQL-backed integration tests, full Compose startup, readiness/worker checks, MySQL restart and network-partition recovery, image vulnerability scanning, and encrypted backup/restore verification. The customer/recipient/operator Playwright journey lives in fincore/e2e/ and is run by .github/workflows/customer-portal-e2e.yml.
 
 Operational procedures are in [the database outage runbook](../docs/runbooks/database-outage.md), [incident drills](../docs/INCIDENT_DRILLS.md), and [deployment guide](../docs/DEPLOYMENT.md). The application is an educational simulation, not a production financial service. Do not process real funds.
+
+
+## Canonical five-role RBAC
+
+The live canonical role system is defined in server/access-control.ts and persisted in MySQL by migration drizzle/0013_canonical_five_role_rbac.sql. It preserves the canonical signed OAuth session registry and user table while adding role catalogue, user-role assignments, a serialization guard and an append-only role event journal. The tRPC context and REST middleware both resolve active grants from MySQL on each request; client-supplied role claims are not trusted.
+
+The five roles are customer, support_agent, operations_analyst, finance_admin and platform_admin. The support and operations staff workspaces are read-oriented; finance administration receives financial permissions without platform role management; platform administration controls role grants and wallet ownership. The canonical dashboard switches the workspace according to server-returned roles, while customer journeys remain in the separate Next.js customer portal.
+
+Existing accounts are backfilled from the previous canonical role field: legacy user becomes customer, legacy admin becomes platform_admin. New OAuth users receive the same server-derived default. The configured OAuth owner remains the bootstrap platform administrator. Role changes require a reason, reject self-change, serialize on a MySQL guard row, preserve the last platform administrator, and create immutable audit events. The MySQL runtime grant remains CRUD-only; the migration/trigger setup account installs the append-only triggers.
+
+The historical fincore (1)/ prototype still contains its own in-memory identity store and must not be started as the canonical auth service. Its five-role design has been ported; its runtime store has not.

@@ -16,6 +16,7 @@ This file is the closeout record for the canonical application in this directory
 - [x] Readiness/worker diagnostics, request correlation IDs, structured logs, Docker Compose, non-root application runtime, CI, container scans and encrypted MySQL backup/restore scripts.
 - [x] MySQL restart persistence and API/worker network-partition recovery verified in the disposable Compose CI stack.
 - [x] Current-main Playwright customer/recipient/operator browser journey: the integrated workflow passed in [CI run #47574164057](https://github.com/shobhit75/fincore/actions/runs/47574164057).
+- [ ] Canonical five-role RBAC: implementation and MySQL-backed tests are in work/canonical-five-role-rbac; check off only after migration, API authorization, UI build and integration tests pass on the branch.
 
 ## Verification evidence already on main
 

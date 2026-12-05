@@ -7,6 +7,8 @@ import { getSessionCookieOptions } from "../_core/cookies";
 import { COOKIE_NAME } from "../../shared/const";
 import { paymentService } from "../payment-service";
 import { paymentOperations } from "../payment-operations";
+import { getUserAccessRoles } from "../db";
+import { isCustomerOnly } from "../access-control";
 
 export const customerRestRouter = Router();
 
@@ -84,10 +86,17 @@ function endpoint(
 // would otherwise intercept and deny every /ledger and /risk request.
 customerRestRouter.use("/customer", (request, response, next) => {
   void sdk.authenticateRequest(request)
-    .then((user) => {
-      if (user.isCron || user.role !== "user" || !Number.isInteger(Number(user.id)) || Number(user.id) < 1) {
+    .then(async (user) => {
+      if (user.isCron || user.role !== "user" || !Number.isSafeInteger(Number(user.id)) || Number(user.id) < 1) {
         response.status(403).json({
           error: { code: "FORBIDDEN", message: "Customer access is required" },
+        });
+        return;
+      }
+      const roles = await getUserAccessRoles(Number(user.id));
+      if (!isCustomerOnly(roles)) {
+        response.status(403).json({
+          error: { code: "FORBIDDEN", message: "A customer-only role is required for customer wallet routes" },
         });
         return;
       }
@@ -96,7 +105,7 @@ customerRestRouter.use("/customer", (request, response, next) => {
     })
     .catch(() => {
       response.status(401).json({
-        error: { code: "UNAUTHENTICATED", message: "A valid FinCore session is required" },
+        error: { code: "UNAUTHENTICATED", message: "A valid FinCore session and customer role are required" },
       });
     });
 });

@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/mysql2";
 import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
+import { isAccessRole, type AccessRole } from "./access-control";
 
 // The managed database closes a connection after about 340 seconds without
 // traffic, and TCP keep-alive does not prevent it. Keep this pool when changing
@@ -117,6 +118,8 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     await db.insert(users).values(values).onDuplicateKeyUpdate({
       set: updateSet,
     });
+    const persistedUser = await getUserByOpenId(user.openId);
+    if (persistedUser) await ensureDefaultAccessRole(persistedUser.id, persistedUser.role);
   } catch (error) {
     console.error("[Database] Failed to upsert user:", error);
     throw error;
@@ -254,3 +257,339 @@ export async function getSqlPool(): Promise<Pool | null> {
   if (!_pool && process.env.DATABASE_URL) await getDb();
   return _pool;
 }
+
+export type AccessControlUser = {
+  id: number;
+  name: string | null;
+  email: string | null;
+  legacyRole: "user" | "admin";
+  roles: AccessRole[];
+};
+
+export type AccessRoleEvent = {
+  id: number;
+  actorUserId: number | null;
+  targetUserId: number;
+  roleName: AccessRole;
+  eventType: "ASSIGNED" | "REVOKED" | "BACKFILLED";
+  reason: string;
+  createdAt: Date | string;
+};
+
+function parseAccessRoles(rows: Array<{ role_name: string }>): AccessRole[] {
+  const roles: AccessRole[] = [];
+  for (const row of rows) {
+    if (!isAccessRole(row.role_name)) {
+      throw new Error("An unknown persisted access role was encountered; refusing authorization");
+    }
+    roles.push(row.role_name);
+  }
+  return roles;
+}
+
+/** Ensure OAuth-created users receive a durable default role after the RBAC migration. */
+export async function ensureDefaultAccessRole(userId: number, legacyRole: "user" | "admin"): Promise<void> {
+  if (!Number.isSafeInteger(userId) || userId < 1) return;
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing to provision access roles");
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.query("SELECT guard_id FROM access_rbac_guard WHERE guard_id = 1 FOR UPDATE");
+    const [activeRows] = await connection.execute<RowDataPacket[]>(
+      "SELECT role_name FROM access_user_roles WHERE user_id = ? AND revoked_at IS NULL LIMIT 1 FOR UPDATE",
+      [userId],
+    );
+    if (activeRows.length === 0) {
+      const roleName: AccessRole = legacyRole === "admin" ? "platform_admin" : "customer";
+      await connection.execute(
+        "INSERT INTO access_user_roles (user_id, role_name, assigned_by, assigned_at) VALUES (?, ?, NULL, CURRENT_TIMESTAMP)",
+        [userId, roleName],
+      );
+      await connection.execute(
+        "INSERT INTO access_role_events (actor_user_id, target_user_id, role_name, event_type, reason) VALUES (NULL, ?, ?, 'ASSIGNED', ?)",
+        [userId, roleName, "Default role provisioned from canonical OAuth account type"],
+      );
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+/** Return current persisted roles; unknown database values fail closed. */
+export async function getUserAccessRoles(userId: number): Promise<AccessRole[]> {
+  if (!Number.isSafeInteger(userId) || userId < 1) return [];
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing access-control lookup");
+  const [rows] = await pool.execute<(RowDataPacket & { role_name: string })[]>(
+    "SELECT role_name FROM access_user_roles WHERE user_id = ? AND revoked_at IS NULL ORDER BY role_name",
+    [userId],
+  );
+  return parseAccessRoles(rows);
+}
+
+export async function listAccessControlUsers(limit = 100): Promise<AccessControlUser[]> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing access-control directory");
+  const boundedLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
+  const [rows] = await pool.query<(RowDataPacket & {
+    id: number; name: string | null; email: string | null;
+    legacyRole: "user" | "admin"; accessRoles: string | null;
+  })[]>(
+    `SELECT u.id, u.name, u.email, u.role AS legacyRole,
+      GROUP_CONCAT(ur.role_name ORDER BY ur.role_name SEPARATOR ',') AS accessRoles
+     FROM users u
+     LEFT JOIN access_user_roles ur ON ur.user_id = u.id AND ur.revoked_at IS NULL
+     GROUP BY u.id, u.name, u.email, u.role
+     ORDER BY u.id DESC
+     LIMIT ${boundedLimit}`,
+  );
+  return rows.map(row => ({
+    id: Number(row.id), name: row.name, email: row.email,
+    legacyRole: row.legacyRole,
+    roles: row.accessRoles ? parseAccessRoles(row.accessRoles.split(",").map(role_name => ({ role_name }))) : [],
+  }));
+}
+
+export async function listAccessRoleEvents(limit = 100): Promise<AccessRoleEvent[]> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing access-role audit history");
+  const boundedLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
+  const [rows] = await pool.query<(RowDataPacket & {
+    id: number; actorUserId: number | null; targetUserId: number;
+    roleName: string; eventType: "ASSIGNED" | "REVOKED" | "BACKFILLED";
+    reason: string; createdAt: Date | string;
+  })[]>(
+    `SELECT id, actor_user_id AS actorUserId, target_user_id AS targetUserId,
+      role_name AS roleName, event_type AS eventType, reason, created_at AS createdAt
+     FROM access_role_events ORDER BY created_at DESC, id DESC LIMIT ${boundedLimit}`,
+  );
+  return rows.map(row => {
+    if (!isAccessRole(row.roleName)) throw new Error("Unknown access role in audit history");
+    return {
+      id: Number(row.id),
+      actorUserId: row.actorUserId === null ? null : Number(row.actorUserId),
+      targetUserId: Number(row.targetUserId),
+      roleName: row.roleName,
+      eventType: row.eventType,
+      reason: row.reason,
+      createdAt: row.createdAt,
+    };
+  });
+}
+
+/**
+ * Change roles inside one transaction, serializing grants and revocations.
+ * The actor and target are loaded from the database; the service itself also
+ * verifies that the actor currently holds platform_admin.
+ */
+export async function setUserAccessRole(input: {
+  actorUserId: number;
+  targetUserId: number;
+  roleName: AccessRole;
+  action: "ASSIGN" | "REVOKE";
+  reason: string;
+}): Promise<AccessRole[]> {
+  if (!Number.isSafeInteger(input.actorUserId) || input.actorUserId < 1
+      || !Number.isSafeInteger(input.targetUserId) || input.targetUserId < 1) {
+    throw new Error("A valid actor and target user are required");
+  }
+  if (!isAccessRole(input.roleName)) throw new Error("Unknown access role");
+  if (input.actorUserId === input.targetUserId) throw new Error("Users cannot change their own access roles");
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 500) {
+    throw new Error("A role-change reason between 5 and 500 characters is required");
+  }
+  if (input.action === "REVOKE" && input.roleName === "customer") {
+    throw new Error("Customer access is replaced by assigning a staff role; the customer role cannot be revoked directly");
+  }
+
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing role changes");
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.query("SELECT guard_id FROM access_rbac_guard WHERE guard_id = 1 FOR UPDATE");
+
+    const [actorRows] = await connection.execute<RowDataPacket[]>(
+      "SELECT role_name FROM access_user_roles WHERE user_id = ? AND role_name = 'platform_admin' AND revoked_at IS NULL FOR UPDATE",
+      [input.actorUserId],
+    );
+    if (actorRows.length !== 1) throw new Error("Only an active platform administrator may change roles");
+
+    const [targetRows] = await connection.execute<(RowDataPacket & { id: number; role: "user" | "admin"; openId: string })[]>(
+      "SELECT id, role, openId FROM users WHERE id = ? FOR UPDATE",
+      [input.targetUserId],
+    );
+    const target = targetRows[0];
+    if (!target) throw new Error("Target user was not found");
+    if (input.action === "REVOKE" && input.roleName === "platform_admin" && target.openId === ENV.ownerOpenId) {
+      throw new Error("The configured OAuth owner must retain the bootstrap platform_admin role");
+    }
+
+    const [activeRows] = await connection.execute<(RowDataPacket & { role_name: string })[]>(
+      "SELECT role_name FROM access_user_roles WHERE user_id = ? AND revoked_at IS NULL FOR UPDATE",
+      [input.targetUserId],
+    );
+    let activeRoles = parseAccessRoles(activeRows);
+
+    if (input.action === "ASSIGN") {
+      if (input.roleName === "customer" && target.role === "admin") {
+        throw new Error("A platform administrator account cannot be assigned the customer role");
+      }
+      if (input.roleName === "customer" && activeRoles.some(role => role !== "customer")) {
+        throw new Error("Customer and staff roles cannot be combined; revoke staff roles first");
+      }
+
+      if (input.roleName !== "customer" && activeRoles.includes("customer")) {
+        await connection.execute(
+          "UPDATE access_user_roles SET revoked_at = CURRENT_TIMESTAMP, revoked_by = ? WHERE user_id = ? AND role_name = 'customer' AND revoked_at IS NULL",
+          [input.actorUserId, input.targetUserId],
+        );
+        await connection.execute(
+          "INSERT INTO access_role_events (actor_user_id, target_user_id, role_name, event_type, reason) VALUES (?, ?, 'customer', 'REVOKED', ?)",
+          [input.actorUserId, input.targetUserId, `Customer access replaced by staff role: ${reason}`],
+        );
+        activeRoles = activeRoles.filter(role => role !== "customer");
+      }
+
+      if (!activeRoles.includes(input.roleName)) {
+        await connection.execute(
+          `INSERT INTO access_user_roles (user_id, role_name, assigned_by, assigned_at, revoked_by, revoked_at)
+           VALUES (?, ?, ?, CURRENT_TIMESTAMP, NULL, NULL)
+           ON DUPLICATE KEY UPDATE assigned_by = VALUES(assigned_by), assigned_at = CURRENT_TIMESTAMP, revoked_by = NULL, revoked_at = NULL`,
+          [input.targetUserId, input.roleName, input.actorUserId],
+        );
+        await connection.execute(
+          "INSERT INTO access_role_events (actor_user_id, target_user_id, role_name, event_type, reason) VALUES (?, ?, ?, 'ASSIGNED', ?)",
+          [input.actorUserId, input.targetUserId, input.roleName, reason],
+        );
+        activeRoles.push(input.roleName);
+      }
+      if (input.roleName === "platform_admin") {
+        await connection.execute("UPDATE users SET role = 'admin' WHERE id = ?", [input.targetUserId]);
+      }
+    } else {
+      if (!activeRoles.includes(input.roleName)) {
+        throw new Error("The target user does not currently hold this role");
+      }
+      if (activeRoles.length === 1 && target.role === "admin") {
+        throw new Error("A platform administrator account must retain another staff role before platform_admin is revoked");
+      }
+      if (input.roleName === "platform_admin") {
+        const [countRows] = await connection.query<(RowDataPacket & { count: number })[]>(
+          "SELECT COUNT(*) AS count FROM access_user_roles WHERE role_name = 'platform_admin' AND revoked_at IS NULL",
+        );
+        if (Number(countRows[0]?.count ?? 0) <= 1) {
+          throw new Error("The last active platform administrator cannot be revoked");
+        }
+      }
+
+      await connection.execute(
+        "UPDATE access_user_roles SET revoked_at = CURRENT_TIMESTAMP, revoked_by = ? WHERE user_id = ? AND role_name = ? AND revoked_at IS NULL",
+        [input.actorUserId, input.targetUserId, input.roleName],
+      );
+      await connection.execute(
+        "INSERT INTO access_role_events (actor_user_id, target_user_id, role_name, event_type, reason) VALUES (?, ?, ?, 'REVOKED', ?)",
+        [input.actorUserId, input.targetUserId, input.roleName, reason],
+      );
+      activeRoles = activeRoles.filter(role => role !== input.roleName);
+
+      if (input.roleName === "platform_admin") {
+        await connection.execute("UPDATE users SET role = 'user' WHERE id = ?", [input.targetUserId]);
+      }
+      if (activeRoles.length === 0 && target.role === "user") {
+        await connection.execute(
+          "INSERT INTO access_user_roles (user_id, role_name, assigned_by, assigned_at, revoked_by, revoked_at) VALUES (?, 'customer', ?, CURRENT_TIMESTAMP, NULL, NULL) ON DUPLICATE KEY UPDATE assigned_by = VALUES(assigned_by), assigned_at = CURRENT_TIMESTAMP, revoked_by = NULL, revoked_at = NULL",
+          [input.targetUserId, input.actorUserId],
+        );
+        await connection.execute(
+          "INSERT INTO access_role_events (actor_user_id, target_user_id, role_name, event_type, reason) VALUES (?, ?, 'customer', 'ASSIGNED', 'Customer role restored after final staff role revocation')",
+          [input.actorUserId, input.targetUserId],
+        );
+        activeRoles = ["customer"];
+      }
+    }
+
+    await connection.commit();
+    return activeRoles.sort();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export async function listSupportCustomers(search = ""): Promise<Array<{
+  id: number; name: string | null; email: string | null; lastSignedIn: Date | string;
+}>> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing support lookup");
+  const pattern = `%${search.trim().slice(0, 80)}%`;
+  const [rows] = await pool.execute<(RowDataPacket & {
+    id: number; name: string | null; email: string | null; lastSignedIn: Date | string;
+  })[]>(
+    `SELECT u.id, u.name, u.email, u.lastSignedIn
+     FROM users u
+     WHERE u.role = 'user'
+       AND (? = '%%' OR COALESCE(u.name, '') LIKE ? OR COALESCE(u.email, '') LIKE ?)
+       AND NOT EXISTS (
+         SELECT 1 FROM access_user_roles staff
+         WHERE staff.user_id = u.id AND staff.revoked_at IS NULL AND staff.role_name <> 'customer'
+       )
+     ORDER BY u.id DESC LIMIT 100`,
+    [pattern, pattern, pattern],
+  );
+  return rows;
+}
+
+export async function listSupportWalletsForCustomer(userId: number): Promise<Array<{
+  walletId: string; currency: string; status: string; assignedAt: Date | string;
+}>> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing support wallet lookup");
+  const [rows] = await pool.execute<(RowDataPacket & {
+    walletId: string; currency: string; status: string; assignedAt: Date | string;
+  })[]>(
+    `SELECT l.wallet_id AS walletId, l.currency, l.status, o.created_at AS assignedAt
+     FROM wallet_owners o
+     INNER JOIN ledger_accounts l ON l.wallet_id = o.wallet_id
+     INNER JOIN users u ON u.id = o.user_id
+     WHERE o.user_id = ? AND u.role = 'user'
+       AND NOT EXISTS (
+         SELECT 1 FROM access_user_roles staff
+         WHERE staff.user_id = u.id AND staff.revoked_at IS NULL AND staff.role_name <> 'customer'
+       )
+     ORDER BY o.created_at DESC`,
+    [userId],
+  );
+  return rows;
+}
+
+export async function listSupportBeneficiariesForCustomer(userId: number): Promise<Array<{
+  id: number; walletId: string; alias: string; status: string; createdAt: Date | string;
+}>> {
+  const pool = await getSqlPool();
+  if (!pool) throw new Error("Database is not available; refusing support beneficiary lookup");
+  const [rows] = await pool.execute<(RowDataPacket & {
+    id: number; walletId: string; alias: string; status: string; createdAt: Date | string;
+  })[]>(
+    `SELECT b.id, b.wallet_id AS walletId, b.alias, b.status, b.created_at AS createdAt
+     FROM wallet_beneficiaries b
+     INNER JOIN users u ON u.id = b.user_id
+     WHERE b.user_id = ? AND u.role = 'user'
+       AND NOT EXISTS (
+         SELECT 1 FROM access_user_roles staff
+         WHERE staff.user_id = u.id AND staff.revoked_at IS NULL AND staff.role_name <> 'customer'
+       )
+     ORDER BY b.created_at DESC LIMIT 100`,
+    [userId],
+  );
+  return rows;
+}
+

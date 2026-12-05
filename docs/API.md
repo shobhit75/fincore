@@ -5,7 +5,7 @@ The canonical application exposes customer and administrator APIs over the same 
 - **tRPC** at `/api/trpc`, used by the React operator console and customer procedures.
 - **REST v1** at `/api/v1`, documented by OpenAPI 3.1 and callable from Swagger UI and Postman.
 
-Both APIs use the canonical signed platform session. REST accepts the session cookie or a bearer token in the `Authorization` header. Customer routes derive the user ID from the verified server-side session and require a customer role. Ledger, Risk and Operations administration routes remain administrator-only.
+Both APIs use the canonical signed platform session. REST accepts the session cookie or a bearer token in the Authorization header. Customer routes derive the user ID from the verified server-side session and require a customer-only role. Staff routes resolve active roles and permissions from MySQL on every request; hiding a UI control is never treated as an authorization boundary.
 
 ## Swagger and OpenAPI
 
@@ -283,3 +283,31 @@ The worker uses at-least-once delivery semantics with idempotent notification in
 The canonical app exposes `/api/health` for liveness and `/api/ready` for readiness. Readiness checks MySQL connectivity and migration level and reports internal and optional webhook pending/dead-letter queue counts, whether the webhook dispatcher is enabled, and the shared worker heartbeat status.
 
 The canonical app provides `scripts/backup-mysql.sh` and `scripts/restore-mysql.sh`. The backup script uses `mysqldump --single-transaction`, OpenSSL AES-256-CBC with PBKDF2 (200,000 iterations), a SHA-256 checksum and a passphrase-derived HMAC-SHA256 sidecar; restores verify both checksum and HMAC before decrypting. Keep the passphrase in a separate protected secret store from the backup files. Restore requires `RESTORE_CONFIRM=YES` and should target a newly created, empty database. `scripts/backup-restore-drill.sh` restores into a separate empty database, compares row counts across customer, ledger, payment, risk, webhook, refund/dispute, reconciliation, outbox and audit tables, and rechecks double-entry integrity. This is an operator-run backup/restore tool and test; off-site retention, scheduled backups, key custody and RPO/RTO certification remain deployment responsibilities.
+
+
+## Five-role RBAC and access-control administration
+
+The canonical MySQL-backed identity layer supports five roles: customer, support_agent, operations_analyst, finance_admin and platform_admin. The shared permission matrix is enforced by both Express REST middleware and tRPC procedures. Role changes are available only to a current platform_admin, require a reason between 5 and 500 characters, are serialized under a database guard row, and generate immutable audit events.
+
+| Role | Access boundary |
+|---|---|
+| customer | Own customer REST/tRPC wallet journeys only |
+| support_agent | Read-only customer, wallet and beneficiary support views |
+| operations_analyst | Operations/readiness/audit read and advisory risk assessment; no financial mutations or risk approvals |
+| finance_admin | Ledger and payment operations plus risk review; no platform access management or wallet ownership governance |
+| platform_admin | All permissions, including role assignment/revocation and wallet ownership governance |
+
+The REST role-management endpoints below require platform:write. The support endpoints require the matching read permission. Role lists and audit history are returned without session tokens or password material.
+
+| Method | Path | Purpose / permission |
+|---|---|---|
+| GET | /api/v1/access-control/roles | Read the five-role permission catalogue — platform_admin |
+| GET | /api/v1/access-control/users | List users and active role assignments — platform_admin |
+| GET | /api/v1/access-control/events | Read append-only role-change audit history — platform_admin |
+| POST | /api/v1/access-control/users/{userId}/roles | Assign a role with a mandatory reason — platform_admin |
+| DELETE | /api/v1/access-control/users/{userId}/roles/{roleName} | Revoke a role with a mandatory reason — platform_admin |
+| GET | /api/v1/support/customers | Search customer accounts — customer:read |
+| GET | /api/v1/support/customers/{userId}/wallets | Read one customer's wallet metadata — wallet:read |
+| GET | /api/v1/support/customers/{userId}/beneficiaries | Read one customer's beneficiary metadata — beneficiary:read |
+
+The corresponding tRPC procedures are accessControl.roles/users/events/assignRole/revokeRole and support.customers/customerWallets/customerBeneficiaries. The MySQL role-change transaction prevents self-role changes, customer/staff overlap, demotion of the configured OAuth bootstrap owner, and revocation of the last active platform administrator. Removing the final staff role from a normal account restores its customer role.
