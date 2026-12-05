@@ -15,13 +15,13 @@ This file is the closeout record for the canonical application in this directory
 - [x] Separate private FastAPI/Pydantic risk service using Decimal-safe request validation, deterministic explainable heuristics, persisted assessments and audited human review. Results remain advisory and do not automatically gate transfers.
 - [x] Readiness/worker diagnostics, request correlation IDs, structured logs, Docker Compose, non-root application runtime, CI, container scans and encrypted MySQL backup/restore scripts.
 - [x] MySQL restart persistence and API/worker network-partition recovery verified in the disposable Compose CI stack.
-- [ ] Current-main Playwright customer/recipient/operator browser journey: workflow and tests are included in the reviewer-readiness branch; check this item only after the integrated branch workflow passes.
+- [x] Current-main Playwright customer/recipient/operator browser journey: the integrated workflow passed in [CI run #47574164057](https://github.com/shobhit75/fincore/actions/runs/47574164057).
 
 ## Verification evidence already on main
 
 - [x] FinCore CI run [#786](https://github.com/shobhit75/fincore/actions/runs/47571184390) passed typecheck, all 116 unit/API tests, production build, container build, full Compose startup, MySQL restart/API-worker network fault injection, HIGH/CRITICAL image scan and encrypted MySQL backup/restore drill.
 - [x] Post-merge FinCore CI run [#787](https://github.com/shobhit75/fincore/actions/runs/47572296018) passed the same canonical verification against the merged main commit.
-- [ ] Record the integrated Playwright workflow run after it passes on the current main-based E2E branch.
+- [x] Integrated Playwright workflow passed on the current main-based review branch in [CI run #47574164057](https://github.com/shobhit75/fincore/actions/runs/47574164057).
 
 ## Deliberate technology choices versus the original assessment baseline
 
@@ -31,7 +31,7 @@ This file is the closeout record for the canonical application in this directory
 | Redis/BullMQ | MySQL transactional outbox + independent worker | Explicit queue substitution; durable delivery is implemented, but Redis/BullMQ is not |
 | Express REST | Express REST v1 plus tRPC procedures | REST contract is implemented; tRPC is also used by the application |
 | Python risk service | FastAPI/Pydantic with Decimal validation and pytest | Implemented as a separate, private, advisory service |
-| Browser end-to-end assurance | Playwright customer/recipient/operator workflow | Included in the current review branch; verify its new CI result before checking it off |
+| Browser end-to-end assurance | Playwright customer/recipient/operator workflow | Passed on the main-based review branch in CI run [#47574164057](https://github.com/shobhit75/fincore/actions/runs/47574164057) |
 
 The MySQL outbox choice keeps event creation atomic with the ledger transaction and maintains one durable source of truth. The trade-off is that it is not a Redis-backed queue. If the grading rubric requires the named database or queue implementation literally, that requirement remains a disclosed deviation rather than an implied completion.
 

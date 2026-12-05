@@ -116,7 +116,7 @@ The original assessment baseline names PostgreSQL and Redis/BullMQ. The canonica
 ### Review evidence
 
 - Canonical CI applies migrations, typechecks, runs the MySQL-backed suite, builds the application image, starts the complete Compose stack, injects MySQL/API/worker failures, scans the image and runs encrypted backup/restore verification. The merged recovery change passed in [CI run #786](https://github.com/shobhit75/fincore/actions/runs/47571184390); post-merge main verification passed in [CI run #787](https://github.com/shobhit75/fincore/actions/runs/47572296018).
-- Browser E2E coverage is maintained separately from unit/integration tests and verifies customer login, recipient consent, transfer, statement, operator reversal, role denial and persistent logout revocation.
+- Browser E2E coverage is maintained separately from unit/integration tests and verifies customer login, recipient consent, transfer, statement, operator reversal, role denial and persistent logout revocation. The current main-based workflow passed in [portal CI run #47574164057](https://github.com/shobhit75/fincore/actions/runs/47574164057).
 - The assessment prototypes are retained as historical/design evidence. The canonical runtime does not use their process-memory stores as financial or identity sources of truth.
 
 ## Security and data warning
