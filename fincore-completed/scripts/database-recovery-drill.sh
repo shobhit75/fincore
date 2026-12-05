@@ -26,7 +26,7 @@ log() {
 
 fail() {
   log "FAIL: $*"
-  return 1
+  exit 1
 }
 
 cleanup() {
