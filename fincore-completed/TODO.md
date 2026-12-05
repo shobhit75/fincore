@@ -16,6 +16,7 @@ This file is the closeout record for the canonical application in this directory
 - [x] Readiness/worker diagnostics, request correlation IDs, structured logs, Docker Compose, non-root application runtime, CI, container scans and encrypted MySQL backup/restore scripts.
 - [x] MySQL restart persistence and API/worker network-partition recovery verified in the disposable Compose CI stack.
 - [x] Current-main Playwright customer/recipient/operator browser journey: the integrated workflow passed in [CI run #47574164057](https://github.com/shobhit75/fincore/actions/runs/47574164057).
+- [x] Canonical five-role RBAC integrated on the canonical branch: five MySQL-backed roles, shared REST/tRPC permission enforcement, role administration UI, staff workspaces and MySQL grant/revocation/audit integration tests. Core CI [#47577433854](https://github.com/shobhit75/fincore/actions/runs/47577433854) and browser/portal CI [#47577433821](https://github.com/shobhit75/fincore/actions/runs/47577433821) passed.
 
 ## Verification evidence already on main
 

@@ -135,6 +135,22 @@
     {
       "key": "outboxWebhookDeliveryId",
       "value": ""
+    },
+    {
+      "key": "targetUserId",
+      "value": ""
+    },
+    {
+      "key": "roleName",
+      "value": "support_agent"
+    },
+    {
+      "key": "roleChangeReason",
+      "value": ""
+    },
+    {
+      "key": "customerSearch",
+      "value": ""
     }
   ],
   "item": [
@@ -695,6 +711,110 @@
           }
         ]
       }
+    },
+    {
+      "name": "Access Control (platform_admin only)",
+      "description": "Role grants and revocations require platform_admin, a five-to-500 character reason, and cannot change the current actor's own roles. Uses sessionToken.",
+      "item": [
+        {
+          "name": "List five-role permission catalogue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/access-control/roles"
+          }
+        },
+        {
+          "name": "List users and active role assignments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/access-control/users"
+          }
+        },
+        {
+          "name": "List append-only role-change events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/access-control/events"
+          }
+        },
+        {
+          "name": "Assign role to user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/access-control/users/{{targetUserId}}/roles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roleName\": \"{{roleName}}\",\n  \"reason\": \"{{roleChangeReason}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Revoke role from user",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/access-control/users/{{targetUserId}}/roles/{{roleName}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"{{roleChangeReason}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Support (read-only staff roles)",
+      "description": "Read-only customer, wallet and beneficiary lookups. Support agents and higher roles with the relevant read permissions may use these routes. Uses sessionToken.",
+      "item": [
+        {
+          "name": "Search customers (read only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/support/customers?search={{customerSearch}}"
+          }
+        },
+        {
+          "name": "List customer wallets (read only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/support/customers/{{targetUserId}}/wallets"
+          }
+        },
+        {
+          "name": "List customer beneficiaries (read only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/support/customers/{{targetUserId}}/beneficiaries"
+          }
+        }
+      ]
     },
     {
       "name": "Payment Operations Admin",

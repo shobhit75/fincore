@@ -5,6 +5,7 @@ import {
   index,
   mysqlEnum,
   mysqlTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -476,6 +477,43 @@ export const operationsAuditEvents = mysqlTable("operations_audit_events", {
   actorCreated: index("operations_audit_actor_created_idx").on(table.actorUserId, table.createdAt),
   target: index("operations_audit_target_idx").on(table.targetType, table.targetReference),
 }));
+
+
+export const accessRoles = mysqlTable("access_roles", {
+  roleName: varchar("role_name", { length: 40 }).primaryKey(),
+  description: varchar("description", { length: 255 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const accessUserRoles = mysqlTable("access_user_roles", {
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+  roleName: varchar("role_name", { length: 40 }).notNull().references(() => accessRoles.roleName, { onDelete: "restrict", onUpdate: "cascade" }),
+  assignedBy: int("assigned_by").references(() => users.id, { onDelete: "set null", onUpdate: "cascade" }),
+  assignedAt: timestamp("assigned_at").defaultNow().notNull(),
+  revokedBy: int("revoked_by").references(() => users.id, { onDelete: "set null", onUpdate: "cascade" }),
+  revokedAt: timestamp("revoked_at"),
+}, table => ({
+  pk: primaryKey({ columns: [table.userId, table.roleName], name: "access_user_roles_pk" }),
+  activeUser: index("access_user_roles_active_user_idx").on(table.userId, table.revokedAt, table.roleName),
+  activeRole: index("access_user_roles_active_role_idx").on(table.roleName, table.revokedAt, table.userId),
+}));
+
+export const accessRoleEvents = mysqlTable("access_role_events", {
+  id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+  actorUserId: int("actor_user_id").references(() => users.id, { onDelete: "set null", onUpdate: "cascade" }),
+  targetUserId: int("target_user_id").notNull(),
+  roleName: varchar("role_name", { length: 40 }).notNull().references(() => accessRoles.roleName, { onDelete: "restrict", onUpdate: "cascade" }),
+  eventType: mysqlEnum("event_type", ["ASSIGNED", "REVOKED", "BACKFILLED"]).notNull(),
+  reason: varchar("reason", { length: 500 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => ({
+  targetCreated: index("access_role_events_target_created_idx").on(table.targetUserId, table.createdAt),
+  actorCreated: index("access_role_events_actor_created_idx").on(table.actorUserId, table.createdAt),
+}));
+
+export const accessRbacGuard = mysqlTable("access_rbac_guard", {
+  guardId: int("guard_id").primaryKey(),
+});
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;

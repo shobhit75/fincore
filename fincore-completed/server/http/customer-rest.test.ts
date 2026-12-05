@@ -11,6 +11,9 @@ vi.mock("../_core/sdk", () => ({
     revokeAllOtherRequestSessions: vi.fn(),
   },
 }));
+vi.mock("../db", () => ({
+  getUserAccessRoles: vi.fn(),
+}));
 vi.mock("../payment-operations", () => ({
   paymentOperations: {
     createRefund: vi.fn(), listRefunds: vi.fn(), createDispute: vi.fn(),
@@ -47,6 +50,7 @@ vi.mock("../persistent-ledger", () => ({
 }));
 
 import { sdk } from "../_core/sdk";
+import { getUserAccessRoles } from "../db";
 import { persistentLedger } from "../persistent-ledger";
 import { paymentService } from "../payment-service";
 import { paymentOperations } from "../payment-operations";
@@ -72,6 +76,7 @@ describe("customer REST API", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getUserAccessRoles).mockResolvedValue(["customer"]);
     vi.mocked(sdk.authenticateRequest).mockResolvedValue({
       id: 41, role: "user", name: "Aarav Mehta", email: "aarav@example.test",
       openId: "private-oauth-subject",
@@ -249,8 +254,9 @@ describe("customer REST API", () => {
     expect(sdk.revokeAllOtherRequestSessions).toHaveBeenCalledWith(expect.any(Object), 41);
   });
 
-  it("passes administrator ledger routes through the customer router to the admin router", async () => {
+  it("passes platform-administrator ledger routes through the customer router to the staff router", async () => {
     vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 42, role: "admin" } as never);
+    vi.mocked(getUserAccessRoles).mockResolvedValue(["platform_admin"]);
     const response = await fetch(`${baseUrl}/api/v1/ledger/wallets/wlt_anna/balance`);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
@@ -507,6 +513,22 @@ describe("customer REST API", () => {
       idempotencyKey: "customer-rest-1",
     });
   });
+
+
+  it("rejects a staff account from customer wallet endpoints even when its legacy role is user", async () => {
+    vi.mocked(sdk.authenticateRequest).mockResolvedValue({
+      id: 46, role: "user", name: "Support Agent", email: "support@example.test",
+    } as never);
+    vi.mocked(getUserAccessRoles).mockResolvedValue(["support_agent"]);
+
+    const response = await fetch(`${baseUrl}/api/v1/customer/wallets`);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { code: "FORBIDDEN", message: "A customer-only role is required for customer wallet routes" },
+    });
+    expect(persistentLedger.listWalletsForUser).not.toHaveBeenCalled();
+  });
+
 
   it("rejects anonymous, administrator and cron principals before data access", async () => {
     vi.mocked(sdk.authenticateRequest).mockRejectedValue(new Error("invalid session"));

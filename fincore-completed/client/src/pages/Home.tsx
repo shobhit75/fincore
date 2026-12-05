@@ -40,9 +40,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import WalletOwnershipRecovery from "@/pages/WalletOwnershipRecovery";
+import AccessControlManagement from "@/pages/AccessControlManagement";
+import RoleWorkspace from "@/pages/RoleWorkspace";
 
 type TransferStatus = "completed" | "processing" | "pending" | "cancelled" | "reversed" | "reversal_pending";
-type Section = "overview" | "transfers" | "ledger" | "controls" | "risk" | "operations" | "ownership";
+type Section = "overview" | "transfers" | "ledger" | "controls" | "risk" | "operations" | "ownership" | "access";
 
 type Wallet = {
   id: string;
@@ -98,7 +100,7 @@ function Money({ value, signed = false }: { value: number; signed?: boolean }) {
   return <span className="money">{signed && value > 0 ? "+" : ""}{formatINR(value)}</span>;
 }
 
-export default function Home() {
+function OperationsConsole() {
   const [activeSection, setActiveSection] = useState<Section>("overview");
   const [wallets, setWallets] = useState(initialWallets);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
@@ -240,7 +242,8 @@ export default function Home() {
   const totalHeld = useMemo(() => wallets.reduce((sum, wallet) => sum + wallet.held, 0), [wallets]);
   const activeHolds = (holdsQuery.data ?? []).filter((hold) => hold.status === "ACTIVE");
   const currentUserName = currentUserQuery.data?.name?.trim() || currentUserQuery.data?.email?.split("@")[0] || "Not signed in";
-  const currentUserRole = currentUserQuery.data?.role === "admin" ? "Operations admin" : currentUserQuery.data ? "Restricted user" : "Authentication required";
+  const currentUserRole = currentUserQuery.data?.roles?.map(role => role.replaceAll("_", " ")).join(" · ") || (currentUserQuery.data ? "No active access role" : "Authentication required");
+  const isPlatformAdmin = currentUserQuery.data?.roles?.includes("platform_admin") === true;
   const currentUserInitials = currentUserName.split(/[\\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "NA";
   const riskAssessments = riskAssessmentsQuery.data ?? [];
   const riskCounts = useMemo(() => ({
@@ -424,7 +427,10 @@ export default function Home() {
     { id: "controls", label: "Controls", icon: SlidersHorizontal },
     { id: "risk", label: "Risk & analytics", icon: Gauge },
     { id: "operations", label: "Payment operations", icon: CreditCard },
-    { id: "ownership", label: "Wallet recovery", icon: History },
+    ...(isPlatformAdmin ? [
+      { id: "ownership" as const, label: "Wallet recovery", icon: History },
+      { id: "access" as const, label: "Access control", icon: ShieldCheck },
+    ] : []),
   ];
 
   return (
@@ -770,7 +776,8 @@ export default function Home() {
             </section>
           )}
 
-          {activeSection === "ownership" && <WalletOwnershipRecovery />}
+          {activeSection === "ownership" && isPlatformAdmin && <WalletOwnershipRecovery />}
+          {activeSection === "access" && isPlatformAdmin && <AccessControlManagement currentUserId={currentUserQuery.data?.id ?? 0} />}
 
           {activeSection === "controls" && <section className="section-page"><div className="section-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> Guardrails & evidence</div><h1>Controls<span className="headline-dot">.</span></h1><p className="hero-copy">The rules that make every transfer safe to retry, inspect, and reverse.</p></div><button className="button button-secondary" onClick={async () => { const result = await integrityQuery.refetch(); if (result.data?.balancedTransactions) toast.success("Ledger integrity verified"); else toast.error("Ledger integrity could not be verified"); }}><ClipboardCheck size={15} /> Run review</button></div><div className="control-grid"><ControlCard icon={<RefreshCw size={18} />} title="Idempotency" value="Active" label="Persistent idempotency records" tone="green" copy="Same key + same payload returns the original result. Different payloads fail with a conflict." action="View transfers" onClick={() => { setQuery(""); setActiveSection("transfers"); }} /><ControlCard icon={<LockKeyhole size={18} />} title="Active holds" value={formatINR(totalHeld)} label={`${activeHolds.length} active reservations`} tone="blue" copy="Available balance is ledger balance minus active holds. Holds reserve funds without posting ledger entries." action="Manage holds" onClick={openHoldManager} /><ControlCard icon={<RotateCcw size={18} />} title="Reversals" value={String(transfers.filter((transfer) => transfer.status === "reversed").length).padStart(2, "0")} label="Reversals in loaded history" tone="purple" copy="Corrections create a new compensating transaction and keep the original history intact." action="Review reversals" onClick={() => { setQuery("rev"); setActiveSection("transfers"); }} /><ControlCard icon={<FileText size={18} />} title="Statements" value="Live" label="Statement API" tone="amber" copy="Current balances and posting lines come from the ledger API. Date-range statement exports are not implemented." action="Open statement" onClick={() => setActiveSection("ledger")} /></div><article className="panel audit-panel"><div className="panel-header"><div><div className="panel-kicker">Evidence trail</div><h2>Recent control events</h2></div><button className="text-button" onClick={() => toast.info("Audit log export is not implemented yet")}>Export log <ArrowRight size={14} /></button></div><div className="audit-list"><div className="audit-row"><span className="audit-status audit-pass"><Check size={13} /></span><div><strong>Double-entry invariant</strong><span>{integrityQuery.data?.balancedTransactions ? "Every posted transaction has matching debits and credits" : "Ledger verification is loading or has failed"}</span></div><span className="audit-time">Live</span></div><div className="audit-row"><span className="audit-status audit-info"><History size={13} /></span><div><strong>Posted ledger transactions</strong><span>{integrityQuery.data?.postedTransactions ?? "—"} persisted transactions</span></div><span className="audit-time">Live</span></div><div className="audit-row"><span className="audit-status audit-info"><LockKeyhole size={13} /></span><div><strong>Idempotency protection</strong><span>Keys are scoped to the authenticated operator and stored with the transfer</span></div><span className="audit-time">Enabled</span></div><div className="audit-row"><span className="audit-status audit-warn"><CircleAlert size={13} /></span><div><strong>Outbox delivery</strong><span>{integrityQuery.data?.outboxPending ?? "—"} events await a dispatcher; delivery is not yet implemented</span></div><span className="audit-time">Open gap</span></div></div></article></section>}
         </div>
@@ -790,4 +797,31 @@ function WebhookIcon() { return <Bell size={18} />; }
 
 function ControlCard({ icon, title, value, label, copy, action, tone, onClick }: { icon: React.ReactNode; title: string; value: string; label: string; copy: string; action: string; tone: string; onClick: () => void }) {
   return <article className={`control-card control-${tone}`}><div className="control-card-top"><span className="control-icon">{icon}</span><span className="control-title">{title}</span><span className="control-check"><CheckCircle2 size={15} /></span></div><div className="control-value">{value}</div><div className="control-label">{label}</div><p>{copy}</p><button className="text-button" onClick={onClick}>{action} <ArrowRight size={14} /></button></article>;
+}
+
+
+/** Role-aware entry point: staff roles see only their own workspace; customer users
+ * authenticate through the separate Next.js customer portal. */
+export default function Home() {
+  const meQuery = trpc.auth.me.useQuery(undefined, { retry: false, staleTime: 15_000 });
+  if (meQuery.isLoading) {
+    return <main className="min-h-screen grid place-items-center bg-slate-50 text-sm text-slate-600">Resolving FinCore access roles…</main>;
+  }
+  if (meQuery.isError || !meQuery.data) {
+    return <main className="min-h-screen grid place-items-center bg-slate-50 p-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm"><h1 className="text-xl font-semibold text-slate-900">Sign-in required</h1><p className="mt-2 text-sm text-slate-600">A valid persistent FinCore session is required to open this workspace.</p></section></main>;
+  }
+  const roles = meQuery.data.roles ?? [];
+  const permissions = meQuery.data.permissions ?? [];
+  const displayName = meQuery.data.name?.trim() || meQuery.data.email?.split("@")[0] || "FinCore user";
+
+  if (roles.includes("platform_admin") || roles.includes("finance_admin")) {
+    return <OperationsConsole />;
+  }
+  if (roles.includes("support_agent") || roles.includes("operations_analyst")) {
+    return <RoleWorkspace roles={roles} permissions={permissions} displayName={displayName} />;
+  }
+  if (roles.includes("customer")) {
+    return <main className="min-h-screen grid place-items-center bg-slate-50 p-6"><section className="max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm"><h1 className="text-xl font-semibold text-slate-900">Customer workspace</h1><p className="mt-2 text-sm text-slate-600">Customer wallet and payment access is provided by the separate Next.js customer portal in the fincore directory. This operator console does not expose staff-only tools to customer accounts.</p></section></main>;
+  }
+  return <main className="min-h-screen grid place-items-center bg-slate-50 p-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm"><h1 className="text-xl font-semibold text-slate-900">No active role assigned</h1><p className="mt-2 text-sm text-slate-600">Ask a platform administrator to review your account access.</p></section></main>;
 }

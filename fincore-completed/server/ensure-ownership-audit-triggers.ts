@@ -5,6 +5,7 @@ const requiredTriggers = [
   {
     name: "wallet_ownership_events_no_update",
     event: "UPDATE",
+    marker: "WALLET_OWNERSHIP_EVENTS IS APPEND-ONLY",
     sql: `CREATE TRIGGER \`wallet_ownership_events_no_update\`
       BEFORE UPDATE ON \`wallet_ownership_events\`
       FOR EACH ROW
@@ -15,11 +16,78 @@ const requiredTriggers = [
   {
     name: "wallet_ownership_events_no_delete",
     event: "DELETE",
+    marker: "WALLET_OWNERSHIP_EVENTS IS APPEND-ONLY",
     sql: `CREATE TRIGGER \`wallet_ownership_events_no_delete\`
       BEFORE DELETE ON \`wallet_ownership_events\`
       FOR EACH ROW
       BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'wallet_ownership_events is append-only';
+      END`,
+  },
+  {
+    name: "access_role_events_no_update",
+    event: "UPDATE",
+    marker: "ACCESS_ROLE_EVENTS IS APPEND-ONLY",
+    sql: `CREATE TRIGGER \`access_role_events_no_update\`
+      BEFORE UPDATE ON \`access_role_events\`
+      FOR EACH ROW
+      BEGIN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'access_role_events is append-only';
+      END`,
+  },
+  {
+    name: "access_role_events_no_delete",
+    event: "DELETE",
+    marker: "ACCESS_ROLE_EVENTS IS APPEND-ONLY",
+    sql: `CREATE TRIGGER \`access_role_events_no_delete\`
+      BEFORE DELETE ON \`access_role_events\`
+      FOR EACH ROW
+      BEGIN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'access_role_events is append-only';
+      END`,
+  },
+  {
+    name: "access_roles_no_update",
+    event: "UPDATE",
+    marker: "ACCESS_ROLES CATALOG IS IMMUTABLE",
+    sql: `CREATE TRIGGER \`access_roles_no_update\`
+      BEFORE UPDATE ON \`access_roles\`
+      FOR EACH ROW
+      BEGIN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'access_roles catalog is immutable';
+      END`,
+  },
+  {
+    name: "access_roles_no_delete",
+    event: "DELETE",
+    marker: "ACCESS_ROLES CATALOG IS IMMUTABLE",
+    sql: `CREATE TRIGGER \`access_roles_no_delete\`
+      BEFORE DELETE ON \`access_roles\`
+      FOR EACH ROW
+      BEGIN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'access_roles catalog is immutable';
+      END`,
+  },
+  {
+    name: "access_rbac_guard_no_update",
+    event: "UPDATE",
+    marker: "ACCESS_RBAC_GUARD IS IMMUTABLE",
+    sql: `CREATE TRIGGER \`access_rbac_guard_no_update\`
+      BEFORE UPDATE ON \`access_rbac_guard\`
+      FOR EACH ROW
+      BEGIN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'access_rbac_guard is immutable';
+      END`,
+  },
+  {
+    name: "access_rbac_guard_no_delete",
+    event: "DELETE",
+    marker: "ACCESS_RBAC_GUARD IS IMMUTABLE",
+    sql: `CREATE TRIGGER \`access_rbac_guard_no_delete\`
+      BEFORE DELETE ON \`access_rbac_guard\`
+      FOR EACH ROW
+      BEGIN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'access_rbac_guard is immutable';
       END`,
   },
 ] as const;
@@ -70,7 +138,7 @@ async function restrictRuntimeDatabasePrincipal(
 async function main(): Promise<void> {
   const pool = await getSqlPool();
   if (!pool) {
-    throw new Error("DATABASE_URL is required to install wallet ownership audit protections");
+    throw new Error("DATABASE_URL is required to install wallet ownership and access-control audit protections");
   }
 
   const connection = await pool.getConnection();
@@ -81,7 +149,7 @@ async function main(): Promise<void> {
       ACTION_TIMING: string;
       ACTION_STATEMENT: string;
     })[]>(
-      "SELECT TRIGGER_NAME, EVENT_MANIPULATION, ACTION_TIMING, ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME IN (?, ?)",
+`SELECT TRIGGER_NAME, EVENT_MANIPULATION, ACTION_TIMING, ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME IN (${requiredTriggers.map(() => "?").join(", ")})`,
       requiredTriggers.map((trigger) => trigger.name),
     );
     const existing = new Map(rows.map((row) => [row.TRIGGER_NAME, row]));
@@ -94,9 +162,9 @@ async function main(): Promise<void> {
           installed.EVENT_MANIPULATION !== trigger.event ||
           installed.ACTION_TIMING !== "BEFORE" ||
           !actionStatement.includes("SIGNAL SQLSTATE '45000'") ||
-          !actionStatement.includes("WALLET_OWNERSHIP_EVENTS IS APPEND-ONLY")
+          !actionStatement.includes(trigger.marker)
         ) {
-          throw new Error(`Wallet ownership audit trigger ${trigger.name} exists with an unexpected definition`);
+          throw new Error(`Append-only audit trigger ${trigger.name} exists with an unexpected definition`);
         }
         continue;
       }

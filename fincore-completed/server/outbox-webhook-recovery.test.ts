@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { appRouter } from "./routers";
+import { permissionsForRoles, type AccessRole } from "./access-control";
 
 const { retryMock, listMock } = vi.hoisted(() => ({
   retryMock: vi.fn(),
@@ -14,11 +15,18 @@ vi.mock("./payment-operations", () => ({
 
 afterEach(() => vi.clearAllMocks());
 
-const context = (user: unknown) => ({
-  req: {} as never,
-  res: {} as never,
-  user: user as never,
-});
+const context = (user: unknown) => {
+  const principal = user as { role?: string } | null;
+  const roles: AccessRole[] = !principal ? []
+    : principal.role === "admin" ? ["platform_admin"] : ["customer"];
+  return {
+    req: {} as never,
+    res: {} as never,
+    user: user as never,
+    roles,
+    permissions: permissionsForRoles(roles),
+  };
+};
 
 it("lists signed webhook delivery metadata only for an administrator", async () => {
   listMock.mockResolvedValue([{ id: "12", eventType: "transfer.completed", status: "DEAD_LETTER", attemptCount: 8 }]);

@@ -92,6 +92,13 @@
       "when": 1796414403000,
       "tag": "0012_wallet_ownership_recovery_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "5",
+      "when": 1796515200000,
+      "tag": "0013_canonical_five_role_rbac",
+      "breakpoints": true
     }
   ]
 }

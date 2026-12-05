@@ -45,7 +45,7 @@ async function loginOperator(context: BrowserContext): Promise<Page> {
 
   // The same host-only session cookie is consumed by the canonical operator app.
   await page.goto(API_ORIGIN + "/");
-  await expect(page.getByText("Operations admin", { exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText("platform admin", { exact: true })).toBeVisible({ timeout: 45_000 });
   return page;
 }
 

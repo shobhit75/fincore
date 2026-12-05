@@ -1,17 +1,25 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { PoolConnection } from "mysql2/promise";
 import { appRouter } from "./routers";
+import { permissionsForRoles, type AccessRole } from "./access-control";
 import { assertWalletOwnership, persistentLedger } from "./persistent-ledger";
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const context = (user: unknown) => ({
-  req: {} as never,
-  res: {} as never,
-  user: user as never,
-});
+const context = (user: unknown) => {
+  const principal = user as { role?: string } | null;
+  const roles: AccessRole[] = !principal ? []
+    : principal.role === "admin" ? ["platform_admin"] : ["customer"];
+  return {
+    req: {} as never,
+    res: {} as never,
+    user: user as never,
+    roles,
+    permissions: permissionsForRoles(roles),
+  };
+};
 
 it("binds customer wallet operations to the authenticated user, never a client-supplied owner id", async () => {
   const wallet = {

@@ -5,7 +5,7 @@
 | Assessment area | Repository location | Current role | Integration state |
 |---|---|---|---|
 | Customer portal | `fincore/` | Customer wallet, transfer, sandbox payment, refund, dispute and notification journeys | Canonical session + same-origin BFF + customer REST API; non-wallet surfaces remain prototypes |
-| Identity and core API | `fincore (1)/` | Registration, sessions, MFA, CSRF, RBAC, ownership, audit | Separate Express prototype with process-memory store |
+| Identity and access-control design reference | `fincore (1)/` | Original registration, sessions, MFA, CSRF and five-role permission matrix | Historical prototype; its process-memory identity store is not used by the canonical runtime |
 | Ledger and transfer engine | `fincore-completed/` | Double-entry posting, balances, holds, reversals, statements, idempotency, outbox | Canonical integration target; tRPC API and MySQL persistence path |
 | Earlier ledger UI | `fincore (2)/` | Earlier operator dashboard | Superseded by `fincore-completed/` |
 | Risk and analytics | `fincore (3)/` | Risk scoring, alerts, reconciliation and reporting UI concepts | Prototype; synthetic fixtures, no shared persistent read model |
@@ -134,3 +134,18 @@ The dedicated .github/workflows/customer-portal-e2e.yml workflow exercises the c
 ## Technology choices and rubric reconciliation
 
 The canonical financial store is MySQL 8.4/InnoDB with Drizzle, not PostgreSQL. Durable asynchronous delivery uses a MySQL transactional outbox and a separately deployed worker, not Redis/BullMQ. Express REST is implemented alongside tRPC procedures. The Python risk service uses FastAPI/Pydantic. These boundaries are deliberate and documented: the database-backed outbox is committed atomically with financial changes and avoids a second queue state store, but it is not literal Redis/BullMQ compliance. A rubric that strictly mandates PostgreSQL or BullMQ should score these as declared substitutions, not as installed technologies.
+
+
+## Canonical five-role RBAC integration
+
+The five Project 2 roles and the original base permission grants are integrated into fincore-completed/. The canonical OAuth session and user identity remain unchanged; active roles, grant/revocation metadata and role-change events are stored in MySQL. A shared permission catalogue is enforced by tRPC middleware and the Express REST facade, and customer wallet endpoints remain separated from staff support endpoints.
+
+| Role | Canonical responsibility | Key restrictions |
+|---|---|---|
+| customer | Own wallet, statement, beneficiary and customer payment journeys | Customer ID and wallet ownership come only from the verified session; no staff routes |
+| support_agent | Read-only customer, wallet and beneficiary support | No ledger writes, risk decisions, platform settings or role grants |
+| operations_analyst | Operational/audit visibility and advisory risk assessment | No financial posting, dispute decisions or role administration |
+| finance_admin | Financial ledger and payment-operations work, risk review | No platform role management or wallet-ownership governance |
+| platform_admin | Platform administration and access governance | Self-role changes and removal of the final platform administrator are blocked |
+
+Migration 0013_canonical_five_role_rbac.sql seeds the role catalogue and backfills existing legacy user accounts to customer and admin accounts to platform_admin. New OAuth-created users receive the same server-derived default. Role changes use a serialized MySQL transaction, require a reason, cannot trust client role claims, and create append-only audit events protected by MySQL triggers. The legacy process-memory store is not copied into the canonical system.
