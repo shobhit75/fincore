@@ -1,14 +1,22 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { appRouter } from "./routers";
+import { permissionsForRoles, type AccessRole } from "./access-control";
 import { persistentLedger } from "./persistent-ledger";
 
 afterEach(() => vi.restoreAllMocks());
 
-const context = (user: unknown) => ({
-  req: {} as never,
-  res: {} as never,
-  user: user as never,
-});
+const context = (user: unknown) => {
+  const principal = user as { role?: string } | null;
+  const roles: AccessRole[] = !principal ? []
+    : principal.role === "admin" ? ["platform_admin"] : ["customer"];
+  return {
+    req: {} as never,
+    res: {} as never,
+    user: user as never,
+    roles,
+    permissions: permissionsForRoles(roles),
+  };
+};
 
 it("binds customer consent and recovery actions to the authenticated customer", async () => {
   const listRequests = vi.spyOn(persistentLedger, "listBeneficiaryRequestsForUser").mockResolvedValue([] as never);
