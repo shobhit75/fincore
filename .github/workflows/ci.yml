@@ -122,6 +122,21 @@ jobs:
           console.error("FinCore Compose readiness/worker smoke timed out:", last);
           process.exit(1);
           NODE
+      - name: Inject MySQL restart and API/worker network faults
+        env:
+          MYSQL_DATABASE: fincore_compose_ci
+          MYSQL_USER: fincore
+          MYSQL_PASSWORD: fincore_compose_password
+          MYSQL_ROOT_PASSWORD: fincore_compose_root_password
+          MYSQL_EXPOSED_PORT: "3307"
+          MANUS_PROJECT_ID: fincore-compose-ci
+          MANUS_JWT_SECRET: fincore-compose-ci-jwt-secret-that-is-longer-than-fifty-bytes
+          MANUS_OAUTH_API_URL: https://oauth.invalid
+          RISK_SERVICE_API_KEY: fincore-compose-ci-risk-secret
+          SANDBOX_WEBHOOK_SECRET: fincore-compose-ci-webhook-secret-more-than-thirty-two-bytes
+          FINCORE_IMAGE: fincore:compose-ci
+          FINCORE_RISK_IMAGE: fincore-risk:compose-ci
+        run: bash ./scripts/database-recovery-drill.sh
       - name: Capture Compose logs on runtime smoke failure
         if: failure()
         env:
