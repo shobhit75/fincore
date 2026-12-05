@@ -30,7 +30,7 @@ jobs:
       run:
         working-directory: fincore
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with:
           version: 10.34.5
@@ -76,7 +76,7 @@ jobs:
       OWNER_OPEN_ID: e2e-operator
       FINCORE_OUTBOX_ENABLED: "false"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with:
           version: 10.34.5
