@@ -6,6 +6,7 @@ on:
     paths:
       - "fincore/**"
       - "fincore-completed/**"
+      - "docs/RELEASE_READINESS.md"
       - ".github/workflows/customer-portal-e2e.yml"
   push:
     branches: [main, "integration/**", "work/**"]
