@@ -25,7 +25,7 @@ Status reflects the consolidated canonical implementation. A checked item means 
 - [x] Identity API Zod upgrade and lockfile refresh; `npm audit --audit-level high` passes. Moderate advisories remain documented by npm audit and are not treated as high/critical release blockers.
 - [x] MySQL-backed integration tests for transfer idempotency races, reversal postings, hold lifecycle and Risk/Operations read models.
 - [x] Add MySQL integration cases for duplicate callbacks, refund rollback/over-refund, dispute state constraints, reconciliation exceptions, outbox delivery and session revocation; broader host-level crash/restart fault injection remains deployment-specific.
-- [ ] Add Playwright end-to-end tests for login, new transfer, statement view and operator review.
+- [x] Add Playwright end-to-end coverage for customer/recipient/operator login, beneficiary consent, wallet transfer, statement verification, operator reversal, role denial and persistent logout revocation (CI run [47569925524](https://github.com/shobhit75/fincore/actions/runs/47569925524) passed).
 - [x] Add k6 health smoke harness; load-test authenticated ledger transactions before release.
 
 ## Risk and Payment Operations
