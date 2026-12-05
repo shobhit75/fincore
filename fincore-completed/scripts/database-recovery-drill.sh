@@ -2,16 +2,16 @@
 set -Eeuo pipefail
 umask 077
 
-: "\${MYSQL_DATABASE:?Set MYSQL_DATABASE for the disposable Compose database}"
-: "\${MYSQL_USER:?Set MYSQL_USER for the disposable Compose database}"
-: "\${MYSQL_PASSWORD:?Set MYSQL_PASSWORD for the disposable Compose database}"
-: "\${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD for the disposable Compose database}"
+: "${MYSQL_DATABASE:?Set MYSQL_DATABASE for the disposable Compose database}"
+: "${MYSQL_USER:?Set MYSQL_USER for the disposable Compose database}"
+: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD for the disposable Compose database}"
+: "${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD for the disposable Compose database}"
 
 readonly DB_SERVICE="db"
 readonly APP_SERVICE="app"
 readonly WORKER_SERVICE="worker"
 readonly API_URL="http://127.0.0.1:3000/api/ready"
-readonly PROBE_OPEN_ID="fincore-recovery-\${GITHUB_RUN_ID:-local}-\${GITHUB_RUN_ATTEMPT:-1}"
+readonly PROBE_OPEN_ID="fincore-recovery-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 
 DB_STOPPED=0
 APP_DISCONNECTED=0
